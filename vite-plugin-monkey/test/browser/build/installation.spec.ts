@@ -16,8 +16,13 @@ const cases = [
     iframe: false,
   },
   {
-    name: 'links directly to a userscript in an iframe',
+    name: 'redirects an iframe to a single userscript',
     scripts: ['only.user.js'],
+    iframe: true,
+  },
+  {
+    name: 'lists multiple userscripts in an iframe',
+    scripts: ['z.user.js', 'a.user.js'],
     iframe: true,
   },
 ];
@@ -50,12 +55,14 @@ for (const base of ['/', '/dev/'])
       const address = server.httpServer.address();
       assert.ok(address && typeof address !== 'string');
       const origin = 'http://127.0.0.1:' + address.port + base.slice(0, -1);
-      await page.context().route(origin + '/*.user.js', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: '<h1>Userscript target</h1>',
-        }),
-      );
+      if (scripts.length > 1) {
+        await page.context().route(origin + '/*.user.js', (route) =>
+          route.fulfill({
+            contentType: 'text/html',
+            body: '<h1>Userscript target</h1>',
+          }),
+        );
+      }
 
       if (iframe) {
         await page.evaluate((origin) => {
@@ -63,16 +70,27 @@ for (const base of ['/', '/dev/'])
           frame.src = origin + '/';
           document.body.append(frame);
         }, origin);
-        const link = page.frameLocator('iframe').getByRole('link');
-        await expect(link).toHaveAttribute('href', origin + '/only.user.js');
-        await expect(link).toHaveAttribute('target', '_blank');
-        const popupPromise = page.waitForEvent('popup');
-        await link.click();
-        const popup = await popupPromise;
-        await expect(popup).toHaveURL(origin + '/only.user.js');
-        await expect(popup.getByRole('heading')).toHaveText(
-          'Userscript target',
-        );
+        if (scripts.length === 1) {
+          await expect(page.frameLocator('iframe').locator('body')).toHaveText(
+            '// userscript',
+          );
+          expect(
+            page
+              .frames()
+              .some((frame) => frame.url() === origin + '/only.user.js'),
+          ).toBe(true);
+        } else {
+          const link = page.frameLocator('iframe').getByRole('link').first();
+          await expect(link).toHaveAttribute('href', origin + '/a.user.js');
+          await expect(link).toHaveAttribute('target', '_blank');
+          const popupPromise = page.waitForEvent('popup');
+          await link.click();
+          const popup = await popupPromise;
+          await expect(popup).toHaveURL(origin + '/a.user.js');
+          await expect(popup.getByRole('heading')).toHaveText(
+            'Userscript target',
+          );
+        }
         await expect(page).toHaveURL(host + '/');
       } else {
         await page.goto(origin + '/', { waitUntil: 'commit' });
@@ -83,9 +101,7 @@ for (const base of ['/', '/dev/'])
           await expect(page.getByRole('link')).toHaveCount(0);
         } else if (scripts.length === 1) {
           await expect(page).toHaveURL(origin + '/only.user.js');
-          await expect(page.getByRole('heading')).toHaveText(
-            'Userscript target',
-          );
+          await expect(page.locator('body')).toHaveText('// userscript');
         } else {
           const links = page.getByRole('link');
           await expect(links).toHaveText([

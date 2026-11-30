@@ -34,6 +34,13 @@ export const previewFactory = (): Plugin => {
                 );
               }
             }
+            if (urls.length === 1) {
+              res.statusCode = 302;
+              res.setHeader('location', urls[0]);
+              res.setHeader('cache-control', 'no-cache');
+              res.end();
+              return;
+            }
             res.setHeader('content-type', 'text/html; charset=utf-8');
             res.end(fcToHtml(installationTemplate, urls));
             return;

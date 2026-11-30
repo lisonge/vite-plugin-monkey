@@ -22,11 +22,15 @@ test('preview encodes file names under base and forwards missing output errors',
     const address = server.httpServer.address();
     assert.ok(address && typeof address !== 'string');
     const origin = 'http://127.0.0.1:' + address.port;
-    const response = await fetch(origin + '/dev/');
-    assert.equal(response.status, 200);
-    assert.ok(
-      (await response.text()).includes('/dev/' + encodeURIComponent(file)),
-    );
+    for (const entry of ['/dev/', '/dev/index.html?install']) {
+      const response = await fetch(origin + entry, { redirect: 'manual' });
+      assert.equal(response.status, 302);
+      assert.equal(
+        response.headers.get('location'),
+        '/dev/' + encodeURIComponent(file),
+      );
+      assert.equal(await response.text(), '');
+    }
     assert.equal(
       await (await fetch(origin + '/dev/' + encodeURIComponent(file))).text(),
       '// userscript',

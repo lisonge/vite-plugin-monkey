@@ -64,23 +64,13 @@ export const serverInjectFn = (
   (document.head || document.documentElement).append(script);
 };
 
-export const installationTemplate = async (
-  urls: string[],
-  development = false,
-) => {
+export const installationTemplate = (urls: string[]) => {
   const links = urls
     .map((url) => {
       const target = new URL(url, location.origin);
-      if (development) target.searchParams.set('origin', target.origin);
       return target.href;
     })
     .sort();
-  if (window === window.parent && links.length === 1) {
-    location.href = links[0];
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
-    window.close();
-    return;
-  }
   const style = document.createElement('style');
   document.head.append(style);
   style.innerText = /* css */ `

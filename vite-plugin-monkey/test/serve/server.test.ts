@@ -10,6 +10,24 @@ test.for(['/', '/dev/'])(
       { userscript: { name: 'Fixture', match: 'https://example.test/*' } },
       { base },
     );
+    const target = new URL(
+      base + '__vite-plugin-monkey.install.user.js',
+      origin,
+    );
+    target.searchParams.set('origin', origin);
+    for (const entry of new Set([
+      '/',
+      '/index.html',
+      base,
+      base + 'index.html',
+    ])) {
+      const response = await fetch(origin + entry + '?install', {
+        redirect: 'manual',
+      });
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get('location'), target.href);
+      assert.equal(await response.text(), '');
+    }
     const install = await fetch(
       `${origin}/__vite-plugin-monkey.install.user.js?origin=${encodeURIComponent(origin)}`,
     );

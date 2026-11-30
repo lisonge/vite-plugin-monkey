@@ -39,7 +39,7 @@ for (const resourceFormat of ['blob', 'data'] as const) {
       plugins: [
         monkey({
           entry: 'main.js',
-          assets: { publicPath },
+          assetPublicPath: publicPath,
         }),
       ],
       build: {
@@ -58,9 +58,9 @@ for (const resourceFormat of ['blob', 'data'] as const) {
       ),
     );
     expect(resources).toEqual({
-      'a.svg': publicPath + 'a.svg',
-      'media/a.svg': publicPath + 'media/a.svg',
-      '图片#图标.svg': publicPath + encodeURIComponent('图片#图标.svg'),
+      'asset:a.svg': publicPath + 'a.svg',
+      'asset:media/a.svg': publicPath + 'media/a.svg',
+      'asset:图片#图标.svg': publicPath + encodeURIComponent('图片#图标.svg'),
     });
     // Put a.svg before media/a.svg to expose ambiguous suffix lookups.
     const orderedOutput = [...output].sort((a, b) =>
@@ -80,7 +80,9 @@ for (const resourceFormat of ['blob', 'data'] as const) {
         () => (window as typeof window & { assetHash: string }).assetHash,
       ),
     ).toBe('#icon');
-    expect(await manager.calls()).toEqual(Object.values(resourceNames));
+    expect(await manager.calls()).toEqual(
+      Object.values(resourceNames).map((name) => 'asset:' + name),
+    );
     expect(diagnostics.errors).toEqual([]);
     expect(
       diagnostics.requests.filter((url) => url.startsWith(publicPath)),

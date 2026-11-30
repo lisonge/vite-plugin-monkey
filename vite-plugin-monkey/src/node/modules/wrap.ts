@@ -2,6 +2,7 @@ import { namespaceExpression, namespaceFactory } from './globals.ts';
 import { identifierSource, moduleIdentifiers } from './names.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 import { analyzeModule, transformModule } from './transform.ts';
+import { isNativeImport } from '../utils/imports.ts';
 
 /** Wrap one chunk, optionally binding static imports to known globals. */
 export async function wrapChunk(
@@ -12,19 +13,24 @@ export async function wrapChunk(
   const analysis = analyzeModule(code);
   if (
     analysis.needsRegistry ||
-    [...analysis.imports.keys()].some((id) => !Object.hasOwn(globals, id))
+    [...analysis.imports.keys()].some(
+      (id) => !Object.hasOwn(globals, id) && !isNativeImport(id),
+    )
   )
     return;
   const parameters: string[] = [];
   const values: string[] = [];
   let namespace: string | undefined;
+  let asynchronous = analysis.asynchronous;
   if (analysis.imports.size) {
     const transformed = await transformModule(analysis);
     const namespaces = new Set(
       transformed.imports
         .filter(
           ({ bound, specifier }) =>
-            bound && analysis.imports.get(specifier)!.namespace,
+            bound &&
+            !isNativeImport(specifier) &&
+            analysis.imports.get(specifier)!.namespace,
         )
         .map(({ specifier }) => specifier),
     );
@@ -35,6 +41,15 @@ export async function wrapChunk(
       );
     const bindings = new Map<string, string>();
     for (const { name, specifier, statement, bound } of transformed.imports) {
+      if (isNativeImport(specifier)) {
+        asynchronous = true;
+        transformed.code.update(
+          statement.start,
+          statement.end,
+          `${bound ? `const ${name} = ` : ''}await import(${JSON.stringify(specifier)});`,
+        );
+        continue;
+      }
       if (!bound) {
         transformed.code.remove(statement.start, statement.end);
         continue;
@@ -60,7 +75,7 @@ export async function wrapChunk(
     }
     code = transformed.code.toString();
   }
-  const wrapped = `(${analysis.asynchronous ? 'async ' : ''}function (${parameters.join(',')}) {\n'use strict';\n${prelude}${code}\n})(${values.join(',')});`;
+  const wrapped = `(${asynchronous ? 'async ' : ''}function (${parameters.join(',')}) {\n'use strict';\n${prelude}${code}\n})(${values.join(',')});`;
   return namespace
     ? `(function (${namespace}) {\nreturn ${wrapped}\n})(${namespaceFactory});`
     : wrapped;

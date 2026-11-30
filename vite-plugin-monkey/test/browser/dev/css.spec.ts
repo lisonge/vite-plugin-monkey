@@ -33,9 +33,7 @@ for (const transformer of ['postcss', 'lightningcss'] as const) {
       { base: '/dev/', css: { transformer }, server: { watch: {}, hmr: true } },
     );
     await userscript.installDevelopment(
-      await (
-        await fetch(origin + '/dev/__vite-plugin-monkey.install.user.js')
-      ).text(),
+      await (await fetch(origin + '/dev/__user-install.user.js')).text(),
     );
     const background = (selector: string) =>
       page

@@ -11,7 +11,7 @@ export function registerAssetResource(
   name: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
-): void {
+): string {
   if (/\s/.test(name))
     throw new Error(
       `External asset names must not contain whitespace: ${name}`,
@@ -24,14 +24,16 @@ export function registerAssetResource(
     );
   const url = new URL(
     name.split('/').map(encodeURIComponent).join('/'),
-    context.config.assets.publicPath,
+    context.config.assetPublicPath,
   ).href;
+  const resourceName = 'asset:' + name;
   registerResource(
     context.state.collectResource,
     context.config.userscript.resource,
-    name,
+    resourceName,
     url,
   );
+  return resourceName;
 }
 
 function resourceExpression(
@@ -40,7 +42,7 @@ function resourceExpression(
   bundle: Rolldown.OutputBundle,
 ) {
   const mime = lookup(name) ?? 'application/octet-stream';
-  if (!context.config.assets.publicPath) {
+  if (!context.config.assetPublicPath) {
     const asset = bundle[name];
     if (asset?.type !== 'asset')
       throw new Error(`Missing inline asset: ${name}`);
@@ -48,8 +50,8 @@ function resourceExpression(
       `data:${mime};base64,${Buffer.from(asset.source).toString('base64')}`,
     );
   }
-  registerAssetResource(name, context, bundle);
-  return `GM_getResourceURL(${JSON.stringify(name)}).replace(/^data:application;base64,/, ${JSON.stringify(`data:${mime};base64,`)})`;
+  const resourceName = registerAssetResource(name, context, bundle);
+  return `GM_getResourceURL(${JSON.stringify(resourceName)}).replace(/^data:application;base64,/, ${JSON.stringify(`data:${mime};base64,`)})`;
 }
 
 // Vite also renders URLs into CSS strings. Preserve the surrounding text and suffixes.

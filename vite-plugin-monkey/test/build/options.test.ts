@@ -24,7 +24,7 @@ test('application code can transform dynamically imported raw resources', async 
   assert.equal(await done.promise, 'HELLO');
   assert.match(
     result.code,
-    /@resource\s+fixture-data\s+https:\/\/example.test\/data.bin/,
+    /@resource\s+resource:fixture-data\s+https:\/\/example.test\/data.bin/,
   );
   assert.match(result.code, /@grant\s+GM_getResourceText/);
 });
@@ -38,7 +38,7 @@ test.for(['dom', false] as const)(
     });
     const result = await project.buildScript({
       userscript: { grant: 'none' },
-      css: { inject },
+      cssInject: inject,
     });
     assert.match(result.code, /@grant\s+none/);
     assert.doesNotMatch(result.code, /GM_addStyle/);

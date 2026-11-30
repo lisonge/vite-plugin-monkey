@@ -56,6 +56,7 @@ export async function buildModuleWorker(
   assert.ok(chunk('observer.js').imports.includes('reexport.js'));
   const compiled = await compileModules(
     new Map(chunks.map((item) => [item.fileName, item.code])),
+    { register: 'register' },
   );
   const sources = Object.fromEntries(
     Object.entries(compiled).map(([name, code]) => [chunkModuleId(name), code]),
@@ -78,7 +79,7 @@ const registry = createModuleRegistry(async id => {
   const url = URL.createObjectURL(new Blob([sources[id]], { type: 'text/javascript' }));
   try { importScripts(url); } finally { URL.revokeObjectURL(url); }
 });
-globalThis.__monkeyRegister = registry.register;
+const register = registry.register;
 const ready = registry.importModule('./entry.js');
 ready.catch(error => self.postMessage({ fatal: String(error.stack || error) }));
 self.addEventListener('message', async ({ data }) => {

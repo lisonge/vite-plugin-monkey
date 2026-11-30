@@ -36,7 +36,7 @@ test('separate userscripts retain private lazy module caches in the same global 
     entries,
     executions: 0,
     System: existingRegistry,
-    __monkeyRegister: existingRegistry,
+    register: existingRegistry,
   });
   await Promise.all([
     vm.runInContext(script.code, context),
@@ -56,30 +56,40 @@ test('separate userscripts retain private lazy module caches in the same global 
   assert.equal(first.count, 1);
   assert.equal(second.count, 0);
   assert.equal(context.System, existingRegistry);
-  assert.equal(context.__monkeyRegister, existingRegistry);
+  assert.equal(context.register, existingRegistry);
 });
 
-test('client imports collect grants and call the userscript API', async ({
-  project,
-}) => {
-  await project.write({
-    'main.js': `import { GM_getValue, GM_setValue } from '$'; GM_setValue('answer', GM_getValue('seed', 0) + 1);`,
-  });
-  const script = await project.buildScript();
-  const calls: unknown[] = [];
-  vm.runInNewContext(script.code, {
-    GM_getValue: (key: string, fallback: number) => {
-      assert.equal(key, 'seed');
-      assert.equal(fallback, 0);
-      return 41;
-    },
-    GM_setValue: (...args: unknown[]) => calls.push(args),
-  });
-  assert.deepEqual(calls, [['answer', 42]]);
-  assert.match(script.code, /@grant\s+GM_getValue/);
-  assert.match(script.code, /@grant\s+GM_setValue/);
-  assert.doesNotMatch(script.code, /@grant\s+GM_deleteValue/);
-});
+test.for([false, true])(
+  'client imports preserve userWindow and grants: preserveModules=%s',
+  async (preserveModules, { project }) => {
+    await project.write({
+      'main.js': `import { GM_getValue, GM_setValue, userWindow } from '$';
+      const sandbox = 'local';
+      GM_setValue('answer', GM_getValue('seed', 0) + 1);
+      userWindow.close(); GM_setValue('sandbox', sandbox);`,
+    });
+    const script = await project.buildScript(
+      { userscript: { name: 'Window API' } },
+      { build: { rolldownOptions: { output: { preserveModules } } } },
+    );
+    const calls: unknown[] = [];
+    vm.runInNewContext(script.code, {
+      GM_getValue: (key: string, fallback: number) => {
+        assert.equal(key, 'seed');
+        assert.equal(fallback, 0);
+        return 41;
+      },
+      GM_setValue: (...args: unknown[]) => calls.push(args),
+      window: { close: () => calls.push(['close']) },
+    });
+    assert.deepEqual(calls, [['answer', 42], ['close'], ['sandbox', 'local']]);
+    assert.match(script.code, /@grant\s+GM_getValue/);
+    assert.match(script.code, /@grant\s+GM_setValue/);
+    assert.match(script.code, /@grant\s+window.close/);
+    assert.doesNotMatch(script.code, /@grant\s+GM_deleteValue/);
+    assert.doesNotMatch(script.code, /monkey/i);
+  },
+);
 test.for([false, true])(
   'IIFE top-level await preserves parenthesized calls with minify=%s',
   async (minify, { project }) => {
@@ -204,7 +214,7 @@ test('external globals preserve static and dynamic imports without bundling the 
     externalGlobals: {
       'fixture-lib': {
         global: 'FixtureLib',
-        urls: ['https://example.test/library.js'],
+        url: ['https://example.test/library.js'],
       },
     },
   });
@@ -261,13 +271,19 @@ test('external CSS, raw, inline and URL resources use the declared GM loaders', 
       return '.fixture { color: red; }';
     },
     GM_getResourceURL: (name: string) => {
-      assert.equal(name, imports[3]);
+      assert.equal(name, 'resource:' + imports[3]);
       return 'data:application;base64,YQ==';
     },
   });
   vm.runInContext(script.code, context);
   assert.deepEqual(styles, ['.fixture { color: red; }']);
-  assert.deepEqual(reads.sort(), imports.slice(0, 3).sort());
+  assert.deepEqual(
+    reads.sort(),
+    imports
+      .slice(0, 3)
+      .map((name) => 'resource:' + name)
+      .sort(),
+  );
   assert.deepEqual(Array.from(context.result), [
     '.fixture { color: red; }',
     '.fixture { color: red; }',

@@ -18,10 +18,10 @@ test.each(['wrapper', 'registry'] as const)(
       `import first from 'first'; import * as firstNamespace from 'first';
        import second from 'second'; import * as secondNamespace from 'second';
        events.push('entry');
-       globalThis.read = () => [first, firstNamespace.value, second, secondNamespace.value, typeof assimilate, typeof assimilate1];`,
+       globalThis.read = () => [first, firstNamespace.value, second, secondNamespace.value, typeof namespace, typeof namespace1];`,
       {
-        first: `assimilate.lookup('first')`,
-        second: `assimilate.lookup('second')`,
+        first: `namespace.lookup('first')`,
+        second: `namespace.lookup('second')`,
       },
     );
     assert.ok(code);
@@ -43,7 +43,7 @@ test.each(['wrapper', 'registry'] as const)(
     );
     const context = vm.createContext({
       events,
-      assimilate: {
+      namespace: {
         lookup(name: string) {
           events.push('lookup:' + name);
           return globals[name];

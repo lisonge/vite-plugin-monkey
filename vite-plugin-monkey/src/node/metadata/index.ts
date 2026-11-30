@@ -49,8 +49,8 @@ interface MergemonkeyUserScript {
   /** Omit for production detection and all development grants. Arrays are exact. */
   grant?: 'none' | GrantType[];
   /**
-   * @default package.json.name??'monkey'
-   * @default {...{'':package.json.name??'monkey'},...name} // if name is object
+   * @default package.json.name??'user'
+   * @default {...{'':package.json.name??'user'},...name} // if name is object
    */
   name?: string | LocaleType<string>;
 

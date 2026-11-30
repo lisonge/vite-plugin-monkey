@@ -10,21 +10,21 @@ import {
   GM_getResourceURL,
   GM_openInTab,
   GM_setClipboard,
-  monkeyWindow,
+  userWindow,
 } from '$';
 import type {
   GmAudioMuteState,
   GmAudioStateChangeListener,
   GmType,
   GmInfoType,
-  MonkeyWindow,
+  UserWindow,
   GmAsyncXmlhttpRequestReturnType,
 } from '$';
 
 expectTypeOf(GM).toEqualTypeOf<GmType>();
 expectTypeOf(GM_info).toEqualTypeOf<GmInfoType>();
-expectTypeOf(monkeyWindow).toEqualTypeOf<MonkeyWindow>();
-expectTypeOf(monkeyWindow.GM_audio).toEqualTypeOf<typeof GM_audio>();
+expectTypeOf(userWindow).toEqualTypeOf<UserWindow>();
+expectTypeOf(userWindow.GM_audio).toEqualTypeOf<typeof GM_audio>();
 
 GM_registerMenuCommand('Menu', () => {}, { clickedFrame: true });
 GM.registerMenuCommand('Menu', () => {}, { accessKey: 'm' });
@@ -159,8 +159,8 @@ GM_xmlhttpRequest({
 const urlListener: import('$').GmUrlChangeListener = ({ url }) => {
   url.toUpperCase();
 };
-monkeyWindow.addEventListener('urlchange', urlListener);
-monkeyWindow.removeEventListener('urlchange', urlListener);
+userWindow.addEventListener('urlchange', urlListener);
+userWindow.removeEventListener('urlchange', urlListener);
 declare const typedCallback: import('$').GmAnyFuntion<[number], string>;
 expectTypeOf(typedCallback(1)).toEqualTypeOf<string>();
 
@@ -174,7 +174,7 @@ jsonRequest.abort();
 jsonRequest.then((event) => {
   expectTypeOf(event.response.answer).toEqualTypeOf<number>();
 });
-monkeyWindow.GM_cookie.list({}, (_cookies, error) => {
+userWindow.GM_cookie.list({}, (_cookies, error) => {
   expectTypeOf(error).toEqualTypeOf<unknown>();
 });
 GM.cookie.set({ name: 'test', value: 'value' });

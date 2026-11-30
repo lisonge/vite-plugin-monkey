@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-vi.mock('virtual:monkey-config', () => ({
-  monkeyWindowKey: 'expected-bridge',
+vi.mock('virtual:user-config', () => ({
+  sandboxKey: 'expected-bridge',
   bridgeVersion: 1,
   bridgeProject: 'fixture',
 }));
@@ -16,7 +16,7 @@ test('missing sandbox bridge throws instead of using the page window', async () 
   vi.stubGlobal('window', { GM_getValue: () => 'page value' });
 
   await expect(import('../../src/client/window.ts')).rejects.toThrow(
-    '[vite-plugin-monkey] Userscript sandbox bridge not found. Reinstall the development userscript from the running Vite server, then reload this page.',
+    '[user] Userscript sandbox bridge not found. Reinstall the development userscript from the running Vite server, then reload this page.',
   );
 });
 
@@ -27,9 +27,11 @@ test('matching sandbox bridge returns the userscript sandbox', async () => {
   });
   vi.stubGlobal('window', { GM_getValue: () => 'page value' });
 
-  const { monkeyWindow } = await import('../../src/client/window.ts');
-  expect(monkeyWindow).toBe(sandbox);
-  expect(monkeyWindow.GM_getValue('answer')).toBe(42);
+  const client = await import('../../src/client/window.ts');
+  const { userWindow } = client;
+  expect(Object.keys(client)).toEqual(['userWindow']);
+  expect(userWindow).toBe(sandbox);
+  expect(userWindow.GM_getValue('answer')).toBe(42);
 });
 
 for (const [bridge, message] of [

@@ -11,7 +11,8 @@ test('script and meta share metadata from the userscript object', async ({
     plugins: [
       monkey({
         entry: 'main.js',
-        output: { script: 'fixture.user.js', meta: true },
+        scriptFile: 'fixture.user.js',
+        metaFile: true,
         userscript: { name: 'Fixture', version: '1.2.3' },
       }),
     ],

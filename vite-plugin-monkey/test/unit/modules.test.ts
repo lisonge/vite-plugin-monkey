@@ -8,25 +8,82 @@ import {
 import { createModuleRegistry } from '../../src/node/modules/runtime.ts';
 import { bundleModules } from '../../src/node/modules/bundle.ts';
 
+test('native HTTP imports preserve options without registry helpers', async () => {
+  const compiled = await compileModules(
+    new Map([
+      [
+        'entry.js',
+        `globalThis.load = () => import('https://example.test/data.json?v=1#part', { with: { type: 'json' } });`,
+      ],
+    ]),
+    { register: 'register' },
+  );
+  assert.match(compiled['entry.js'], /function\*\(\)/);
+  assert.match(
+    compiled['entry.js'],
+    /import\('https:\/\/example.test\/data.json\?v=1#part', \{ with: \{ type: 'json' \} \}\)/,
+  );
+});
+
 async function bundle(
   sources: Record<string, string>,
   entry: string,
   globals: Record<string, unknown> = {},
 ) {
   const compiled = Object.fromEntries(
-    Object.entries(await compileModules(new Map(Object.entries(sources)))).map(
-      ([name, code]) => [chunkModuleId(name), code],
-    ),
+    Object.entries(
+      await compileModules(new Map(Object.entries(sources)), {
+        register: 'register',
+      }),
+    ).map(([name, code]) => [chunkModuleId(name), code]),
   );
   const registry = createModuleRegistry(async (id) => {
-    vm.runInContext(compiled[id], context);
+    vm.compileFunction(compiled[id], ['register'], { parsingContext: context })(
+      registry.register,
+    );
   });
   const context = vm.createContext({
     ...globals,
-    __monkeyRegister: registry.register,
   });
   return () => registry.importModule(chunkModuleId(entry));
 }
+
+test('native static dependencies execute in dependency order and share their namespace', async () => {
+  const events: string[] = [];
+  const remote = { value: 1 };
+  const registry = createModuleRegistry();
+  const dependency = {
+    id: 'https://example.test/module.js',
+    load: async () => {
+      events.push('remote');
+      return remote;
+    },
+  };
+  registry.register('before', [], function* () {
+    yield;
+    events.push('before');
+  });
+  registry.register(
+    'consumer',
+    ['before', dependency],
+    function* ({ link, exportName }) {
+      exportName('value', () => link(1).value);
+      yield;
+      events.push('consumer');
+      assert.equal(link(1), remote);
+    },
+  );
+  registry.register('entry', ['consumer', dependency], function* ({ link }) {
+    yield;
+    assert.equal(link(1), remote);
+    events.push('entry');
+  });
+  assert.deepEqual(events, []);
+  await registry.importModule('entry');
+  assert.deepEqual(events, ['before', 'remote', 'consumer', 'entry']);
+  remote.value++;
+  assert.equal((await registry.importModule('consumer')).value, 2);
+});
 
 test('module factories request only the helpers their code uses', async () => {
   const sources = {
@@ -35,16 +92,18 @@ test('module factories request only the helpers their code uses', async () => {
     'dynamic.js': `import('./empty.js');`,
     'export.js': `export const answer = 42;`,
     'combined.js': `import './empty.js'; export const load = () => import('./export.js');`,
-    'collision.js': `events.push(typeof publish); export const answer = 42;`,
+    'collision.js': `events.push(typeof exportName); export const answer = 42;`,
   };
-  const compiled = await compileModules(new Map(Object.entries(sources)));
+  const compiled = await compileModules(new Map(Object.entries(sources)), {
+    register: 'register',
+  });
   for (const [id, parameters] of Object.entries({
     'empty.js': '',
     'static.js': '',
-    'dynamic.js': '{ acquire }',
-    'export.js': '{ publish }',
-    'combined.js': '{ acquire, publish }',
-    'collision.js': '{ publish: publish1 }',
+    'dynamic.js': '{ load }',
+    'export.js': '{ exportName }',
+    'combined.js': '{ load: load1, exportName }',
+    'collision.js': '{ exportName: exportName1 }',
   })) {
     assert.ok(compiled[id].includes(`function*(${parameters})`), compiled[id]);
     // Worker chunks are parsed as standalone classic scripts.
@@ -65,10 +124,12 @@ test('side-effect imports keep execution order alongside imports and re-exports 
     'value.js': `events.push('value'); export const value = 42;`,
     'observer.js': `import { forwarded } from './entry.js'; capture(forwarded);`,
   };
-  const compiled = await compileModules(new Map(Object.entries(sources)));
+  const compiled = await compileModules(new Map(Object.entries(sources)), {
+    register: 'register',
+  });
   assert.ok(compiled['entry.js'].includes('["./effect.js","./value.js"]'));
-  assert.doesNotMatch(compiled['entry.js'], /linkage\(0\)/);
-  assert.equal(compiled['entry.js'].match(/linkage\(1\)/g)?.length, 2);
+  assert.doesNotMatch(compiled['entry.js'], /link\(0\)/);
+  assert.equal(compiled['entry.js'].match(/link\(1\)/g)?.length, 2);
   const events: unknown[] = [];
   const script = await bundleModules(
     new Map(Object.entries(sources)),
@@ -109,11 +170,11 @@ test('package IDs stay distinct from root-relative chunks across nested imports'
     '@vue/runtime-dom': 'Vue',
   });
   assert.ok(script.includes('.set("@vue/runtime-dom",'));
-  assert.ok(script.includes('enroll("./pages/main.js",'));
+  assert.ok(script.includes('register("./pages/main.js",'));
   assert.ok(script.includes('["@vue/runtime-dom","./@vue/runtime-dom"]'));
-  assert.ok(script.includes('linkage(0)'));
-  assert.ok(script.includes('linkage(1)'));
-  assert.ok(script.includes('acquire("./lazy/answer.js"'));
+  assert.ok(script.includes('link(0)'));
+  assert.ok(script.includes('link(1)'));
+  assert.ok(script.includes('load1("./lazy/answer.js"'));
   assert.doesNotMatch(script, /\\u0000external:/);
   const ready = Promise.withResolvers<{
     values: number[];
@@ -178,10 +239,12 @@ test('static import metadata is omitted for named, default, namespace and re-exp
     'value.js': `export default 1; export const answer = 42;`,
     'effect.js': `events.push('effect');`,
   };
-  const compiled = await compileModules(new Map(Object.entries(sources)));
+  const compiled = await compileModules(new Map(Object.entries(sources)), {
+    register: 'register',
+  });
   assert.doesNotMatch(compiled['entry.js'], /importedNames/);
   assert.ok(compiled['entry.js'].includes('["./value.js","./effect.js"]'));
-  assert.equal(compiled['entry.js'].match(/linkage\(0\)/g)?.length, 3);
+  assert.equal(compiled['entry.js'].match(/link\(0\)/g)?.length, 3);
   const events: string[] = [];
   const run = await bundle(sources, 'entry.js', { events });
   const entry = await run();
@@ -347,11 +410,15 @@ test('module registry preserves top-level for-await across static dependencies',
 
 test('compiler reports unresolved and computed imports', async () => {
   await assert.rejects(
-    compileModules(new Map([['entry.js', `import('./missing.js');`]])),
+    compileModules(new Map([['entry.js', `import('./missing.js');`]]), {
+      register: 'register',
+    }),
     /Unresolved/,
   );
   await assert.rejects(
-    compileModules(new Map([['entry.js', `import(globalThis.target);`]])),
+    compileModules(new Map([['entry.js', `import(globalThis.target);`]]), {
+      register: 'register',
+    }),
     /statically known/,
   );
 });

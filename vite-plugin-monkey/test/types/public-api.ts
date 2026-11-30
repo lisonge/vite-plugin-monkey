@@ -28,15 +28,12 @@ import type {
   ResourceLoader,
   NpmCdnOptions,
   GmAutoImportPreset,
+  DependencyUrl,
+  DependencyUrlResolver,
+  ImportDependency,
 } from '../../src/node/index.ts';
-expectTypeOf(
-  npmCdn.jsdelivr({ global: 'Vue' }),
-).toEqualTypeOf<GlobalDependency>();
-expectTypeOf(
-  npmCdn.jsdelivr({ loader: 'css' }),
-).toEqualTypeOf<ResourceDependency>();
 // @ts-expect-error select a CDN method; the namespace itself is not callable
-npmCdn({ global: 'Vue' });
+npmCdn();
 for (const cdn of [
   npmCdn.jsdelivr,
   npmCdn.unpkg,
@@ -44,16 +41,19 @@ for (const cdn of [
   npmCdn.cdnjs,
   npmCdn.npmmirror,
 ]) {
-  expectTypeOf(cdn({ global: 'Library' })).toEqualTypeOf<GlobalDependency>();
-  expectTypeOf(cdn({ loader: 'raw' })).toEqualTypeOf<ResourceDependency>();
+  expectTypeOf(cdn({})).toEqualTypeOf<DependencyUrlResolver>();
+  expectTypeOf(
+    cdn({ path: 'dist/browser.js' }),
+  ).toEqualTypeOf<DependencyUrlResolver>();
+  expectTypeOf(cdn()).toEqualTypeOf<DependencyUrlResolver>();
   const resolve = (options: NpmCdnOptions) => cdn(options);
-  expectTypeOf(resolve).returns.toEqualTypeOf<
-    GlobalDependency | ResourceDependency
-  >();
-  // @ts-expect-error global and loader remain mutually exclusive on CDN methods
-  cdn({ global: 'Library', loader: 'raw' });
+  expectTypeOf(resolve).returns.toEqualTypeOf<DependencyUrlResolver>();
+  // @ts-expect-error configure global on the dependency, not the URL helper
+  cdn({ global: 'Library' });
+  // @ts-expect-error configure loader on the dependency, not the URL helper
+  cdn({ loader: 'raw' });
   // @ts-expect-error select the CDN through the method, not an option
-  cdn({ global: 'Library', provider: 'unpkg' });
+  cdn({ provider: 'unpkg' });
 }
 expectTypeOf<ResourceLoader>().toEqualTypeOf<'css' | 'json' | 'raw' | 'url'>();
 // @ts-expect-error custom resource loader modules were removed
@@ -68,9 +68,7 @@ monkey({
   externalResources: { data: resourceWithModuleLoader },
 });
 const resolveCdn = (options: NpmCdnOptions) => npmCdn.jsdelivr(options);
-expectTypeOf(resolveCdn).returns.toEqualTypeOf<
-  GlobalDependency | ResourceDependency
->();
+expectTypeOf(resolveCdn).returns.toEqualTypeOf<DependencyUrlResolver>();
 expectTypeOf<
   NonNullable<MonkeyOptions['externalGlobals']>[string]
 >().toEqualTypeOf<GlobalDependency>();
@@ -80,21 +78,35 @@ expectTypeOf<
 // @ts-expect-error the mixed dependency type was removed
 import type { Dependency } from '../../src/node/index.ts';
 expectTypeOf<Dependency>();
-// @ts-expect-error a loading method is required
-npmCdn.jsdelivr();
-// @ts-expect-error path does not select a loading method
-npmCdn.unpkg({ path: 'dist/index.js' });
-// @ts-expect-error the provider option was removed
-npmCdn.jsdelivr({ global: 'Vue', provider: 'unpkg' });
-// @ts-expect-error global and loader are mutually exclusive
-npmCdn.jsdelivr({ global: 'Vue', loader: 'css' });
-const conflictingCdn = { global: 'Vue', loader: 'css' as const };
-// @ts-expect-error exclusivity also applies to variables
-npmCdn.jsdelivr(conflictingCdn);
-// @ts-expect-error unsupported resource loader
-npmCdn.jsdelivr({ loader: 'javascript' });
-// @ts-expect-error the helper returns a dependency, not a URL resolver
-npmCdn.jsdelivr({ global: 'Vue' })({ name: 'vue' });
+expectTypeOf<
+  NonNullable<MonkeyOptions['externalImports']>[string]
+>().toEqualTypeOf<DependencyUrl | ImportDependency>();
+monkey({
+  entry: 'main.ts',
+  externalImports: {
+    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
+    direct: 'https://example.test/module.js',
+    cached: {
+      url: npmCdn.jsdelivr({ path: 'dist/browser.js' }),
+      resource: true,
+    },
+    remote: { url: 'https://example.test/module.js', resource: false },
+    custom: async ({ name, version }) =>
+      `https://example.test/${name}@${version}/index.js`,
+  },
+});
+monkey({
+  entry: 'main.ts',
+  // @ts-expect-error native imports take a URL or resolver, not a global dependency
+  externalImports: { vue: { global: 'Vue', url: npmCdn.jsdelivr() } },
+});
+monkey({
+  entry: 'main.ts',
+  // @ts-expect-error native imports do not use resource loaders
+  externalImports: { css: { loader: 'css', url: npmCdn.jsdelivr() } },
+});
+// @ts-expect-error a resolver requires the complete package context
+npmCdn.jsdelivr()({ name: 'vue' });
 expectTypeOf(gmAutoImportPreset()).toEqualTypeOf<GmAutoImportPreset>();
 expectTypeOf(gmAutoImportPreset()).toExtend<InlinePreset>();
 scriptDataUrl((value: number) => value + 1, 2);
@@ -125,14 +137,11 @@ const option: MonkeyOptions = {
     incompatible: 'safari',
     installURL: 'https://example.test/install.user.js',
   },
-  output: {},
-  assets: {
-    publicPath: 'https://example.test/releases/',
-  },
+  assetPublicPath: 'https://example.test/releases/',
   externalGlobals: {
     vue: {
       global: 'Vue',
-      urls: ['https://example.test/vue.js'],
+      url: 'https://example.test/vue.js',
     },
   },
   externalResources: {
@@ -143,23 +152,36 @@ const option: MonkeyOptions = {
   },
 };
 monkey(option);
-const globalDependency = npmCdn.jsdelivr({ global: 'Library' });
-const resourceDependency = npmCdn.jsdelivr({ loader: 'json' });
+const globalDependency: GlobalDependency = {
+  global: 'Library',
+  url: npmCdn.jsdelivr(),
+};
+const resourceDependency: ResourceDependency = {
+  loader: 'json',
+  url: npmCdn.jsdelivr(),
+};
 // @ts-expect-error resources cannot be configured as globals
 monkey({ entry: 'main.ts', externalGlobals: { data: resourceDependency } });
-// @ts-expect-error globals cannot be configured as resources
-monkey({ entry: 'main.ts', externalResources: { data: globalDependency } });
+monkey({
+  entry: 'main.ts',
+  externalResources: {
+    // @ts-expect-error resources do not accept global bindings
+    data: { global: 'Library', url: npmCdn.jsdelivr() },
+  },
+});
 // @ts-expect-error the mixed dependencies option was removed
 monkey({ entry: 'main.ts', dependencies: { data: globalDependency } });
 monkey({
   entry: 'main.ts',
-  // @ts-expect-error a resource dependency requires a loader
-  externalResources: { data: { url: 'https://example.test/data.json' } },
+  externalResources: {
+    'data?url': { url: npmCdn.jsdelivr() },
+    'data?raw': { url: npmCdn.jsdelivr() },
+  },
 });
 monkey({
   entry: 'main.ts',
   externalGlobals: {
-    // @ts-expect-error global dependencies use urls, not url
+    // @ts-expect-error global dependencies use url, not the removed urls field
     data: { global: 'Library', urls: [], url: 'https://example.test/data' },
   },
 });
@@ -174,11 +196,8 @@ monkey({
 monkey({});
 monkey({
   entry: 'main.ts',
-  output: {},
-  assets: {
-    // @ts-expect-error publicPath must be a string
-    publicPath: true,
-  },
+  // @ts-expect-error assetPublicPath must be a string
+  assetPublicPath: true,
 });
 
 expectTypeOf<typeof GM.audio>().toEqualTypeOf<import('$').GmAsyncAudioType>();
@@ -186,8 +205,47 @@ expectTypeOf<typeof import('$').GM_getValue>().toEqualTypeOf<
   import('$').GmGetValueType
 >();
 
+// @ts-expect-error asset configuration is now flat
 monkey({ entry: 'main.ts', assets: {} });
+// @ts-expect-error output configuration is now flat
+monkey({ entry: 'main.ts', output: { script: 'test.user.js' } });
+// @ts-expect-error CSS configuration is now flat
+monkey({ entry: 'main.ts', css: { inject: 'dom' } });
+monkey({
+  entry: 'main.ts',
+  scriptFile: 'test.user.js',
+  metaFile: true,
+  devNamePrefix: '',
+  cssInject: false,
+  assetPublicPath: 'https://example.test/',
+});
 // @ts-expect-error use Vite server.open
 monkey({ entry: 'main.ts', dev: { install: { open: true } } });
 // @ts-expect-error publicPath alone selects resource mode
 monkey({ entry: 'main.ts', assets: { mode: 'inline' } });
+
+expectTypeOf<GlobalDependency['url']>().toEqualTypeOf<
+  DependencyUrl | DependencyUrl[]
+>();
+monkey({
+  entry: 'main.ts',
+  externalGlobals: {
+    single: { global: 'Single', url: npmCdn.jsdelivr() },
+    multiple: {
+      global: 'Multiple',
+      url: [
+        'https://example.test/first.js',
+        npmCdn.unpkg(),
+        async () => 'https://example.test/last.js',
+      ],
+    },
+    manual: { global: 'Manual', url: [] },
+  },
+});
+monkey({
+  entry: 'main.ts',
+  externalResources: {
+    // @ts-expect-error resource dependencies accept one URL only
+    data: { loader: 'raw', url: ['https://example.test/data'] },
+  },
+});

@@ -12,7 +12,7 @@ export const buildBundleFactory = (
   let context: MonkeyContext;
   let viteConfig: ResolvedConfig;
   return {
-    name: 'monkey:buildBundle',
+    name: 'plugin-monkey:buildBundle',
     apply: 'build',
     enforce: 'post',
     config: {
@@ -32,7 +32,12 @@ export const buildBundleFactory = (
           .filter((id) => Object.hasOwn(globals, id))
           .map((id) => [id, globals[id]]),
       );
-      const rendered = await renderScript(input, usedGlobals, viteConfig);
+      const rendered = await renderScript(
+        input,
+        usedGlobals,
+        viteConfig,
+        context,
+      );
       emitUserscript(
         this,
         context.config,
@@ -44,7 +49,7 @@ export const buildBundleFactory = (
           ? path.resolve(
               viteConfig.root,
               output.dir ?? viteConfig.build.outDir,
-              context.config.output.script,
+              context.config.scriptFile,
             )
           : undefined,
       );

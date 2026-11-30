@@ -4,6 +4,7 @@ import { configFactory } from './build/config.ts';
 import { cssFactory } from './build/css.ts';
 import { externalGlobalsFactory } from '../dependencies/globals-plugin.ts';
 import { externalResourceFactory } from '../dependencies/resources-plugin.ts';
+import { externalImportsFactory } from '../dependencies/imports-plugin.ts';
 import { fixAssetUrlFactory } from './dev/fixAssetUrl.ts';
 import { fixClientFactory } from './dev/fixClient.ts';
 import { fixCssUrlFactory } from './dev/fixCssUrl.ts';
@@ -28,6 +29,7 @@ const developmentFactories: PluginFactory[] = [
 const buildFactories: PluginFactory[] = [
   redirectClientFactory,
   externalGlobalsFactory,
+  externalImportsFactory,
   externalResourceFactory,
   cssFactory,
   workerFactory,

@@ -27,7 +27,7 @@ const methods = {
   },
   runtimeGlobals() {
     return Object.getOwnPropertyNames(globalThis).filter((name) =>
-      /^__monkeyRegister|^__MONKEY_WORKER_ASSET_URL__/.test(name),
+      /^register|^assetUrl/.test(name),
     );
   },
   environment() {
@@ -51,21 +51,21 @@ const methods = {
       typeof initialize,
       typeof registry,
       typeof register,
-      typeof __monkeyRegister,
-      typeof __MONKEY_WORKER_ASSET_URL__,
+      typeof bootstrap,
+      typeof assetUrl,
       typeof __vite_ssr_exports__,
       typeof __vite_ssr_import__,
       typeof __vite_ssr_import_0__,
       typeof facade,
-      typeof linkage,
-      typeof acquire,
-      typeof relay,
-      typeof publish,
+      typeof link,
+      typeof load,
+      typeof exportAll,
+      typeof exportName,
       typeof provenance,
-      typeof principal,
+      typeof defaultExport,
       typeof annex0,
-      typeof catalogue,
-      typeof enroll,
+      typeof namespace,
+      typeof createWorker,
     ];
   },
 };

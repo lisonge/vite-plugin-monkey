@@ -5,6 +5,76 @@ import { buildOutput, userScript } from '../../support/project.ts';
 type ProbeWindow = Window &
   typeof globalThis & { __inlineResult: Promise<unknown> };
 
+for (const split of [false, true])
+  for (const inlineFirst of [false, true]) {
+    test(`shared cached Worker entry supports inline and resource loading: split=${split}, inlineFirst=${inlineFirst}`, async ({
+      project,
+      page,
+      userscript,
+      diagnostics,
+    }) => {
+      const url = 'https://cdn.example.test/shared.js';
+      await project.write({
+        'main.js': `
+          ${
+            inlineFirst
+              ? "import Inline from './worker.js?worker&inline'; import Regular from './worker.js?worker';"
+              : "import Regular from './worker.js?worker'; import Inline from './worker.js?worker&inline';"
+          }
+          function run(W) {
+            return new Promise((resolve, reject) => {
+              const worker = new W();
+              worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
+              worker.onmessage = ({ data }) => { worker.terminate(); resolve(data); };
+              worker.postMessage('early');
+            });
+          }
+          globalThis.__inlineResult = Promise.all([run(Inline), run(Regular)]);
+        `,
+        'worker.js': `
+          import * as shared from 'cached';
+          self.onmessage = async ({ data }) => {
+            const same = shared === await import('cached');
+            const answer = ${split ? "(await import('./lazy.js')).answer" : '42'};
+            self.postMessage({ same, count: shared.increment(), answer, data });
+          };
+        `,
+        'lazy.js': 'export const answer = 42;',
+      });
+      const result = await project.build({
+        build: { minify: inlineFirst },
+        plugins: [
+          monkey({
+            entry: 'main.js',
+            assetPublicPath: 'https://releases.invalid/shared/',
+            externalImports: { cached: { url, resource: true } },
+          }),
+        ],
+      });
+      const script = userScript(result);
+      const output = buildOutput(result);
+      if (split && !inlineFirst)
+        expect(script.code).not.toMatch(
+          /const staticUrls|bindingUrl|definition\.staticImports|definition\.bindings/,
+        );
+      expect(output.filter((item) => item.type === 'asset')).toHaveLength(
+        split ? 2 : 1,
+      );
+      await userscript.runBuilt(script, output, {
+        cachedResources: {
+          [url]: 'let count = 0; export const increment = () => ++count;',
+        },
+      });
+      expect(
+        await page.evaluate(() => (window as ProbeWindow).__inlineResult),
+      ).toEqual([
+        { same: true, count: 1, answer: 42, data: 'early' },
+        { same: true, count: 1, answer: 42, data: 'early' },
+      ]);
+      expect(diagnostics.errors).toEqual([]);
+    });
+  }
+
 for (const tla of [false, true]) {
   test(`native inline Worker preserves embedded assets and module semantics: tla=${tla}`, async ({
     project,
@@ -40,7 +110,7 @@ for (const tla of [false, true]) {
             answer: instance.exports.answer(), text, name: self.name,
             image: await response.text(), mime: response.headers.get('content-type'),
             moduleUrl: import.meta.url.startsWith('blob:'),
-            hooks: Object.getOwnPropertyNames(globalThis).filter((name) => /^__monkeyRegister|^__MONKEY_WORKER_ASSET_URL__/.test(name)),
+            hooks: Object.getOwnPropertyNames(globalThis).filter((name) => /^register|^assetUrl/.test(name)),
           });
         };
         ${tla ? 'self.postMessage("ready");' : ''}
@@ -110,7 +180,7 @@ for (const inlineFirst of [false, true]) {
       plugins: [
         monkey({
           entry: 'main.js',
-          assets: { publicPath: 'https://releases.invalid/inline/' },
+          assetPublicPath: 'https://releases.invalid/inline/',
         }),
       ],
     });
@@ -135,10 +205,10 @@ for (const inlineFirst of [false, true]) {
         { name: 'inline', answer: 42 },
         { name: 'regular', answer: 42 },
       ]);
-      expect(await workerTypes.jsonValue()).toEqual(['module', 'classic']);
+      expect(await workerTypes.jsonValue()).toEqual(['module', 'module']);
       const files = output.filter((item) => item.type === 'asset');
       expect(files).toHaveLength(1);
-      expect(await manager.calls()).toEqual([files[0].fileName]);
+      expect(await manager.calls()).toEqual(['asset:' + files[0].fileName]);
       expect(diagnostics.errors).toEqual([]);
     } finally {
       await workerTypes.dispose();

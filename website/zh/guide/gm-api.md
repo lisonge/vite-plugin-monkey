@@ -1,13 +1,13 @@
 # GM API 使用
 
 ```ts
-import { GM_getValue, GM_setValue, monkeyWindow, unsafeWindow } from '$';
+import { GM_getValue, GM_setValue, userWindow, unsafeWindow } from '$';
 
 const value = GM_getValue('count', 0);
 GM_setValue('count', value + 1);
 ```
 
-`$` 模块适用于开发模式和生产。monkeyWindow 对应用户脚本沙箱，unsafeWindow 对应宿主页面。在 `tsconfig.json` 中配置 `"types": ["vite/client", "vite-plugin-monkey/client"]` 加载 `$` 的声明，`$` 导入由插件解析。`vite-plugin-monkey/client` 仅用于类型声明，不能作为运行时导入。GM API 不再挂载到页面 window。
+`$` 模块适用于开发模式和生产。userWindow 对应用户脚本沙箱，unsafeWindow 对应宿主页面。在 `tsconfig.json` 中配置 `"types": ["vite/client", "vite-plugin-monkey/client"]` 加载 `$` 的声明，`$` 导入由插件解析。`vite-plugin-monkey/client` 仅用于类型声明，不能作为运行时导入。GM API 不再挂载到页面 window。
 
 省略 userscript.grant 时生产自动检测、开发开放全部支持的权限；动态调用使用 userscript.grant 数组指定完整列表。none 输出 @grant none，[] 不输出 grant。
 
@@ -34,7 +34,7 @@ Violentmonkey 的 userscript['top-level-await'] 会输出无值标记，不能�
 
 ## 类型与自动导入
 
-`vite-plugin-monkey/client` 是唯一声明入口，统一声明 `$` 的全量 API，包括 `GM`、同步 `GM_*` 导出、`monkeyWindow` 和 `unsafeWindow`。运行时可用的 API 仍由脚本管理器决定。
+`vite-plugin-monkey/client` 是唯一声明入口，统一声明 `$` 的全量 API，包括 `GM`、同步 `GM_*` 导出、`userWindow` 和 `unsafeWindow`。运行时可用的 API 仍由脚本管理器决定。
 
 管理器差异通过从 `$` 导入的具名类型表达：
 

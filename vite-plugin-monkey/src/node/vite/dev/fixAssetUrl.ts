@@ -8,7 +8,7 @@ import MagicString from 'magic-string';
 export const fixAssetUrlFactory = (): Plugin => {
   let viteConfig: ResolvedConfig;
   return {
-    name: 'monkey:fixAssetUrl',
+    name: 'plugin-monkey:fixAssetUrl',
     apply: 'serve',
     async configResolved(resolvedConfig) {
       viteConfig = resolvedConfig;

@@ -11,6 +11,6 @@ export function registerResource(
       declared && Object.hasOwn(declared, name) ? declared[name] : undefined,
     ].some((previous) => previous !== undefined && previous !== url)
   )
-    throw new Error('[monkey] Conflicting resource name: ' + name);
+    throw new Error('[plugin-monkey] Conflicting resource name: ' + name);
   collected[name] = url;
 }

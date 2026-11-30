@@ -3,10 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { lookup } from 'mrmime';
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite';
-import { Visitor } from 'vite';
 import { createAssetMarker, rewriteAssetMarkers } from '../assets/markers.ts';
-import { identifierSource } from '../modules/names.ts';
+import { identifierSource, moduleIdentifiers } from '../modules/names.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
+import { formatScript } from '../build/minify.ts';
+import { selectWorkerStrategy, type WorkerStrategy } from './strategy.ts';
 
 export interface WorkerBuildAsset {
   source: string | Uint8Array;
@@ -20,6 +21,7 @@ export interface WorkerBuildGraph {
   entry: string;
   /** Original self-contained ESM, for Vite's explicit inline Worker wrapper. */
   inlineSource?: string;
+  strategy: WorkerStrategy;
   /** ESM chunks with local asset lookups, compiled only when the adapter is used. */
   chunks: Record<string, string>;
   assets: Record<string, WorkerBuildAsset>;
@@ -51,33 +53,6 @@ function rewriteWorkerAssets(
         );
     },
   });
-}
-
-function getInlineSource(
-  context: Rolldown.PluginContext,
-  chunks: Rolldown.OutputChunk[],
-  assets: WorkerBuildGraph['assets'],
-): string | undefined {
-  if (chunks.length !== 1 || Object.keys(assets).length) return;
-  const [entry] = chunks;
-  if (entry.imports.length || entry.dynamicImports.length) return;
-  let standalone = true;
-  new Visitor({
-    ImportDeclaration() {
-      standalone = false;
-    },
-    ExportNamedDeclaration(node) {
-      if (node.source) standalone = false;
-    },
-    ExportAllDeclaration() {
-      standalone = false;
-    },
-    ImportExpression() {
-      standalone = false;
-    },
-  }).visit(context.parse(entry.code));
-  // Top-level await and import.meta keep their native module-Worker semantics.
-  return standalone ? entry.code : undefined;
 }
 
 /** Capture Vite's Worker graph without rebuilding or compiling its modules. */
@@ -114,19 +89,28 @@ function createGraph(
   const reserved = chunks
     .map((chunk) => identifierSource(chunk.code))
     .join('\n');
-  const registerName = getSafeIdentifier('__monkeyRegister', reserved);
-  const assetName = getSafeIdentifier('__MONKEY_WORKER_ASSET_URL__', reserved);
+  const registerName = getSafeIdentifier(moduleIdentifiers.register, reserved);
+  const assetName = getSafeIdentifier('assetUrl', reserved);
   const modules = Object.fromEntries(
     chunks.map((chunk) => [
       chunk.fileName,
       rewriteWorkerAssets(pluginContext, chunk.code, assets, assetName),
     ]),
   );
+  const strategy = selectWorkerStrategy(
+    pluginContext,
+    chunks,
+    Object.keys(assets).length > 0,
+  );
   return {
     registerName,
     assetName,
     entry: entries[0].fileName,
-    inlineSource: getInlineSource(pluginContext, chunks, assets),
+    inlineSource:
+      strategy.kind === 'native' && strategy.inline
+        ? chunks[0].code
+        : undefined,
+    strategy,
     chunks: modules,
     assets,
   };
@@ -138,14 +122,16 @@ export function createWorkerBuildPlugin(
 ): Plugin {
   const publicFiles = new Set<string>();
   let publicDir = '';
+  let viteConfig: ResolvedConfig;
   return {
-    name: 'monkey:worker-build',
+    name: 'plugin-monkey:worker-build',
     apply: 'build',
     enforce: 'post',
     buildStart() {
       publicFiles.clear();
     },
     configResolved(config) {
+      viteConfig = config;
       publicDir = config.publicDir;
       const renderBuiltUrl = config.experimental.renderBuiltUrl;
       // The worker config initially shares this object with the main config.
@@ -248,6 +234,8 @@ export function createWorkerBuildPlugin(
           }
         }
         const graph = createGraph(this, rawBundle, publicAssets);
+        if (graph.inlineSource !== undefined && !viteConfig.build.minify)
+          graph.inlineSource = await formatScript(graph.inlineSource);
         const entry = rawBundle[graph.entry];
         assert.ok(entry?.type === 'chunk');
         entry.code = await onGraph(graph);

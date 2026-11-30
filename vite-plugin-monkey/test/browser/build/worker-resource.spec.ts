@@ -96,7 +96,9 @@ for (const { mode, form } of cases) {
       );
       if (mode === 'resource' && form !== 'inline-query') {
         expect(lazyResource).toBeDefined();
-        expect(await harness.calls()).toContain(lazyResource!.fileName);
+        expect(await harness.calls()).toContain(
+          'asset:' + lazyResource!.fileName,
+        );
       }
       expect(await harness.call(0, 'lazy')).toMatchObject({
         sameNamespace: true,
@@ -107,7 +109,7 @@ for (const { mode, form } of cases) {
       if (mode === 'resource' && form !== 'inline-query') {
         expect(
           (await harness.calls()).filter(
-            (name) => name === lazyResource!.fileName,
+            (name) => name === 'asset:' + lazyResource!.fileName,
           ),
         ).toHaveLength(2);
       }
@@ -186,8 +188,10 @@ for (const { mode, form } of cases) {
           form !== 'inline-query',
         );
         for (const [, name, url] of resources) {
-          expect(output.some((item) => item.fileName === name)).toBe(true);
-          expect(url).toBe(publicPath + name);
+          expect(output.some((item) => 'asset:' + item.fileName === name)).toBe(
+            true,
+          );
+          expect(url).toBe(publicPath + name.slice('asset:'.length));
         }
         const calls = await harness.calls();
         expect(calls.length).toBeGreaterThanOrEqual(3);

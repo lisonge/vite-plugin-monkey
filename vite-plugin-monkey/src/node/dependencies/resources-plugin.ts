@@ -31,7 +31,7 @@ export const externalResourceFactory = (
   > = {};
   let resKeys: string[];
   return {
-    name: 'monkey:externalResource',
+    name: 'plugin-monkey:externalResource',
     enforce: 'post',
     apply: 'build',
     config: {
@@ -87,26 +87,29 @@ export const externalResourceFactory = (
     },
     async load(id) {
       if (id === virtualloaderModId)
-        return loaderModuleCode(context.config.css.inject);
+        return loaderModuleCode(context.config.cssInject);
       const [importName, dynamic] = getResNameTuple(id) || [];
       if (dynamic === undefined) return;
       if (!importName) return;
       const resOption = context.config.externalResources[importName];
       if (!resOption) return;
-      const resourceName = resOption.name ?? importName;
+      const resourceName = resOption.name ?? 'resource:' + importName;
+      const resolvedPackage =
+        typeof resOption.url === 'function'
+          ? await resolvePackage(importName, getNpmCdnPath(resOption.url))
+          : undefined;
       const resourceUrl =
         typeof resOption.url === 'string'
           ? resOption.url
-          : await resOption.url(
-              await resolvePackage(importName, getNpmCdnPath(resOption.url)),
-            );
+          : await resOption.url(resolvedPackage!);
       resourceCache[importName] = {
         resourceName,
         resourceUrl,
       };
-      const resourcePath = importName.split('?')[0];
-      const ext = resourcePath.split('.').at(-1) ?? '';
-      const mimeType = lookup(ext) ?? 'application/octet-stream';
+      const mimeType =
+        lookup(resourceUrl.split(/[?#]/)[0]) ??
+        lookup(resolvedPackage?.resolveName ?? importName.split('?')[0]) ??
+        'application/octet-stream';
       return getExportModuleCode(resOption.loader + 'Loader', dynamic, [
         resourceName,
         mimeType,

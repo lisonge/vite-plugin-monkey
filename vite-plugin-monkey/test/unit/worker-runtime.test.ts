@@ -21,10 +21,12 @@ test.each(['startup', 'resource'])(
         `() => ({ register() {}, importModule() { throw ''; } })`,
       ),
     ).replace('export function createWorker', 'function createWorker');
-    const bootstrap = vm.runInNewContext(runtime + '; source;');
+    const bootstrap = vm.runInNewContext(
+      runtime + '; "(" + bootstrap.toString() + ")();";',
+    );
     const self = Object.assign(new EventTarget(), { close() {} });
     vm.runInNewContext(bootstrap, {
-      self,
+      globalThis: self,
       URL,
       Blob,
       atob,
@@ -105,8 +107,8 @@ test.each([null, undefined, '', 'failure'])(
     );
     const reported = Promise.withResolvers<string>();
     const self = Object.assign(new EventTarget(), { close() {} });
-    vm.runInNewContext(bootstrap, {
-      self,
+    vm.runInNewContext(bootstrap + '; bootstrap();', {
+      globalThis: self,
       error,
       URL,
       Blob,
@@ -195,8 +197,8 @@ test('Worker queues application messages until the parent acknowledges readiness
       if (data.ready) ready.resolve();
     },
   };
-  vm.runInNewContext(bootstrap, {
-    self,
+  vm.runInNewContext(bootstrap + '; bootstrap();', {
+    globalThis: self,
     importing,
     initialized,
     URL,

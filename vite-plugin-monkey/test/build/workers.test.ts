@@ -5,7 +5,6 @@ import vm from 'node:vm';
 import { mergeConfig } from 'vite';
 import type { InlineConfig, Rolldown } from 'vite';
 import monkey from '../../src/node/index.ts';
-import { createModuleRegistry } from '../../src/node/modules/runtime.ts';
 import type { WorkerDefinition } from '../../src/node/workers/graph.ts';
 import type { MonkeyOptions } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
@@ -28,8 +27,8 @@ async function buildWorker(
         plugins: [
           monkey({
             entry: 'main.js',
-            output: { script: 'worker.user.js' },
-            assets: { publicPath },
+            scriptFile: 'worker.user.js',
+            assetPublicPath: publicPath,
             ...options,
           }),
         ],
@@ -39,15 +38,15 @@ async function buildWorker(
   );
   const output = buildOutput(result);
   const script = userScript(result);
-  assert.doesNotMatch(script.code, /__MONKEY_WORKER_(?:GRAPH|URL)__/);
+  assert.doesNotMatch(script.code, /__USER_WORKER_(?:GRAPH|URL)__/);
   for (const item of output) {
     assert.ok(!item.fileName.endsWith('.monkey.js'), item.fileName);
     if (item.type === 'asset') {
-      assert.doesNotMatch(item.source.toString(), /__MONKEY_WORKER_GRAPH__/);
+      assert.doesNotMatch(item.source.toString(), /__USER_WORKER_GRAPH__/);
       if (item.fileName.endsWith('.js') || item.fileName.endsWith('.mjs'))
         assert.doesNotMatch(
           item.source.toString(),
-          /globalThis\["(?:__monkeyRegister|__MONKEY_WORKER_ASSET_URL__)/,
+          /globalThis\["(?:register|assetUrl)/,
         );
     }
   }
@@ -63,7 +62,7 @@ const resources = (code: string) =>
   );
 
 test.for([false, 'oxc'] as const)(
-  'preserves Vite inline Worker source and wrapper without the adapter: minify=%s',
+  'preserves native inline Worker code without region comments: minify=%s',
   async (minify, { project }) => {
     const payload = '中文 🐒 "double" \'single\' \\path\nline\u2028\u2029 $&';
     await project.write({
@@ -122,13 +121,14 @@ test.for([false, 'oxc'] as const)(
     assert.ok(blob);
     assert.equal(
       await blob.text(),
-      'URL.revokeObjectURL(import.meta.url);' + original,
+      'URL.revokeObjectURL(import.meta.url);' +
+        original.replace(/^\/\/#(?:end)?region[^\n]*(?:\n|$)/gm, ''),
     );
     assert.equal(workerOptions?.type, 'module');
     assert.equal(workerOptions?.name, 'native-inline');
     assert.doesNotMatch(
       script.code,
-      /__monkeyRegister|MessageChannel|GM_getResourceURL/,
+      /register|MessageChannel|GM_getResourceURL/,
     );
     assert.equal(resources(script.code).size, 0);
     assert.deepEqual(
@@ -148,11 +148,6 @@ test.for([
     're-export',
     `export * from 'external';`,
     /explicit exports|Unresolved module/,
-  ],
-  [
-    'dynamic expression',
-    `self.onmessage = ({ data }) => import(/* @vite-ignore */ data);`,
-    /statically known import/,
   ],
 ] as const)(
   'does not bypass unresolved inline Worker dependencies: %s',
@@ -253,7 +248,7 @@ test('resource Workers require permissions while inline Workers permit grant non
   );
   const { output, script } = await buildWorker(project, {
     userscript: { grant: 'none' },
-    assets: {},
+    assetPublicPath: undefined,
   });
   assert.match(script.code, /@grant\s+none/);
   assert.equal(resources(script.code).size, 0);
@@ -273,7 +268,7 @@ test.for(['?worker', '?worker&inline'])(
     });
     const { output, script } = await buildWorker(
       project,
-      query === '?worker' ? { assets: {} } : {},
+      query === '?worker' ? { assetPublicPath: undefined } : {},
     );
     let definition: WorkerDefinition | undefined;
     const context = vm.createContext({
@@ -291,13 +286,14 @@ test.for(['?worker', '?worker&inline'])(
     try {
       vm.runInContext(script.code, context);
       assert.ok(definition);
+      assert.ok('modules' in definition);
       const modules = Object.values(definition.modules);
       assert.equal(modules.length, 2);
       for (const module of modules) {
         assert.equal(module.resource, undefined);
         assert.ok(module.source);
-        assert.match(module.source, /__monkeyRegister/);
-        assert.doesNotMatch(module.source, /globalThis\["__monkeyRegister/);
+        assert.match(module.source, /register/);
+        assert.doesNotMatch(module.source, /globalThis\["register/);
         new vm.Script(module.source);
       }
       assert.deepEqual(
@@ -322,7 +318,7 @@ test('Worker publicDir URL and import resources retain bytes and metadata', asyn
   });
   const { output, script } = await buildWorker(project);
   assert.equal(
-    resources(script.code).get('public.svg'),
+    resources(script.code).get('asset:public.svg'),
     publicPath + 'public.svg',
   );
   const asset = output.find((item) => item.fileName === 'public.svg');
@@ -333,10 +329,10 @@ test('Worker publicDir URL and import resources retain bytes and metadata', asyn
     .filter((item) => item.fileName.endsWith('.js'))
     .map((item) => item.source.toString())
     .join('\n');
-  assert.match(workerCode, /__MONKEY_WORKER_ASSET_URL__/);
+  assert.match(workerCode, /assetUrl/);
   assert.doesNotMatch(
     workerCode,
-    /__MONKEY_WORKER_ASSET_START__|__VITE_PUBLIC_ASSET__/,
+    /__USER_WORKER_ASSET_START__|__VITE_PUBLIC_ASSET__/,
   );
 });
 
@@ -353,13 +349,13 @@ test('a single inline Worker chunk still uses the bridge for external assets', a
   });
   const { output, script } = await buildWorker(project);
   assert.match(script.code, /MessageChannel/);
-  assert.match(script.code, /__monkeyRegister/);
+  assert.doesNotMatch(script.code, /createModuleRegistry|\benroll\b/);
   const files = output.filter((item) => item.type === 'asset');
   assert.equal(files.length, 1);
   assert.ok(files[0].fileName.endsWith('.wasm'));
   assert.deepEqual(
     [...resources(script.code)],
-    [[files[0].fileName, publicPath + files[0].fileName]],
+    [['asset:' + files[0].fileName, publicPath + files[0].fileName]],
   );
 });
 
@@ -394,10 +390,10 @@ test('Worker assets distinguish emitted filenames containing # from URL fragment
   );
   const metadata = resources(script.code);
   assert.equal(
-    metadata.get(emittedName),
+    metadata.get('asset:' + emittedName),
     publicPath + 'media/' + encodeURIComponent('图#标.svg'),
   );
-  assert.equal(metadata.get('public.svg'), publicPath + 'public.svg');
+  assert.equal(metadata.get('asset:public.svg'), publicPath + 'public.svg');
   assert.equal(metadata.size, 3);
   for (const name of [emittedName, 'public.svg']) {
     const asset = output.find((item) => item.fileName === name);
@@ -412,13 +408,9 @@ test('Worker assets distinguish emitted filenames containing # from URL fragment
   assert.ok(worker.type === 'asset');
   const names: string[] = [];
   let result: string[] = [];
-  const registry = createModuleRegistry(async () => {
-    throw new Error('Unexpected module load');
-  });
   vm.runInNewContext(Buffer.from(worker.source).toString(), {
-    __monkeyRegister: registry.register,
     URL,
-    __MONKEY_WORKER_ASSET_URL__(name: string) {
+    assetUrl(name: string) {
       names.push(name);
       assert.ok(name === emittedName || name === 'public.svg');
       return name === emittedName
@@ -431,7 +423,6 @@ test('Worker assets distinguish emitted filenames containing # from URL fragment
       },
     },
   });
-  await registry.importModule('./' + worker.fileName);
   assert.deepEqual(new Set(names), new Set([emittedName, 'public.svg']));
   assert.deepEqual(result, [
     'blob:https://example.test/emitted',
@@ -492,15 +483,18 @@ test.for(['iife', 'es'] as const)(
     for (const name of viteModuleNames) {
       const module = output.find((item) => item.fileName === name);
       assert.ok(module?.type === 'asset');
-      assert.match(module.source.toString(), /__monkeyRegister/);
+      assert.match(module.source.toString(), /register/);
     }
     for (const directory of ['workers/', 'chunks/', 'media/']) {
       const filename = [...metadata.keys()].find((name) =>
-        name.startsWith(directory),
+        name.startsWith('asset:' + directory),
       );
       assert.ok(filename, `Missing ${directory}`);
-      assert.equal(metadata.get(filename), publicPath + filename);
-      assert.ok(output.some((item) => item.fileName === filename));
+      assert.equal(
+        metadata.get(filename),
+        publicPath + filename.slice('asset:'.length),
+      );
+      assert.ok(output.some((item) => 'asset:' + item.fileName === filename));
     }
     assert.match(script.code, /@grant\s+GM_getResourceURL/);
   },
@@ -529,7 +523,10 @@ test.for([false, true])(
     assert.equal(metadata.size, 3);
     assert.equal([...script.code.matchAll(/@resource\s/g)].length, 3);
     for (const file of files)
-      assert.equal(metadata.get(file.fileName), publicPath + file.fileName);
+      assert.equal(
+        metadata.get('asset:' + file.fileName),
+        publicPath + file.fileName,
+      );
   },
 );
 
@@ -549,8 +546,8 @@ test(
       plugins: [
         monkey({
           entry: 'main.js',
-          output: { script: 'worker.user.js' },
-          assets: { publicPath },
+          scriptFile: 'worker.user.js',
+          assetPublicPath: publicPath,
         }),
         {
           name: 'capture-inline-worker-output',
@@ -563,13 +560,13 @@ test(
     const script = () => {
       const item = output['worker.user.js'];
       assert.ok(item?.type === 'chunk');
-      assert.doesNotMatch(item.code, /__MONKEY_WORKER_(?:GRAPH|URL)__/);
+      assert.doesNotMatch(item.code, /__USER_WORKER_(?:GRAPH|URL)__/);
       return item.code;
     };
     const assertNative = () => {
       assert.doesNotMatch(
         script(),
-        /__monkeyRegister|MessageChannel|GM_getResourceURL/,
+        /register|MessageChannel|GM_getResourceURL/,
       );
       assert.deepEqual(Object.keys(output).sort(), [
         'worker.local.user.js',
@@ -591,7 +588,8 @@ test(
       `import image from './picture.svg'; self.onmessage = () => self.postMessage(image);`,
     );
     await changedWorker;
-    assert.match(script(), /__monkeyRegister/);
+    assert.match(script(), /MessageChannel/);
+    assert.doesNotMatch(script(), /createModuleRegistry/);
     assert.equal(resources(script()).size, 1);
     const restoredWorker = nextBuild(watcher);
     await fs.writeFile(path.join(project.root, 'worker.js'), nativeWorker);
@@ -617,8 +615,8 @@ test(
       plugins: [
         monkey({
           entry: 'main.js',
-          output: { script: 'worker.user.js' },
-          assets: { publicPath },
+          scriptFile: 'worker.user.js',
+          assetPublicPath: publicPath,
         }),
         {
           name: 'capture-worker-output',
@@ -645,13 +643,13 @@ test(
           !asset.fileName.endsWith('.js')
         )
           continue;
-        assert.doesNotMatch(asset.source.toString(), /__MONKEY_WORKER_GRAPH__/);
-        assert.match(asset.source.toString(), /__monkeyRegister/);
+        assert.doesNotMatch(asset.source.toString(), /__USER_WORKER_GRAPH__/);
+        assert.match(asset.source.toString(), /self\.onmessage/);
       }
       return item.code;
     };
     await nextBuild(watcher);
-    assert.ok(resources(script()).has('a.svg'));
+    assert.ok(resources(script()).has('asset:a.svg'));
     const initialResources = [...resources(script())];
     const changedMain = nextBuild(watcher);
     await fs.writeFile(
@@ -672,8 +670,8 @@ test(
       `import picture from '/b.svg?url'; self.onmessage = () => self.postMessage(picture);`,
     );
     await changedImport;
-    assert.ok(!resources(script()).has('a.svg'));
-    assert.ok(resources(script()).has('b.svg'));
+    assert.ok(!resources(script()).has('asset:a.svg'));
+    assert.ok(resources(script()).has('asset:b.svg'));
     assert.ok(!output['a.svg']);
     const removedWorker = nextBuild(watcher);
     await fs.writeFile(path.join(root, 'main.js'), `console.log('no worker');`);

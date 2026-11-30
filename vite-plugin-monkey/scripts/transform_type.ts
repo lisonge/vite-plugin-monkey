@@ -75,7 +75,7 @@ ts.forEachChild(source, (node) => {
   ) {
     node.exportClause.elements.forEach((n) => {
       const name = n.name.text.toString();
-      if (name != 'monkeyWindow') {
+      if (name != 'userWindow') {
         exportNameList.push(name);
       }
     });
@@ -84,7 +84,7 @@ ts.forEachChild(source, (node) => {
 ts.forEachChild(source, (node) => {
   if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
     const name = node.name.escapedText.toString();
-    if (name != 'MonkeyWindow' && exportNameList.includes(name)) {
+    if (name != 'UserWindow' && exportNameList.includes(name)) {
       globalNodeList.push(node);
     } else {
       topNodeList.push(node);
@@ -98,7 +98,7 @@ ts.forEachChild(source, (node) => {
     const [identifierNode] = node.declarationList.declarations;
     if (ts.isIdentifier(identifierNode.name)) {
       const name = identifierNode.name.escapedText.toString();
-      if (name == 'monkeyWindow') {
+      if (name == 'userWindow') {
         return;
       }
       if (exportNameList.includes(identifierNode.name.escapedText.toString())) {

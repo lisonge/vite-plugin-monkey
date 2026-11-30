@@ -31,9 +31,7 @@ test('style factories create independent Shadow DOM styles and share current HMR
     { server: { watch: {}, hmr: true } },
   );
   await userscript.installDevelopment(
-    await (
-      await fetch(`${origin}/__vite-plugin-monkey.install.user.js`)
-    ).text(),
+    await (await fetch(`${origin}/__user-install.user.js`)).text(),
   );
   for (const id of [1, 2])
     await expect(page.locator(`#panel-${id} span`)).toHaveCSS(

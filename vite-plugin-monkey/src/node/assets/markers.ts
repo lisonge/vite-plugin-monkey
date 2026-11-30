@@ -9,8 +9,8 @@ export interface AssetMarker {
 }
 
 export function createAssetMarker(name: string): AssetMarker {
-  const start = '__MONKEY_' + name + '_START__';
-  const end = '__MONKEY_' + name + '_END__';
+  const start = '__USER_' + name + '_START__';
+  const end = '__USER_' + name + '_END__';
   const pattern = new RegExp(start + '(.*?)' + end, 'g');
   return {
     encode: (filename) => start + Buffer.from(filename).toString('hex') + end,
@@ -39,7 +39,7 @@ export interface RewriteAssetMarkersOptions {
   newExpression?(node: ESTree.NewExpression, result: MagicString): void;
 }
 
-function isImportMetaUrl(node: ESTree.Node): boolean {
+export function isImportMetaUrl(node: ESTree.Node): boolean {
   if (
     node.type === 'BinaryExpression' &&
     node.operator === '+' &&

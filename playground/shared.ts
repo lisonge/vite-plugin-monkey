@@ -1,5 +1,5 @@
 import type { Plugin } from 'vite';
-import type { MonkeyOptions } from '../vite-plugin-monkey/src/node/utils/types.ts';
+import type { MonkeyOptions } from '../vite-plugin-monkey/src/node/index.ts';
 export const userscript = (name: string): MonkeyOptions['userscript'] => ({
   name: `Monkey playground · ${name}`,
   namespace: 'vite-plugin-monkey/playground',

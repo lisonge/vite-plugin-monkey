@@ -1,16 +1,24 @@
 import { createApiResolver, visitPatternIdentifiers } from './bindings.ts';
 import { Visitor, type ESTree } from 'vite';
 import type { Rolldown } from 'vite';
-import { grantNames } from './names.ts';
+import { grantNames, gmIdentifiers } from './names.ts';
+import path from 'node:path';
 
 export const collectGrant = (
   context: Rolldown.PluginContext,
   chunks: Rolldown.OutputChunk[],
   injectCssCode: string | undefined,
 ): Set<string> => {
-  const codes = new Set<string>();
+  const codes = new Map<string, string>();
+  const exportedApis = new Map<string, Map<string, string>>();
+  const apiNames = new Set<string>([
+    'GM',
+    'userWindow',
+    'unsafeWindow',
+    ...gmIdentifiers,
+  ]);
   if (injectCssCode) {
-    codes.add(injectCssCode);
+    codes.set(injectCssCode, '');
   }
   for (const chunk of chunks) {
     {
@@ -19,11 +27,30 @@ export const collectGrant = (
       modules.forEach((m) => {
         const code = m.code;
         if (code) {
-          codes.add(code);
+          codes.set(code, chunk.fileName ?? '');
         }
       });
     }
-    codes.add(chunk.code);
+    codes.set(chunk.code, chunk.fileName ?? '');
+    // Preserve the identity of guarded $ exports when Vite puts them in a separate chunk.
+    const ast = context.parse(chunk.code, { preserveParens: false });
+    const { resolve } = createApiResolver(ast);
+    const exports = new Map<string, string>();
+    for (const statement of ast.body) {
+      if (statement.type !== 'ExportNamedDeclaration' || statement.source)
+        continue;
+      for (const specifier of statement.specifiers) {
+        const api = resolve(specifier.local);
+        if (api && apiNames.has(api))
+          exports.set(
+            specifier.exported.type === 'Identifier'
+              ? specifier.exported.name
+              : String(specifier.exported.value),
+            api,
+          );
+      }
+    }
+    exportedApis.set(chunk.fileName ?? '', exports);
   }
   const unusedMembers = new Set<string>(
     grantNames.filter((s) => s.includes(`.`)),
@@ -40,11 +67,18 @@ export const collectGrant = (
     }
     return false;
   };
-  for (const code of codes) {
+  for (const [code, filename] of codes) {
     if (!code.trim()) continue;
     const ast = context.parse(code, { preserveParens: false });
     const { resolve: resolveApi, declarations: ignoredIdentifiers } =
-      createApiResolver(ast);
+      createApiResolver(ast, (source, name) => {
+        const target = source.startsWith('.')
+          ? path.posix.normalize(
+              path.posix.join(path.posix.dirname(filename), source),
+            )
+          : source;
+        return exportedApis.get(target)?.get(name);
+      });
     const ignorePattern = (node: ESTree.Node) =>
       visitPatternIdentifiers(node, (identifier) =>
         ignoredIdentifiers.add(identifier),
@@ -98,16 +132,16 @@ export const collectGrant = (
               ? node.property.value
               : undefined;
         if (!property) {
-          if (['GM', 'monkeyWindow'].includes(object))
+          if (['GM', 'userWindow'].includes(object))
             throw new Error(
-              '[monkey] Cannot detect permissions for dynamic API access. Set userscript.grant to an explicit grant array.',
+              '[plugin-monkey] Cannot detect permissions for dynamic API access. Set userscript.grant to an explicit grant array.',
             );
           return;
         }
-        if (object === 'monkeyWindow') {
+        if (object === 'userWindow') {
           if (matchIdentifier(property)) return;
         }
-        const namespace = object === 'monkeyWindow' ? 'window' : object;
+        const namespace = object === 'userWindow' ? 'window' : object;
         const name = namespace + '.' + property;
         if (unusedMembers.delete(name)) usedGm.add(name);
       },

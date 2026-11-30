@@ -1,6 +1,8 @@
 import type { Plugin } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
+import type { MonkeyContext } from '../config/context.ts';
+import { externalImportsFactory } from '../dependencies/imports-plugin.ts';
 import { createWorkerBuildPlugin } from './build.ts';
 import {
   encodeWorkerGraph,
@@ -9,10 +11,12 @@ import {
   workerUrlMarker,
 } from './graph.ts';
 
-export function workerFactory(): Plugin {
+export function workerFactory(
+  getContext: (root?: string) => Promise<MonkeyContext>,
+): Plugin {
   const wrappers = new Set<string>();
   return {
-    name: 'monkey:worker',
+    name: 'plugin-monkey:worker',
     apply: 'build',
     enforce: 'post',
     config: {
@@ -26,6 +30,7 @@ export function workerFactory(): Plugin {
             format: 'es',
             plugins: () => [
               ...(plugins?.() ?? []),
+              externalImportsFactory(getContext),
               createWorkerBuildPlugin((graph) => {
                 wrappers.add(graph.entry);
                 return encodeWorkerGraph(graph);
@@ -48,11 +53,11 @@ export function workerFactory(): Plugin {
         const query = new URLSearchParams(id.split('?')[1]);
         if (query.has('sharedworker'))
           throw new Error(
-            '[monkey] SharedWorker is not supported in userscript builds',
+            '[plugin-monkey] SharedWorker is not supported in userscript builds',
           );
         if (query.has('worker') && query.has('url'))
           throw new Error(
-            '[monkey] ?worker&url cannot initialize the resource bridge; import ?worker instead',
+            '[plugin-monkey] ?worker&url cannot initialize the resource bridge; import ?worker instead',
           );
       },
     },
@@ -62,7 +67,8 @@ export function workerFactory(): Plugin {
         const query = new URLSearchParams(id.split('?')[1]);
         if (!query.has('worker') || !query.has('inline')) return;
         const graph = getWorkerGraphMarker(code);
-        if (!graph) throw new Error('[monkey] Missing inline Worker graph');
+        if (!graph)
+          throw new Error('[plugin-monkey] Missing inline Worker graph');
         const inlineSource = decodeWorkerGraph(graph)?.inlineSource;
         if (inlineSource !== undefined) {
           // Vite caches by entry path, so select the native path per import here.

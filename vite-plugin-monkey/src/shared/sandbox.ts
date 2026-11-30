@@ -1,8 +1,8 @@
-import type { MonkeyWindow } from '../client/types/_context.ts';
+import type { UserWindow } from '../client/types/_context.ts';
 export interface SandboxBridge {
   version: number;
   project: string;
-  sandbox: MonkeyWindow;
+  sandbox: UserWindow;
 }
 export type SandboxDocument = Document &
   Record<string, SandboxBridge | undefined>;

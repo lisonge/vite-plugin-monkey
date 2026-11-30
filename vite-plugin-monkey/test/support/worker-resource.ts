@@ -48,8 +48,8 @@ export async function buildWorkerFixture(
       ...(config.plugins ?? []),
       monkey({
         entry: 'main.js',
-        output: { meta: true },
-        assets: mode === 'resource' ? { publicPath } : {},
+        metaFile: true,
+        assetPublicPath: mode === 'resource' ? publicPath : undefined,
       }),
     ],
   });

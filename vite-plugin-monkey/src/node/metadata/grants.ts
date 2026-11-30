@@ -9,7 +9,7 @@ export function resolveGrants(
   if (grant === 'none') {
     if (mode === 'build' && detected.size)
       throw new Error(
-        '[monkey] userscript.grant none conflicts with required APIs: ' +
+        '[plugin-monkey] userscript.grant none conflicts with required APIs: ' +
           [...detected].join(', '),
       );
     return ['none'];

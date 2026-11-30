@@ -1,32 +1,24 @@
-import {
-  monkeyWindowKey,
-  bridgeVersion,
-  bridgeProject,
-} from 'virtual:monkey-config';
-import type { MonkeyWindow } from './types/_context.ts';
+import { sandboxKey, bridgeVersion, bridgeProject } from 'virtual:user-config';
+import type { UserWindow } from './types/_context.ts';
 import type { SandboxDocument } from '../shared/sandbox.ts';
-export const monkeyWindow: MonkeyWindow = (() => {
-  const bridge = (document as SandboxDocument)[monkeyWindowKey];
+const sandbox: UserWindow = (() => {
+  const bridge = (document as SandboxDocument)[sandboxKey];
   const reinstall =
     'Reinstall the development userscript from the running Vite server, then reload this page.';
   if (bridge == null)
-    throw new Error(
-      '[vite-plugin-monkey] Userscript sandbox bridge not found. ' + reinstall,
-    );
+    throw new Error('[user] Userscript sandbox bridge not found. ' + reinstall);
   if (bridge.version !== bridgeVersion)
     throw new Error(
-      '[vite-plugin-monkey] Userscript sandbox bridge version mismatch. ' +
-        reinstall,
+      '[user] Userscript sandbox bridge version mismatch. ' + reinstall,
     );
   if (bridge.project !== bridgeProject)
     throw new Error(
-      '[vite-plugin-monkey] Userscript sandbox bridge project mismatch. ' +
-        reinstall,
+      '[user] Userscript sandbox bridge project mismatch. ' + reinstall,
     );
   if (!bridge.sandbox)
     throw new Error(
-      '[vite-plugin-monkey] Userscript sandbox bridge has no sandbox. ' +
-        reinstall,
+      '[user] Userscript sandbox bridge has no sandbox. ' + reinstall,
     );
   return bridge.sandbox;
 })();
+export { sandbox as userWindow };

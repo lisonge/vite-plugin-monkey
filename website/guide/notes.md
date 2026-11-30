@@ -26,7 +26,7 @@ See the [Chrome documentation](https://developer.chrome.com/blog/local-network-a
 
 ## Mixed IIFE and UMD at @require {#mixed-iife-and-umd-at-require}
 
-the variable declared by `var` from iife-cdn will not become the property of window at monkeyWindow scope, because monkeyWindow scope is not global scope
+the variable declared by `var` from iife-cdn will not become the property of window at userWindow scope, because userWindow scope is not global scope
 
 so if an umd lib is dependent on an iife lib, such as `element-plus` is dependent on `vue`, `element-plus` cdn will not work
 
@@ -36,18 +36,21 @@ the solution is that we append a scriptDataUrl script that will set iife-variabl
 
 ```ts
 import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
-const vue = npmCdn.jsdelivr({ global: 'Vue', path: 'dist/vue.global.prod.js' });
+const vue = {
+  global: 'Vue',
+  url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+};
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
       ...vue,
-      urls: [...vue.urls, scriptDataUrl(';window.Vue=Vue;')],
+      url: [vue.url, scriptDataUrl(';window.Vue=Vue;')],
     },
-    'element-plus': npmCdn.jsdelivr({
+    'element-plus': {
       global: 'ElementPlus',
-      path: 'dist/index.full.min.js',
-    }),
+      url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
+    },
   },
 });
 ```

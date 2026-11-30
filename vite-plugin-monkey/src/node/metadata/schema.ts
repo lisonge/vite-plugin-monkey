@@ -147,7 +147,7 @@ export function serializeMetadata(
                 ...((value as Record<string, string>) ?? {}),
               };
         const prefix =
-          key === 'name' && mode === 'serve' ? config.dev.namePrefix : '';
+          key === 'name' && mode === 'serve' ? config.devNamePrefix : '';
         for (const [locale, text] of Object.entries(translations))
           lines.push([locale ? key + ':' + locale : key, prefix + text]);
         break;

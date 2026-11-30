@@ -69,7 +69,7 @@ async function compareEvaluation(
       [...chunks].map(([name, code]) => ['native/' + name, code]),
     ),
   );
-  const compiled = await compileModules(chunks);
+  const compiled = await compileModules(chunks, { register: 'register' });
   // A fresh Node process uses native ESM, bypassing Vitest's module runner.
   // All three modes execute the same emitted chunk graph.
   await project.write({
@@ -91,21 +91,20 @@ async function compareEvaluation(
         };
         const registry = (${createModuleRegistry.toString()})(mode === 'worker' ? async (id) => {
           await Promise.resolve();
-          vm.runInThisContext(sources[id.slice(2)]);
+          vm.compileFunction(sources[id.slice(2)], ['register'])(registry.register);
         } : undefined);
-        globalThis.__monkeyRegister = registry.register;
-        if (mode === 'inline') Object.values(sources).forEach(code => vm.runInThisContext(code));
-        const acquire = mode === 'native' ? id => import('./native/' + id.slice(2)) : registry.importModule;
+        if (mode === 'inline') Object.values(sources).forEach(code => vm.compileFunction(code, ['register'])(registry.register));
+        const load = mode === 'native' ? id => import('./native/' + id.slice(2)) : registry.importModule;
         const settle = promise => promise.then(value => ({ value }), error => ({ error }));
-        const first = settle(acquire('./entry.js'));
+        const first = settle(load('./entry.js'));
         await Promise.all([waiting.promise, independent.promise]);
-        const concurrent = settle(acquire('./b.js'));
+        const concurrent = settle(load('./b.js'));
         await setImmediate();
         const paused = [...events];
         ${failure ? 'gate.reject(failure);' : 'gate.resolve();'}
         const result = await first;
         const sibling = await concurrent;
-        const repeated = await settle(acquire('./entry.js'));
+        const repeated = await settle(load('./entry.js'));
         console.log(JSON.stringify({
           paused, events,
           failed: result.error === failure,

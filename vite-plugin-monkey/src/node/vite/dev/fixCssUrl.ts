@@ -10,7 +10,7 @@ import { existFile } from '../../utils/files.ts';
 export const fixCssUrlFactory = (): Plugin => {
   let config: ResolvedConfig;
   return {
-    name: 'monkey:fixCssUrl',
+    name: 'plugin-monkey:fixCssUrl',
     apply: 'serve',
     configResolved(value) {
       config = value;
@@ -64,7 +64,7 @@ export const fixCssUrlFactory = (): Plugin => {
                   : path.join(config.root, pathname.slice(1));
                 if (!isFileServingAllowed(config, file))
                   throw new Error(
-                    '[monkey] CSS resource is outside Vite server.fs.allow: ' +
+                    '[plugin-monkey] CSS resource is outside Vite server.fs.allow: ' +
                       file,
                   );
               }

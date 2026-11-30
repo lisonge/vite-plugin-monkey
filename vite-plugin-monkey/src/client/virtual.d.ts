@@ -1,5 +1,5 @@
-declare module 'virtual:monkey-config' {
-  export const monkeyWindowKey: string;
+declare module 'virtual:user-config' {
+  export const sandboxKey: string;
   export const bridgeVersion: number;
   export const bridgeProject: string;
 }

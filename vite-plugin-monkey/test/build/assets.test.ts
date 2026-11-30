@@ -35,8 +35,8 @@ test('external assets retain bytes, metadata and runtime URL semantics', async (
       plugins: [
         monkey({
           entry: 'main.js',
-          output: { meta: true },
-          assets: assetsBaseUrl ? { publicPath: assetsBaseUrl } : {},
+          metaFile: true,
+          assetPublicPath: assetsBaseUrl ? assetsBaseUrl : undefined,
         }),
       ],
     });
@@ -74,9 +74,11 @@ test('external assets retain bytes, metadata and runtime URL semantics', async (
   ).initialized;
   assert.ok(initialized instanceof WebAssembly.Instance);
   assert.ok(calls.length >= 3);
-  assert.ok(calls.every((name) => assets.some((a) => a.fileName === name)));
+  assert.ok(
+    calls.every((name) => assets.some((a) => 'asset:' + a.fileName === name)),
+  );
   assert.match(styles.join(''), /#icon/);
-  assert.doesNotMatch(styles.join(''), /__MONKEY_ASSET/);
+  assert.doesNotMatch(styles.join(''), /__USER_ASSET/);
   const values = (
     context as typeof context & {
       result: [string, URL];
@@ -126,8 +128,7 @@ for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
         plugins: [
           monkey({
             entry: 'main.ts',
-            output: {},
-            assets: assetsBaseUrl ? { publicPath: assetsBaseUrl } : {},
+            assetPublicPath: assetsBaseUrl ? assetsBaseUrl : undefined,
           }),
         ],
       });
@@ -144,7 +145,7 @@ for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
         done: completed.resolve,
         GM_getResourceURL: (name: string) => {
           calls.push(name);
-          const asset = assets.find((x) => x.fileName === name);
+          const asset = assets.find((x) => 'asset:' + x.fileName === name);
           assert.ok(asset?.type === 'asset');
           assert.deepEqual(Buffer.from(asset.source), bytes);
           return `data:application/octet-stream;base64,${Buffer.from(asset.source).toString('base64')}`;
@@ -154,10 +155,10 @@ for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
       assert.equal(await completed.promise, 42);
       if (assetsBaseUrl) {
         assert.match(assets[0].fileName, /^answer-[^/]+\.wasm$/);
-        assert.deepEqual(calls, [assets[0].fileName]);
+        assert.deepEqual(calls, ['asset:' + assets[0].fileName]);
         const resource = script.code.match(/@resource\s+(\S+)\s+(\S+)/);
         assert.ok(resource);
-        assert.equal(resource[1], assets[0].fileName);
+        assert.equal(resource[1], 'asset:' + assets[0].fileName);
         assert.equal(resource[2], assetsBaseUrl + assets[0].fileName);
         assert.match(script.code, /@grant\s+GM_getResourceURL/);
       } else {
@@ -190,10 +191,7 @@ test('dynamic imports, minification and repeated builds retain only current reso
   );
   const plugins = monkey({
     entry: 'main.js',
-    output: {},
-    assets: {
-      publicPath: 'https://example.com/v1',
-    },
+    assetPublicPath: 'https://example.com/v1',
     userscript: { grant: ['GM_getResourceURL'] },
   });
   const run = () =>
@@ -229,7 +227,7 @@ test('dynamic imports, minification and repeated builds retain only current reso
     vm.runInContext(script.code, context);
     assert.match(
       await completed.promise,
-      new RegExp(`^blob:https://example.com/${name}-`),
+      new RegExp(`^blob:https://example.com/asset:${name}-`),
     );
   }
 });
@@ -248,10 +246,7 @@ test('explicit JS and CSS URL imports remain external assets', async ({
     plugins: [
       monkey({
         entry: 'main.js',
-        output: {},
-        assets: {
-          publicPath: 'https://example.com/',
-        },
+        assetPublicPath: 'https://example.com/',
       }),
     ],
   });
@@ -271,12 +266,16 @@ test('explicit JS and CSS URL imports remain external assets', async ({
       | import('vite').Rolldown.OutputAsset
       | import('vite').Rolldown.OutputChunk
       | undefined = output.find(
-      (item) => item.type === 'asset' && item.fileName === name,
+      (item) => item.type === 'asset' && 'asset:' + item.fileName === name,
     );
     assert.ok(asset?.type === 'asset');
     assert.equal(asset.source.toString(), sources[index]);
     assert.equal(context.result[index], `blob:https://songe.li/${name}`);
-    assert.ok(script.code.includes(`https://example.com/${name}`));
+    assert.ok(
+      script.code.includes(
+        `https://example.com/${name.slice('asset:'.length)}`,
+      ),
+    );
   }
   assert.equal(script.code.match(/@resource\s/g)?.length, 2);
 });
@@ -293,10 +292,7 @@ test('rejects invalid bases and conflicting resource declarations', async ({
       createContext(
         {
           entry: 'main.js',
-          output: {},
-          assets: {
-            publicPath: assetsBaseUrl,
-          },
+          assetPublicPath: assetsBaseUrl,
         },
         process.cwd(),
       ),
@@ -318,17 +314,14 @@ test('rejects invalid bases and conflicting resource declarations', async ({
       plugins: [
         monkey({
           entry: 'main.js',
-          output: {},
-          assets: {
-            publicPath: 'https://example.com/',
-          },
+          assetPublicPath: 'https://example.com/',
         }),
       ],
     }),
     /External asset names must not contain whitespace/,
   );
   for (const userscript of [
-    { resource: { 'assets/a.png': 'https://different.example/a.png' } },
+    { resource: { 'asset:assets/a.png': 'https://different.example/a.png' } },
     { grant: 'none' as const },
   ]) {
     await assert.rejects(
@@ -343,10 +336,7 @@ test('rejects invalid bases and conflicting resource declarations', async ({
           monkey({
             entry: 'main.js',
             userscript,
-            output: {},
-            assets: {
-              publicPath: 'https://example.com/',
-            },
+            assetPublicPath: 'https://example.com/',
           }),
         ],
       }),
@@ -372,10 +362,7 @@ test('explicit inline/raw imports and extracted CSS preserve their contracts', a
     plugins: [
       monkey({
         entry: 'main.js',
-        output: {},
-        assets: {
-          publicPath: 'https://example.com/',
-        },
+        assetPublicPath: 'https://example.com/',
       }),
     ],
   });
@@ -425,10 +412,8 @@ for (const variant of [
       plugins: [
         monkey({
           entry: 'main.js',
-          assets: {
-            publicPath:
-              'https://github.com/owner/repo/releases/download/v1.0.0/',
-          },
+          assetPublicPath:
+            'https://github.com/owner/repo/releases/download/v1.0.0/',
         }),
       ],
     });

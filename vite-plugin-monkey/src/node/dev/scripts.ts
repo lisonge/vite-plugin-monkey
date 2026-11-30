@@ -19,7 +19,7 @@ export function installationScript(
     stringifyFunction(
       serverInjectFn,
       new URL(base + entryPath.slice(1), origin).href,
-      bridge.monkeyWindowKey,
+      bridge.sandboxKey,
       bridge.bridgeVersion,
       bridge.bridgeProject,
     ),

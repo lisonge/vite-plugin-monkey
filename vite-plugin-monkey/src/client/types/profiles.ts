@@ -9,7 +9,7 @@ import type { GmNotificationType } from './notification.ts';
 import type { GmAddStyleType } from './addStyle.ts';
 import type { GmAddElementType } from './addElement.ts';
 import type { GmType } from './gm.ts';
-import type { MonkeyWindow } from './_context.ts';
+import type { UserWindow } from './_context.ts';
 import type { ExcludedLegacyApi } from '../../shared/manager-capabilities.ts';
 import type {
   TampermonkeyInfo,
@@ -76,12 +76,12 @@ export type CommonWindow = Omit<Window, 'GM' | `GM_${string}`> & {
   GM: CommonGM;
   unsafeWindow: typeof window;
 };
-export type TampermonkeyWindow = Omit<MonkeyWindow, 'GM' | 'GM_info'> & {
+export type TampermonkeyWindow = Omit<UserWindow, 'GM' | 'GM_info'> & {
   GM: TampermonkeyGM;
   GM_info: TampermonkeyInfo;
 };
 export type ViolentmonkeyWindow = Omit<
-  MonkeyWindow,
+  UserWindow,
   'GM' | 'GM_info' | ExcludedLegacyApi<'violentmonkey'>
 > & { GM: ViolentmonkeyGM; GM_info: ViolentmonkeyInfo };
 export type GreasemonkeyWindow = Omit<CommonWindow, 'GM'> & {

@@ -7,6 +7,49 @@ import { test } from '../support/fixture.ts';
 import { nextBuild } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
 
+test('watch preserves cached ESM resources and drops them when the importing chunk is removed', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import './consumer.js';`,
+    'consumer.js': `globalThis.load = () => import('remote');`,
+  });
+  const watcher = await project.build({
+    build: { watch: {}, write: true },
+    plugins: [
+      monkey({
+        entry: 'main.js',
+        scriptFile: 'test.user.js',
+        externalImports: {
+          remote: { url: 'https://example.test/remote.js', resource: true },
+        },
+      }),
+    ],
+  });
+  const check = async (present: boolean) => {
+    for (const filename of ['test.user.js', 'test.local.user.js']) {
+      const code = await fs.readFile(
+        path.join(project.root, 'dist', filename),
+        'utf8',
+      );
+      assert.equal(/@resource\s+import:/.test(code), present);
+      assert.equal(/@grant\s+GM_getResourceText/.test(code), present);
+    }
+  };
+  await nextBuild(watcher);
+  await check(true);
+  for (const source of [
+    `import './consumer.js'; console.log('cached');`,
+    `console.log('removed');`,
+    `import './consumer.js'; console.log('restored');`,
+  ]) {
+    const built = nextBuild(watcher);
+    await fs.writeFile(path.join(project.root, 'main.js'), source);
+    await built;
+    await check(source.includes('import'));
+  }
+});
+
 test(
   'watch retains cached dependency metadata and drops it when imports disappear',
   { timeout: 15000 },
@@ -21,11 +64,11 @@ test(
       plugins: [
         monkey({
           entry: 'main.js',
-          output: { script: 'test.user.js' },
+          scriptFile: 'test.user.js',
           externalGlobals: {
             'remote-library': {
               global: 'RemoteLibrary',
-              urls: ['https://example.test/library.js'],
+              url: ['https://example.test/library.js'],
             },
           },
           externalResources: {
@@ -48,7 +91,7 @@ test(
       assert.match(code, /@require\s+https:\/\/example.test\/library.js/);
       assert.match(
         code,
-        /@resource\s+remote-data\s+https:\/\/example.test\/data.txt/,
+        /@resource\s+resource:remote-data\s+https:\/\/example.test\/data.txt/,
       );
       assert.match(code, /@grant\s+GM_getResourceText/);
     };
@@ -104,7 +147,8 @@ test.for([false, true])(
       plugins: [
         monkey({
           entry: 'main.js',
-          output: { script, meta: true },
+          scriptFile: script,
+          metaFile: true,
           userscript: {
             name: { '': 'Watch fixture', zh: '本地脚本' },
             match: 'https://example.test/*',
@@ -178,10 +222,8 @@ test(
         monkey({
           entry: 'main.js',
           userscript: { name: 'Watch fixture' },
-          output: { script: 'test.user.js' },
-          assets: {
-            publicPath: 'https://example.com/',
-          },
+          scriptFile: 'test.user.js',
+          assetPublicPath: 'https://example.com/',
         }),
       ],
     });

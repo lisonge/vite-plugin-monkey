@@ -18,7 +18,7 @@ for (const nested of [false, true]) {
         build: {
           rolldownOptions: {
             output: {
-              entryFileNames: nested ? 'entry/start.js' : '__monkey.entry.js',
+              entryFileNames: nested ? 'entry/start.js' : '__entry.js',
               chunkFileNames: nested ? 'chunks/[name].js' : '[name].js',
             },
           },

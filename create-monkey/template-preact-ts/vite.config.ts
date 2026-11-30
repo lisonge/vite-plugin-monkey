@@ -13,10 +13,10 @@ export default defineConfig({
         match: ['https://songe.li/*'],
       },
       externalGlobals: {
-        preact: npmCdn.jsdelivr({
+        preact: {
           global: 'preact',
-          path: 'dist/preact.min.js',
-        }),
+          url: npmCdn.jsdelivr({ path: 'dist/preact.min.js' }),
+        },
       },
     }),
   ],

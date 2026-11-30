@@ -4,6 +4,142 @@ import { npmCdn } from '../../src/node/index.ts';
 import type { PackageContext } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
 
+test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
+  'extensionless resource imports infer loaders and file MIME: %s',
+  async (mode, { project }) => {
+    await project.write({
+      'node_modules/@fixture/core/package.json': JSON.stringify({
+        name: '@fixture/core',
+        version: '1.2.3',
+        type: 'module',
+        exports: {
+          '.': './dist/core.js',
+          './wasm': './dist/core.wasm',
+          './text': './dist/text.txt',
+        },
+      }),
+      'node_modules/@fixture/core/dist/core.js': 'export default 42;',
+      'node_modules/@fixture/core/dist/core.wasm': 'wasm',
+      'node_modules/@fixture/core/dist/text.txt': 'text',
+      'main.js': `import coreURL from '@fixture/core?url';
+        import text from '@fixture/core/text?raw';
+        globalThis.result = Promise.all([import('@fixture/core/wasm?url'), import('@fixture/core/wasm?url')])
+          .then(([a, b]) => [coreURL, a.default, text, a === b]);`,
+    });
+    const url = (extension: string) =>
+      mode === 'cdn'
+        ? npmCdn.jsdelivr()
+        : mode === 'path'
+          ? npmCdn.unpkg({ path: 'private/remote.' + extension })
+          : mode === 'literal'
+            ? `https://example.test/file.${extension}?v=1#fragment`
+            : () => 'https://example.test/opaque';
+    const script = await project.buildScript({
+      externalResources: {
+        '@fixture/core?url': { url: url('js') },
+        '@fixture/core/wasm?url': { url: url('wasm') },
+        '@fixture/core/text?raw': { url: url('txt') },
+      },
+    });
+    const calls: string[] = [];
+    const context = vm.createContext({
+      GM_getResourceURL(name: string, blob: boolean) {
+        assert.equal(blob, false);
+        calls.push(name);
+        return 'data:application;base64,TEST';
+      },
+      GM_getResourceText: () => 'resource text',
+    });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(Array.from(await context.result), [
+      'data:text/javascript;base64,TEST',
+      'data:application/wasm;base64,TEST',
+      'resource text',
+      true,
+    ]);
+    assert.deepEqual(calls, [
+      'resource:@fixture/core?url',
+      'resource:@fixture/core/wasm?url',
+    ]);
+    if (mode === 'cdn')
+      assert.ok(
+        script.code.includes(
+          'https://cdn.jsdelivr.net/npm/@fixture/core@1.2.3/dist/core.wasm',
+        ),
+      );
+    if (mode === 'path')
+      assert.ok(
+        script.code.includes(
+          'https://unpkg.com/@fixture/core@1.2.3/private/remote.js',
+        ),
+      );
+  },
+);
+
+test('resource URL MIME follows the selected file before the import name', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import url from 'renamed.txt?url'; globalThis.result = url;`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      'renamed.txt?url': { url: 'https://example.test/module.js?version=1' },
+    },
+  });
+  const context = vm.createContext({
+    GM_getResourceURL: () => 'data:application;base64,TEST',
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(context.result, 'data:text/javascript;base64,TEST');
+});
+
+test.for(['string', 'resolver', 'array', 'empty'] as const)(
+  'global url supports %s and preserves require order',
+  async (mode, { project }) => {
+    await project.write({
+      'main.js': `import { answer } from 'fixture-lib'; globalThis.answer = answer;`,
+      'node_modules/fixture-lib/package.json':
+        '{"name":"fixture-lib","version":"1.2.3","main":"index.js"}',
+      'node_modules/fixture-lib/index.js': '',
+    });
+    const cdn = npmCdn.jsdelivr({ path: 'dist/global.js' });
+    const first = 'https://example.test/first.js';
+    const last = 'https://example.test/last.js';
+    const cdnUrl =
+      'https://cdn.jsdelivr.net/npm/fixture-lib@1.2.3/dist/global.js';
+    const manual = 'https://example.test/manual.js';
+    const url =
+      mode === 'string'
+        ? first
+        : mode === 'resolver'
+          ? cdn
+          : mode === 'array'
+            ? [first, cdn, async () => last]
+            : [];
+    const script = await project.buildScript({
+      userscript: { require: manual },
+      externalGlobals: { 'fixture-lib': { global: 'Fixture', url } },
+    });
+    const requires = [...script.code.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
+      ([, value]) => value,
+    );
+    assert.deepEqual(requires, [
+      manual,
+      ...(mode === 'string'
+        ? [first]
+        : mode === 'resolver'
+          ? [cdnUrl]
+          : mode === 'array'
+            ? [first, cdnUrl, last]
+            : []),
+    ]);
+    const context = vm.createContext({ Fixture: { answer: 42 } });
+    vm.runInContext(script.code, context);
+    assert.equal(context.answer, 42);
+  },
+);
+
 test.for(['preact', '@scope/preact'])(
   'CDN submodules use the root package identity for globals and resources: %s',
   async (name, { project }) => {
@@ -29,15 +165,16 @@ test.for(['preact', '@scope/preact'])(
     });
     const script = await project.buildScript({
       externalGlobals: {
-        [`${name}/hooks`]: npmCdn.jsdelivr({
+        [`${name}/hooks`]: {
           global: 'preactHooks',
-          path: 'hooks/dist/hooks.umd.js',
-        }),
+          url: npmCdn.jsdelivr({ path: 'hooks/dist/hooks.umd.js' }),
+        },
       },
       externalResources: {
-        [`${name}/hooks/data.json?raw`]: npmCdn.unpkg({
+        [`${name}/hooks/data.json?raw`]: {
           loader: 'json',
-        }),
+          url: npmCdn.unpkg(),
+        },
       },
     });
     assert.ok(
@@ -52,7 +189,7 @@ test.for(['preact', '@scope/preact'])(
     const context = vm.createContext({
       preactHooks: { useState: () => 42 },
       GM_getResourceText(resource: string) {
-        assert.equal(resource, `${name}/hooks/data.json?raw`);
+        assert.equal(resource, `resource:${name}/hooks/data.json?raw`);
         return '{"value":7}';
       },
     });
@@ -75,15 +212,15 @@ test.for([undefined, 'private/data.bin'])(
     });
     const script = await project.buildScript({
       externalResources: {
-        'fixture-data': npmCdn.jsdelivrFastly({
+        'fixture-data': {
           loader: 'raw',
-          path: cdnPath,
-        }),
+          url: npmCdn.jsdelivrFastly({ path: cdnPath }),
+        },
       },
     });
     const context = vm.createContext({
       GM_getResourceText: (name: string) => {
-        assert.equal(name, 'fixture-data');
+        assert.equal(name, 'resource:fixture-data');
         return 'loaded';
       },
     });
@@ -148,7 +285,7 @@ test('unused global dependencies never resolve packages or run URL callbacks', a
     externalGlobals: {
       'missing-unused-library': {
         global: 'Unused',
-        urls: [
+        url: [
           () => {
             throw new Error('must not run');
           },
@@ -169,7 +306,7 @@ test('external module namespaces preserve defaults without mutating values', asy
     externalGlobals: {
       'external-library': {
         global: 'External',
-        urls: ['https://example.test/external.js'],
+        url: ['https://example.test/external.js'],
       },
     },
   });
@@ -224,7 +361,7 @@ test('fixed URLs support globals and built-in resources without local packages',
     externalGlobals: {
       'remote-library': {
         global: 'RemoteLibrary',
-        urls: ['https://example.test/library.js'],
+        url: ['https://example.test/library.js'],
       },
     },
     externalResources: {
@@ -242,8 +379,8 @@ test('fixed URLs support globals and built-in resources without local packages',
   vm.runInNewContext(script.code, {
     RemoteLibrary: { answer: () => 42 },
     GM_getResourceText: (name: string) => {
-      if (name === 'remote-text') return 'remote text';
-      assert.equal(name, 'remote-data.json');
+      if (name === 'resource:remote-text') return 'remote text';
+      assert.equal(name, 'resource:remote-data.json');
       return '7';
     },
     done: completed.resolve,
@@ -252,11 +389,11 @@ test('fixed URLs support globals and built-in resources without local packages',
   assert.match(script.code, /@require\s+https:\/\/example.test\/library.js/);
   assert.match(
     script.code,
-    /@resource\s+remote-text\s+https:\/\/example.test\/text.txt/,
+    /@resource\s+resource:remote-text\s+https:\/\/example.test\/text.txt/,
   );
   assert.match(
     script.code,
-    /@resource\s+remote-data.json\s+https:\/\/example.test\/data.json/,
+    /@resource\s+resource:remote-data.json\s+https:\/\/example.test\/data.json/,
   );
 });
 
@@ -279,7 +416,7 @@ test('URL callbacks retain package metadata for globals and built-in resources',
     externalGlobals: {
       'fixture-lib': {
         global: 'FixtureLib',
-        urls: [
+        url: [
           'https://example.test/setup.js',
           (pkg) => {
             globalContexts.push(pkg);
@@ -329,7 +466,7 @@ test('URL callbacks retain package metadata for globals and built-in resources',
   );
   assert.match(
     script.code,
-    /@resource\s+fixture-lib\/data.json\s+https:\/\/example.test\/fixture-lib@1.2.3\/data.json/,
+    /@resource\s+resource:fixture-lib\/data.json\s+https:\/\/example.test\/fixture-lib@1.2.3\/data.json/,
   );
 });
 

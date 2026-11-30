@@ -31,7 +31,7 @@ const exlcudeModuleNames = [
   'uno.css',
 ];
 
-const staticCssIdSuffix = '__monkey-css';
+const staticCssIdSuffix = '.__user-css';
 // https://github.com/lisonge/vite-plugin-monkey/issues/249
 const staticCssTemplate = `
 import {0} from {1};
@@ -67,7 +67,7 @@ export const cssFactory = (
       .catch(() => undefined);
   };
   return {
-    name: 'monkey:css',
+    name: 'plugin-monkey:css',
     apply: 'build',
     enforce: 'post',
     config: {
@@ -81,8 +81,7 @@ export const cssFactory = (
       if (source.endsWith(staticCssIdSuffix)) return source;
     },
     load(id) {
-      if (id === cssModuleId)
-        return getCssModuleCode(context.config.css.inject);
+      if (id === cssModuleId) return getCssModuleCode(context.config.cssInject);
       // handle static css
       if (!id.endsWith(staticCssIdSuffix)) return;
       const staticId = id.slice(0, -staticCssIdSuffix.length);

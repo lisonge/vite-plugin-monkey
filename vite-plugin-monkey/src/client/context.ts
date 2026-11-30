@@ -4,7 +4,7 @@
 
 export {};
 
-import { monkeyWindow as w } from './window.ts';
+import { userWindow as w } from './window.ts';
 
 export const unsafeWindow = /* @__PURE__ */ (() => w.unsafeWindow)();
 

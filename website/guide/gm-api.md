@@ -1,13 +1,15 @@
 # GM API Usage
 
 ```ts
-import { GM_getValue, GM_setValue, monkeyWindow, unsafeWindow } from '$';
+import { GM_getValue, GM_setValue, userWindow, unsafeWindow } from '$';
 
 const value = GM_getValue('count', 0);
 GM_setValue('count', value + 1);
 ```
 
-The `$` module works in development and production. `monkeyWindow` refers to the userscript sandbox; `unsafeWindow` refers to the host page. Load its declaration with `"types": ["vite/client", "vite-plugin-monkey/client"]` in `tsconfig.json`. The plugin resolves imports from `$`. `vite-plugin-monkey/client` is only a type declaration entry, not a runtime module. GM APIs are not mounted onto the page window.
+The `$` module works in development and production. `userWindow` refers to the userscript sandbox; `unsafeWindow` refers to the host page. Load its declaration with `"types": ["vite/client", "vite-plugin-monkey/client"]` in `tsconfig.json`. The plugin resolves imports from `$`. `vite-plugin-monkey/client` is only a type declaration entry, not a runtime module. GM APIs are not mounted onto the page window.
+
+In 9.x, `userWindow` replaces `monkeyWindow`, and the `UserWindow` type replaces `MonkeyWindow`. The old names are no longer exported. Update explicit imports and custom auto-import configurations; `gmAutoImportPreset()` already uses the new name.
 
 Omit userscript.grant for production detection and all supported development grants. For dynamic calls, specify the complete grant array. The string none emits @grant none; [] emits no grant.
 
@@ -34,7 +36,7 @@ Violentmonkey's userscript['top-level-await'] emits a flag and cannot be combine
 
 ## Types and auto-imports
 
-`vite-plugin-monkey/client` is the single declaration entry. It declares the complete `$` API, including `GM`, synchronous `GM_*` exports, `monkeyWindow` and `unsafeWindow`. The available runtime APIs still depend on the userscript manager.
+`vite-plugin-monkey/client` is the single declaration entry. It declares the complete `$` API, including `GM`, synchronous `GM_*` exports, `userWindow` and `unsafeWindow`. The available runtime APIs still depend on the userscript manager.
 
 Manager differences are expressed through named types imported from `$`:
 

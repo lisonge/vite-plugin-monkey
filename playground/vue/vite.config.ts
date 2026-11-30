@@ -12,28 +12,31 @@ export default defineConfig(({ mode }) => ({
     monkey({
       entry: 'src/main.ts',
       userscript: userscript('Vue'),
-      output: { script: 'vue.user.js' },
+      scriptFile: 'vue.user.js',
       externalGlobals:
         mode === 'external'
           ? {
-              vue: npmCdn.jsdelivr({
+              vue: {
                 global: 'Vue',
-                path: 'dist/vue.global.prod.js',
-              }),
-              pinia: npmCdn.jsdelivr({
+                url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+              },
+              pinia: {
                 global: 'Pinia',
-                path: 'dist/pinia.iife.prod.js',
-              }),
-              'element-plus': npmCdn.jsdelivr({
+                url: npmCdn.jsdelivr({ path: 'dist/pinia.iife.prod.js' }),
+              },
+              'element-plus': {
                 global: 'ElementPlus',
-                path: 'dist/index.full.min.js',
-              }),
+                url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
+              },
             }
           : undefined,
       externalResources:
         mode === 'external'
           ? {
-              'element-plus/dist/index.css': npmCdn.jsdelivr({ loader: 'css' }),
+              'element-plus/dist/index.css': {
+                loader: 'css',
+                url: npmCdn.jsdelivr(),
+              },
             }
           : undefined,
     }),

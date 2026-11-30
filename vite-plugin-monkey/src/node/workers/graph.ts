@@ -4,22 +4,36 @@ export interface WorkerFile {
   source?: string;
   resource?: string;
 }
-export interface WorkerDefinition {
-  registerName: string;
-  assetName: string;
-  entry: string;
-  /** Inline module sources are JavaScript text. */
-  modules: Record<string, WorkerFile>;
+interface WorkerResources {
+  imports?: string[];
   /** Inline asset sources are Base64-encoded bytes. */
   assets: Record<string, WorkerFile & { mime: string }>;
 }
+export type WorkerDefinition = WorkerResources &
+  (
+    | {
+        code: WorkerFile;
+        native: true;
+        assetName: string;
+        staticImports?: Record<string, string>;
+        bindings?: string;
+      }
+    | {
+        registerName: string;
+        assetName: string;
+        importName?: string;
+        entry: string;
+        /** Inline module sources are JavaScript text. */
+        modules: Record<string, WorkerFile>;
+      }
+  );
 interface EncodedGraph extends Omit<WorkerBuildGraph, 'assets'> {
   assets: Record<string, { source: string; mime: string }>;
 }
-const graphPattern = /__MONKEY_WORKER_GRAPH__([A-Za-z0-9+/=]+)__END__/;
-export const workerRuntimeId = 'virtual:monkey-worker-runtime';
+const graphPattern = /__USER_WORKER_GRAPH__([A-Za-z0-9+/=]+)__END__/;
+export const workerRuntimeId = 'virtual:user-workers';
 export const workerUrlMarker = (name: string) =>
-  `__MONKEY_WORKER_URL__${Buffer.from(name).toString('hex')}__END__`;
+  `__USER_WORKER_URL__${Buffer.from(name).toString('hex')}__END__`;
 
 export function encodeWorkerGraph(graph: WorkerBuildGraph): string {
   const encoded: EncodedGraph = {
@@ -31,7 +45,7 @@ export function encodeWorkerGraph(graph: WorkerBuildGraph): string {
       ]),
     ),
   };
-  return `/*__MONKEY_WORKER_GRAPH__${Buffer.from(JSON.stringify(encoded)).toString('base64')}__END__*/`;
+  return `/*__USER_WORKER_GRAPH__${Buffer.from(JSON.stringify(encoded)).toString('base64')}__END__*/`;
 }
 export function getWorkerGraphMarker(code: string): string | undefined {
   const match = code.match(graphPattern);
@@ -57,6 +71,6 @@ export function decodeWorkerGraph(code: string): WorkerBuildGraph | undefined {
   };
 }
 export function getWorkerUrl(code: string): string | undefined {
-  const match = code.match(/__MONKEY_WORKER_URL__([a-f0-9]+)__END__/);
+  const match = code.match(/__USER_WORKER_URL__([a-f0-9]+)__END__/);
   return match ? Buffer.from(match[1], 'hex').toString() : undefined;
 }

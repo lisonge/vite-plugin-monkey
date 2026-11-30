@@ -21,7 +21,7 @@ export function gmAutoImportPreset({
     imports: [
       'GM',
       'unsafeWindow',
-      'monkeyWindow',
+      'userWindow',
       ...gmIdentifiers.filter((name) => supportsManagerExport(manager, name)),
     ],
   };

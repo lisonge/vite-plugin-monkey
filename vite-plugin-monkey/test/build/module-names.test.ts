@@ -17,17 +17,17 @@ test.for(
         globalThis.result = [value, answer, __vite_ssr_import_0__,
           typeof register, typeof registry, typeof __vite_ssr_import__,
           typeof __vite_ssr_exports__, typeof __vite_ssr_exportName__,
-          lib0, typeof facade, typeof linkage, typeof acquire, typeof relay,
-          typeof publish, typeof provenance, typeof principal];
-        globalThis.read = () => [register, registry, enroll, catalogue];`,
+          lib0, typeof facade, typeof link, typeof load, typeof exportAll,
+          typeof exportName, typeof provenance, typeof defaultExport];
+        globalThis.read = () => [register, registry, registerHook, moduleStore];`,
       'value.js': `export const value = 42;`,
     });
     const script = await project.buildScript(
       {
         externalGlobals: {
           lib: {
-            global: 'catalogue.library',
-            urls: ['https://example.test/library.js'],
+            global: 'moduleStore.library',
+            url: ['https://example.test/library.js'],
           },
         },
       },
@@ -42,8 +42,8 @@ test.for(
     const context = vm.createContext({
       register: 'global register',
       registry,
-      enroll: 'global enroll',
-      catalogue: registry,
+      registerHook: 'global registerHook',
+      moduleStore: registry,
     });
     vm.runInContext(script.code, context);
     assert.deepEqual(Array.from(context.result), [
@@ -61,7 +61,7 @@ test.for(
     assert.deepEqual(Array.from(context.read()), [
       'global register',
       registry,
-      'global enroll',
+      'global registerHook',
       registry,
     ]);
   },

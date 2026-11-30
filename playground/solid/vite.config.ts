@@ -9,7 +9,7 @@ export default defineConfig({
     monkey({
       entry: 'src/main.tsx',
       userscript: userscript('Solid'),
-      output: { script: 'solid.user.js' },
+      scriptFile: 'solid.user.js',
     }),
   ],
   server,

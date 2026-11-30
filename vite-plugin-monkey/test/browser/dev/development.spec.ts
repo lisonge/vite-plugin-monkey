@@ -71,9 +71,7 @@ test('installed sandbox survives restart with optimized GM imports, workers, WAS
       server: { watch: {}, hmr: true },
     },
   );
-  const response = await fetch(
-    `${origin}/dev/__vite-plugin-monkey.install.user.js`,
-  );
+  const response = await fetch(`${origin}/dev/__user-install.user.js`);
   expect(response.ok).toBe(true);
   const installer = await response.text();
 

@@ -20,7 +20,7 @@ export const serverFactory = (
   let context: MonkeyContext;
   let bridge: DevBridge;
   return {
-    name: 'monkey:server',
+    name: 'plugin-monkey:server',
     apply: 'serve',
     async resolveId(source) {
       if (source === configModuleId) return resolvedConfigModuleId;

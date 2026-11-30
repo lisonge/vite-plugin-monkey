@@ -8,7 +8,7 @@ import type { TestProject } from '../support/project.ts';
 const externalGlobals = {
   'external-library': {
     global: 'FixtureLib',
-    urls: ['https://example.test/library.js'],
+    url: ['https://example.test/library.js'],
   },
 };
 const noRegistry = (code: string) => {

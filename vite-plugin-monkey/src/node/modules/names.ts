@@ -2,17 +2,22 @@ import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
 import { parseSync, Visitor } from 'vite';
 import { getSafeIdentifier } from '../utils/code.ts';
+import { workerRuntimeId } from '../workers/graph.ts';
+import {
+  isResourceImport,
+  resourceImportData,
+} from '../dependencies/import-resource-id.ts';
 
 const vitePrefix = '__vite_ssr_';
 export const moduleIdentifiers = {
-  registry: 'catalogue',
-  register: 'enroll',
-  namespace: 'assimilate',
-  import: 'linkage',
-  dynamicImport: 'acquire',
-  exportAll: 'relay',
-  exportName: 'publish',
-  defaultExport: 'principal',
+  registry: 'registry',
+  register: 'register',
+  namespace: 'namespace',
+  import: 'link',
+  dynamicImport: 'load',
+  exportAll: 'exportAll',
+  exportName: 'exportName',
+  defaultExport: 'defaultExport',
 } as const;
 
 const reservedBindings = new Set(
@@ -86,10 +91,15 @@ export function moduleNames(code: string) {
         continue;
       const source = init.argument.arguments[0];
       assert.ok(source.type === 'Literal' && typeof source.value === 'string');
+      const specifier = restoreSpecifier(source.value);
+      const importName = isResourceImport(specifier)
+        ? resourceImportData(specifier)[0]
+        : specifier === workerRuntimeId
+          ? 'workers'
+          : specifier;
       let base =
-        restoreSpecifier(source.value)
-          .replace(/[^a-zA-Z0-9$]+/g, '_')
-          .replace(/^_+|_+$/g, '') || '_';
+        importName.replace(/[^a-zA-Z0-9$]+/g, '_').replace(/^_+|_+$/g, '') ||
+        '_';
       if (/^[0-9]/.test(base)) base = '_' + base;
       // Package specifiers and longer identifiers are not binding collisions.
       const name = getSafeIdentifier(
@@ -113,7 +123,7 @@ export function moduleNames(code: string) {
   if (!reserved.includes(vitePrefix))
     return { input: code, restore: rename, helpers };
   const placeholder = getSafeIdentifier(
-    '__monkey_preserved_',
+    '__user_preserved_',
     reserved,
     allocated,
   );

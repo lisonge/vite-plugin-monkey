@@ -1,11 +1,13 @@
 type Namespace = Record<string, unknown>;
+type Dependency = string | { id: string; load: () => Promise<Namespace> };
 type ModuleIterator =
   | Generator<unknown, unknown>
   | AsyncGenerator<unknown, unknown>;
 type Declare = (context: {
-  linkage: (index: number) => Namespace;
-  acquire: (id: string) => Promise<Namespace>;
-  publish: (name: string, get: () => unknown) => void;
+  link: (index: number) => Namespace;
+  load: (id: string) => Promise<Namespace>;
+  exportName: (name: string, get: () => unknown) => void;
+  exportAll: (namespace: Namespace) => void;
 }) => ModuleIterator;
 
 /** Self-contained: shared by userscripts and Workers, with no eval or external loader. */
@@ -13,6 +15,7 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
   interface Record {
     namespace: Namespace;
     dependencies: string[];
+    native?: () => Promise<Namespace>;
     iterator?: ModuleIterator;
     linking?: Promise<void>;
     linked?: boolean;
@@ -37,17 +40,40 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
     }
     return value;
   }
-  function register(id: string, dependencies: string[], declare: Declare) {
+  function register(id: string, dependencies: Dependency[], declare: Declare) {
     const module = record(id);
-    module.dependencies = dependencies;
+    const stars = new Map<string, Namespace | null>();
+    module.dependencies = dependencies.map((dependency) => {
+      if (typeof dependency === 'string') return dependency;
+      record(dependency.id).native ??= dependency.load;
+      return dependency.id;
+    });
     module.iterator = declare({
-      linkage: (index) => record(dependencies[index]).namespace,
-      acquire: importModule,
-      publish(name, get) {
+      link: (index) => record(module.dependencies[index]).namespace,
+      load: importModule,
+      exportName(name, get) {
         Object.defineProperty(module.namespace, name, {
           enumerable: true,
           get,
         });
+      },
+      exportAll(namespace) {
+        for (const name of Object.keys(namespace)) {
+          if (name === 'default') continue;
+          if (stars.has(name)) {
+            if (stars.get(name) !== namespace) {
+              delete module.namespace[name];
+              stars.set(name, null);
+            }
+          } else if (!Object.hasOwn(module.namespace, name)) {
+            stars.set(name, namespace);
+            Object.defineProperty(module.namespace, name, {
+              enumerable: true,
+              configurable: true,
+              get: () => namespace[name],
+            });
+          }
+        }
       },
     });
   }
@@ -55,7 +81,7 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
     if (seen.has(id)) return;
     seen.add(id);
     const module = record(id);
-    if (module.state === 'done') return;
+    if (module.state === 'done' || module.native) return;
     const dependencies = () => {
       const pending = module.dependencies
         .map((dependency) => link(dependency, seen))
@@ -64,7 +90,7 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
     };
     const initialize = () => {
       if (!module.iterator)
-        throw new Error('[monkey] Missing module registration: ' + id);
+        throw new Error('Missing module registration: ' + id);
       const step = module.iterator.next();
       if ('then' in step)
         return step.then(() => {
@@ -104,6 +130,15 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
       module.state = 'done';
     };
     try {
+      if (module.native) {
+        return (module.execution = module
+          .native()
+          .then((namespace) => {
+            module.namespace = namespace;
+            module.state = 'done';
+          })
+          .catch(fail));
+      }
       const pending = module.dependencies
         .map((dependency) => execute(dependency, ancestors))
         .filter((value) => value !== undefined);

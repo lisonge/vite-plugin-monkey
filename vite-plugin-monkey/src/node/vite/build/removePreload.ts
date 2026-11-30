@@ -5,7 +5,7 @@ export const removePreloadFactory = (): Plugin => {
   // vite will replace import('id') to __vitePreload(()=> import('id'), [])
   // this plugin will disable this behavior
   return {
-    name: 'monkey:removeVitePreload',
+    name: 'plugin-monkey:removeVitePreload',
     apply: 'build',
     config() {
       return {

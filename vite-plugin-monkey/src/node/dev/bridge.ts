@@ -12,7 +12,7 @@ const simpleHash = (str: string): string => {
 export function createDevBridge(entry: string) {
   const bridgeProject = normalizePath(entry);
   return {
-    monkeyWindowKey: `__monkeyWindow-${simpleHash(bridgeProject)}`,
+    sandboxKey: `__user-sandbox-${simpleHash(bridgeProject)}`,
     bridgeProject,
     bridgeVersion: 1,
   };
@@ -20,9 +20,9 @@ export function createDevBridge(entry: string) {
 export type DevBridge = ReturnType<typeof createDevBridge>;
 
 export function bridgeModuleCode({
-  monkeyWindowKey,
+  sandboxKey,
   bridgeVersion,
   bridgeProject,
 }: DevBridge) {
-  return `export const monkeyWindowKey = ${JSON.stringify(monkeyWindowKey)}; export const bridgeVersion = ${bridgeVersion}; export const bridgeProject = ${JSON.stringify(bridgeProject)};`;
+  return `export const sandboxKey = ${JSON.stringify(sandboxKey)}; export const bridgeVersion = ${bridgeVersion}; export const bridgeProject = ${JSON.stringify(bridgeProject)};`;
 }

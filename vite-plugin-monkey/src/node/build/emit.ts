@@ -26,12 +26,15 @@ export function emitUserscript(
         input.virtualModules.get(cssModuleId) ?? '',
       );
   if (
-    config.assets.publicPath &&
-    Object.keys(state.collectResource).some(
-      (name) => bundle[name]?.type === 'asset',
+    config.assetPublicPath &&
+    Object.values(bundle).some(
+      (item) =>
+        item.type === 'asset' &&
+        state.collectResource['asset:' + item.fileName],
     )
   )
     grants.add('GM_getResourceURL');
+  for (const grant of state.requiredGrants) grants.add(grant);
   const comment = finalMonkeyOptionToComment(
     { config, state },
     grants,
@@ -39,26 +42,26 @@ export function emitUserscript(
   );
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
   if (input.firstEntryChunk) {
-    input.firstEntryChunk.fileName = config.output.script;
+    input.firstEntryChunk.fileName = config.scriptFile;
     input.firstEntryChunk.code = source;
   } else
     plugin.emitFile({
       type: 'asset',
-      fileName: config.output.script,
+      fileName: config.scriptFile,
       source,
     });
-  if (config.output.meta)
+  if (config.metaFile)
     plugin.emitFile({
       type: 'asset',
-      fileName: config.output.meta,
+      fileName: config.metaFile,
       source: comment,
     });
   if (localScriptPath) {
     const fileName =
-      config.output.script.replace(/(?:\.user)?\.js$/, '') + '.local.user.js';
-    if (fileName === config.output.meta || Object.hasOwn(bundle, fileName))
+      config.scriptFile.replace(/(?:\.user)?\.js$/, '') + '.local.user.js';
+    if (fileName === config.metaFile || Object.hasOwn(bundle, fileName))
       throw new Error(
-        `[monkey] Local installer filename conflicts with ${fileName}`,
+        `[plugin-monkey] Local installer filename conflicts with ${fileName}`,
       );
     plugin.emitFile({
       type: 'asset',

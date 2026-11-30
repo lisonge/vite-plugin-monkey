@@ -36,7 +36,9 @@ export const getProjectPkg = async (root: string): Promise<PackageJson> => {
       try {
         rawPkg = JSON.parse(source);
       } catch (cause) {
-        throw new Error(`[monkey] Invalid JSON in ${filename}`, { cause });
+        throw new Error(`[plugin-monkey] Invalid JSON in ${filename}`, {
+          cause,
+        });
       }
       break;
     } catch (error) {
@@ -125,7 +127,7 @@ export function createPackageResolver(environment: Environment, entry: string) {
       const resolved = await resolve(environment, id, entry);
       if (!resolved || !path.isAbsolute(resolved))
         throw new Error(
-          `[monkey] Cannot resolve npm dependency ${importName} to a file`,
+          `[plugin-monkey] Cannot resolve npm dependency ${importName} to a file`,
         );
       const filename = resolved.split('?')[0];
       root = packageRootFromPath(filename);
@@ -147,17 +149,19 @@ export function createPackageResolver(environment: Environment, entry: string) {
     }
     if (!root || !(await existFile(path.join(root, 'package.json'))))
       throw new Error(
-        `[monkey] Dependency ${importName} does not resolve to an installed npm package`,
+        `[plugin-monkey] Dependency ${importName} does not resolve to an installed npm package`,
       );
     // Ignore subdirectory package.json files such as preact/hooks/package.json.
     const pkg: RawPackageJson = JSON.parse(
       await fs.readFile(path.join(root, 'package.json'), 'utf8'),
     );
     if (!pkg.name)
-      throw new Error(`[monkey] Missing npm package name for ${importName}`);
+      throw new Error(
+        `[plugin-monkey] Missing npm package name for ${importName}`,
+      );
     if (pkg.version === undefined)
       environment.logger.warn(
-        `[monkey] not found module ${importName} version, use ${pkg.name}@latest`,
+        `[plugin-monkey] not found module ${importName} version, use ${pkg.name}@latest`,
       );
     return {
       importName,

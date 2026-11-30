@@ -44,7 +44,7 @@ test('grant traversal distinguishes references from bindings and property names'
     const computed = { [GM_getResourceURL]: true };
     object[GM_addStyle];
     GM.setValue('key', 1);
-    monkeyWindow.GM_xmlhttpRequest({});
+    userWindow.GM_xmlhttpRequest({});
   `;
   assert.deepEqual(
     [...collectGrant(context, [chunk(code)], undefined)].sort(),
@@ -75,13 +75,13 @@ test('grant members match exact API objects and their generated aliases', () => 
     myGM.getValue('key');
     custom_GM.deleteValue('key');
     otherwindow.close();
-    othermonkeyWindow.focus();
+    otheruserWindow.focus();
     const _GM = (() => typeof GM !== 'undefined' ? GM : undefined)();
-    const _monkeyWindow = (() => window)();
+    const sandbox = (() => window)();
     _GM['setValue']('key', 1);
     GM.getValues(['key']);
-    _monkeyWindow.close();
-    monkeyWindow['focus']();
+    sandbox.close();
+    userWindow['focus']();
     window.onurlchange = () => {};
     (() => typeof GM !== 'undefined' ? GM : undefined)().getValue('key');
     (() => window)().GM_getValue('key');
@@ -113,7 +113,7 @@ test('redeclared var aliases retain provenance and static blocks isolate var bin
     [
       ...collectGrant(
         context,
-        [chunk('_GM.getValue(); _monkeyWindow.close(); _GM[name]();')],
+        [chunk('_GM.getValue(); sandbox.close(); _GM[name]();')],
         undefined,
       ),
     ],

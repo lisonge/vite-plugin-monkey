@@ -4,6 +4,45 @@ import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import { finalMonkeyOptionToComment } from '../../src/node/metadata/index.ts';
 
+test.for([
+  './module.js',
+  '//example.test/module.js',
+  'file:///module.js',
+  'https://',
+  '',
+  42,
+])('rejects invalid external import URL %j', async (url, { project }) => {
+  await assert.rejects(
+    createContext(
+      { entry: 'main.js', externalImports: { fixture: url } } as MonkeyOptions,
+      project.root,
+    ),
+    /external import|externalImports/,
+  );
+});
+
+test.for(['externalGlobals', 'externalResources'] as const)(
+  'externalImports rejects duplicate entries in %s',
+  async (field, { project }) => {
+    await assert.rejects(
+      createContext(
+        {
+          entry: 'main.js',
+          externalImports: { fixture: 'https://example.test/module.js' },
+          [field]: {
+            fixture:
+              field === 'externalGlobals'
+                ? { global: 'Fixture', url: [] }
+                : { url: 'https://example.test/module.js', loader: 'raw' },
+          },
+        },
+        project.root,
+      ),
+      /cannot appear in both externalImports/,
+    );
+  },
+);
+
 test('configuration is cloned and frozen while build state is instance-local', async ({
   project,
 }) => {
@@ -20,8 +59,10 @@ test('configuration is cloned and frozen while build state is instance-local', a
   };
   const first = await createContext(input, root),
     second = await createContext(input, root);
-  assert.deepEqual(first.config.assets, { publicPath: undefined });
-  assert.equal(first.config.dev.namePrefix, '[dev] ');
+  assert.equal(first.config.assetPublicPath, undefined);
+  assert.equal(first.config.devNamePrefix, '[dev] ');
+  assert.equal(first.config.metaFile, undefined);
+  assert.equal(first.config.cssInject, 'auto');
   assert.equal(Object.isFrozen(first.config.userscript.name), true);
   assert.equal(
     Object.isFrozen(
@@ -37,6 +78,72 @@ test('configuration is cloned and frozen while build state is instance-local', a
   assert.match(
     finalMonkeyOptionToComment(second, new Set(), 'build'),
     /@name\s+Fixture/,
+  );
+});
+
+test('flat options preserve output naming, disabled metadata and development prefixes', async ({
+  project,
+}) => {
+  for (const [metaFile, expected] of [
+    [undefined, undefined],
+    [false, undefined],
+    [true, 'nested/test.meta.js'],
+    ['metadata.js', 'metadata.js'],
+  ] as const) {
+    const context = await createContext(
+      {
+        entry: 'main.js',
+        scriptFile: 'nested/test.user.js',
+        metaFile,
+        devNamePrefix: '',
+        cssInject: false,
+        userscript: { name: 'Example' },
+      },
+      project.root,
+    );
+    assert.equal(context.config.scriptFile, 'nested/test.user.js');
+    assert.equal(context.config.metaFile, expected);
+    assert.equal(context.config.cssInject, false);
+    assert.match(
+      finalMonkeyOptionToComment(context, new Set(), 'serve'),
+      /@name\s+Example\n/,
+    );
+  }
+  const prefixed = await createContext(
+    {
+      entry: 'main.js',
+      devNamePrefix: 'Test: ',
+      userscript: { name: 'Example' },
+    },
+    project.root,
+  );
+  assert.match(
+    finalMonkeyOptionToComment(prefixed, new Set(), 'serve'),
+    /@name\s+Test: Example/,
+  );
+  assert.match(
+    finalMonkeyOptionToComment(prefixed, new Set(), 'build'),
+    /@name\s+Example\n/,
+  );
+});
+
+test.for([
+  { devNamePrefix: true },
+  { scriptFile: '' },
+  { scriptFile: 1 },
+  { scriptFile: '../outside.user.js' },
+  { metaFile: '../outside.meta.js' },
+  { metaFile: '' },
+  { metaFile: 1 },
+  { cssInject: 'invalid' },
+  { cssInject: null },
+  { scriptFile: 'same.js', metaFile: 'same.js' },
+])('flat options reject invalid values: %j', async (options, { project }) => {
+  await assert.rejects(
+    createContext(
+      { entry: 'main.js', ...options } as unknown as MonkeyOptions,
+      project.root,
+    ),
   );
 });
 
@@ -57,18 +164,22 @@ test.for([
   'generate',
   'clientAlias',
   'styleImport',
+  'dev',
+  'output',
+  'assets',
+  'css',
 ])('rejects unknown option %s', async (key, { project }) => {
   const { root } = project;
   await assert.rejects(
     createContext({ entry: 'main.js', [key]: {} } as MonkeyOptions, root),
-    { message: `[monkey] Unknown options.${key}` },
+    { message: `[plugin-monkey] Unknown options.${key}` },
   );
 });
 
 test('validates userscript objects before metadata generation', async ({
   project,
 }) => {
-  const objectError = '[monkey] userscript must be an object';
+  const objectError = '[plugin-monkey] userscript must be an object';
   for (const [userscript, message] of [
     [() => ({}), objectError],
     [async () => ({}), objectError],
@@ -76,18 +187,18 @@ test('validates userscript objects before metadata generation', async ({
     [[], objectError],
     [42, objectError],
     ['invalid', objectError],
-    [{ unknown: 'value' }, '[monkey] Unknown userscript.unknown'],
+    [{ unknown: 'value' }, '[plugin-monkey] Unknown userscript.unknown'],
     [
       { $extra: { grant: 'GM_getValue' } },
-      '[monkey] $extra cannot set grant; use userscript.grant',
+      '[plugin-monkey] $extra cannot set grant; use userscript.grant',
     ],
     [
       { $extra: [['grant', ['GM_getValue']]] },
-      '[monkey] $extra cannot set grant; use userscript.grant',
+      '[plugin-monkey] $extra cannot set grant; use userscript.grant',
     ],
     [
       { unwrap: true, 'top-level-await': true },
-      '[monkey] userscript.top-level-await cannot be combined with unwrap',
+      '[plugin-monkey] userscript.top-level-await cannot be combined with unwrap',
     ],
   ] as const) {
     const input = { entry: 'main.js', userscript } as unknown as MonkeyOptions;
@@ -102,11 +213,11 @@ test.for([null, true])(
       createContext(
         {
           entry: 'main.js',
-          externalGlobals: { remote: { global, urls: [] } },
+          externalGlobals: { remote: { global, url: [] } },
         } as unknown as MonkeyOptions,
         project.root,
       ),
-      { message: '[monkey] Invalid external global remote' },
+      { message: '[plugin-monkey] Invalid external global remote' },
     );
   },
 );
@@ -150,10 +261,10 @@ test('rejects expression globals, invalid resource mode and obsolete nested opti
   for (const input of [
     {
       externalGlobals: {
-        vue: { global: 'window.Vue || {}', urls: [] },
+        vue: { global: 'window.Vue || {}', url: [] },
       },
     },
-    { output: {}, assets: { mode: 'resource' } },
+    { assets: { mode: 'resource' } },
     { dev: { mountGmApi: true } },
   ])
     await assert.rejects(
@@ -203,7 +314,7 @@ test('rejects obsolete dev overrides and invalid grant values', async ({
         { entry: 'main.js', dev } as unknown as MonkeyOptions,
         project.root,
       ),
-      /Unknown dev/,
+      /Unknown options.dev/,
     );
   for (const grant of [
     null,
@@ -224,37 +335,40 @@ test('rejects obsolete dev overrides and invalid grant values', async ({
     );
 });
 
-test('publicPath alone selects resource output and rejects invalid values', async ({
+test('assetPublicPath selects resource output and rejects invalid values', async ({
   project,
 }) => {
-  for (const assets of [undefined, {}, { publicPath: undefined }]) {
+  for (const options of [{}, { assetPublicPath: undefined }]) {
     const context = await createContext(
-      { entry: 'main.js', assets },
+      { entry: 'main.js', ...options },
       project.root,
     );
-    assert.equal(context.config.assets.publicPath, undefined);
+    assert.equal(context.config.assetPublicPath, undefined);
   }
   const context = await createContext(
     {
       entry: 'main.js',
-      assets: { publicPath: 'https://example.test/releases' },
+      assetPublicPath: 'https://example.test/releases',
     },
     project.root,
   );
   assert.equal(
-    context.config.assets.publicPath,
+    context.config.assetPublicPath,
     'https://example.test/releases/',
   );
-  for (const assets of [
-    { mode: 'inline' },
-    { mode: 'resource', publicPath: 'https://example.test/' },
-    ...[null, 42, '', '/relative', 'ftp://example.test/'].map((publicPath) => ({
-      publicPath,
-    })),
+  for (const assetPublicPath of [
+    null,
+    42,
+    '',
+    '/relative',
+    'ftp://example.test/',
+    'https://user:pass@example.test/',
+    'https://example.test/?query',
+    'https://example.test/#fragment',
   ])
     await assert.rejects(
       createContext(
-        { entry: 'main.js', assets } as unknown as MonkeyOptions,
+        { entry: 'main.js', assetPublicPath } as unknown as MonkeyOptions,
         project.root,
       ),
     );
@@ -266,7 +380,7 @@ test('publicPath alone selects resource output and rejects invalid values', asyn
       } as unknown as MonkeyOptions,
       project.root,
     ),
-    /Unknown dev.install/,
+    /Unknown options.dev/,
   );
 });
 
@@ -296,6 +410,54 @@ test('resource loaders accept built-in names only', async ({ project }) => {
     await assert.rejects(createContext(input(loader), project.root));
 });
 
+test('resource query loaders are inferred without overriding explicit loaders or mutating options', async ({
+  project,
+}) => {
+  const resources = {
+    'core?url': { url: 'https://example.test/core.js' },
+    'text?other&raw': { url: 'https://example.test/text' },
+    'data?raw': {
+      url: 'https://example.test/data.json',
+      loader: 'json' as const,
+    },
+    'ambiguous?url&raw': {
+      url: 'https://example.test/file',
+      loader: 'raw' as const,
+    },
+  };
+  const context = await createContext(
+    { entry: 'main.js', externalResources: resources },
+    project.root,
+  );
+  assert.deepEqual(
+    Object.values(context.config.externalResources).map(
+      (value) => value.loader,
+    ),
+    ['url', 'raw', 'json', 'raw'],
+  );
+  assert.equal('loader' in resources['core?url'], false);
+  for (const name of [
+    'core',
+    'file.js',
+    'data.json',
+    'core?noturl',
+    'core?url&raw',
+  ]) {
+    await assert.rejects(
+      createContext(
+        {
+          entry: 'main.js',
+          externalResources: {
+            [name]: { url: 'https://example.test/file.js' },
+          },
+        },
+        project.root,
+      ),
+      /Missing resource loader/,
+    );
+  }
+});
+
 test.for(['externalGlobals', 'externalResources'] as const)(
   'external maps reject invalid values: %s',
   async (field, { project }) => {
@@ -316,13 +478,21 @@ test.for(['externalGlobals', 'externalResources'] as const)(
 
 test.for([
   ['externalGlobals', {}],
-  ['externalGlobals', { global: undefined, urls: [] }],
+  ['externalGlobals', { global: 'Library', urls: [] }],
+  ['externalGlobals', { global: 'Library', url: '' }],
+  ['externalGlobals', { global: 'Library', url: [42] }],
+  [
+    'externalGlobals',
+    { global: 'Library', url: [['https://example.test/library.js']] },
+  ],
+  ['externalResources', { loader: 'raw', url: ['https://example.test/data'] }],
+  ['externalGlobals', { global: undefined, url: [] }],
   ['externalGlobals', { loader: 'raw', url: 'https://example.test/data' }],
-  ['externalGlobals', { type: 'global', global: 'Library', urls: [] }],
-  ['externalGlobals', { global: 'Library', loader: 'raw', urls: [] }],
+  ['externalGlobals', { type: 'global', global: 'Library', url: [] }],
+  ['externalGlobals', { global: 'Library', loader: 'raw', url: [] }],
   ['externalResources', {}],
   ['externalResources', { url: 'https://example.test/data.json' }],
-  ['externalResources', { global: 'Library', urls: [] }],
+  ['externalResources', { global: 'Library', url: [] }],
   [
     'externalResources',
     { type: 'resource', loader: 'raw', url: 'https://example.test/data' },
@@ -354,7 +524,7 @@ test('the same import cannot be both an external global and an external resource
     createContext(
       {
         entry: 'main.js',
-        externalGlobals: { shared: { global: 'Library', urls: [] } },
+        externalGlobals: { shared: { global: 'Library', url: [] } },
         externalResources: {
           shared: { loader: 'raw', url: 'https://example.test/data' },
         },

@@ -7,13 +7,13 @@ export const configFactory = (
 ): Plugin => {
   let context: MonkeyContext;
   return {
-    name: 'monkey:config',
+    name: 'plugin-monkey:config',
     apply: 'build',
     config: {
       order: 'post',
       async handler(userConfig) {
         context = await getContext(userConfig.root);
-        if (context.config.assets.publicPath) {
+        if (context.config.assetPublicPath) {
           const build = (userConfig.build ??= {});
           const options = (build.rolldownOptions ??= {});
           const output = (options.output ??= {});
@@ -34,7 +34,7 @@ export const configFactory = (
             },
           } satisfies UserConfig),
           build: {
-            assetsInlineLimit: context.config.assets.publicPath
+            assetsInlineLimit: context.config.assetPublicPath
               ? 0
               : Number.MAX_SAFE_INTEGER,
             chunkSizeWarningLimit: Number.MAX_SAFE_INTEGER,

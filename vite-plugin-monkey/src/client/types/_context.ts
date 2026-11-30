@@ -235,4 +235,4 @@ export interface GmContextType {
 }
 
 // https://github.com/DefinitelyTyped/DefinitelyTyped/discussions/57467
-export type MonkeyWindow = typeof window & GmContextType;
+export type UserWindow = typeof window & GmContextType;

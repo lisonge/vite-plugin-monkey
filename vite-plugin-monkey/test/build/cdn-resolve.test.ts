@@ -5,23 +5,32 @@ import { npmCdn } from '../../src/node/index.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import { test } from '../support/fixture.ts';
 
-for (const mode of ['global', 'resource'] as const) {
+for (const mode of ['global', 'resource', 'imports'] as const) {
   const options = (id: string, cdnPath?: string): Partial<MonkeyOptions> =>
     mode === 'global'
       ? {
           externalGlobals: {
-            [id]: npmCdn.jsdelivr({ global: 'Fixture', path: cdnPath }),
+            [id]: {
+              global: 'Fixture',
+              url: npmCdn.jsdelivr({ path: cdnPath }),
+            },
           },
         }
-      : {
-          externalResources: {
-            [id]: npmCdn.jsdelivr({ loader: 'raw', path: cdnPath }),
-          },
-        };
+      : mode === 'imports'
+        ? {
+            externalImports: { [id]: npmCdn.jsdelivr({ path: cdnPath }) },
+          }
+        : {
+            externalResources: {
+              [id]: { loader: 'raw', url: npmCdn.jsdelivr({ path: cdnPath }) },
+            },
+          };
   const source = (id: string) =>
     mode === 'global'
       ? `import { value } from '${id}'; globalThis.result = value;`
-      : `import value from '${id}'; globalThis.result = value;`;
+      : mode === 'imports'
+        ? `globalThis.load = () => import('${id}');`
+        : `import value from '${id}'; globalThis.result = value;`;
 
   test.for(['browser', 'conditions', 'mainFields'] as const)(
     `${mode} CDN defaults follow Vite %s during the build`,
@@ -96,7 +105,8 @@ for (const mode of ['global', 'resource'] as const) {
         GM_getResourceText: () => 42,
       });
       vm.runInContext(script.code, context);
-      assert.equal(context.result, 42);
+      if (mode === 'imports') assert.equal(typeof context.load, 'function');
+      else assert.equal(context.result, 42);
     },
   );
 
@@ -187,7 +197,7 @@ test('default CDN paths respect exports instead of falling back to private files
   await assert.rejects(
     project.buildScript({
       externalResources: {
-        'fixture-lib/private.json': npmCdn.jsdelivr({ loader: 'json' }),
+        'fixture-lib/private.json': { loader: 'json', url: npmCdn.jsdelivr() },
       },
     }),
     /not exported|Missing .*specifier|Package subpath/i,
@@ -208,24 +218,24 @@ test('expanded CDN globals retain explicit paths alongside default URL callbacks
     'main.js':
       "import { value } from 'fixture-lib'; globalThis.result = value;",
   });
-  const global = npmCdn.jsdelivr({
+  const global = {
     global: 'Fixture',
-    path: 'private/global.js',
-  });
+    url: npmCdn.jsdelivr({ path: 'private/global.js' }),
+  };
   const script = await project.buildScript({
     externalGlobals: {
       'fixture-lib': {
         ...global,
-        urls: [
-          ...global.urls,
+        url: [
+          global.url,
           ({ name, version, resolveName }) =>
             `https://example.test/${name}@${version}/${resolveName}`,
         ],
       },
-      'unused-global': npmCdn.jsdelivr({ global: 'Unused' }),
+      'unused-global': { global: 'Unused', url: npmCdn.jsdelivr() },
     },
     externalResources: {
-      unused: npmCdn.jsdelivr({ loader: 'raw' }),
+      unused: { loader: 'raw', url: npmCdn.jsdelivr() },
     },
   });
   assert.ok(

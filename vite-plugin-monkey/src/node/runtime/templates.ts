@@ -1,4 +1,4 @@
-import type { MonkeyWindow } from '../../client/types/_context.ts';
+import type { UserWindow } from '../../client/types/_context.ts';
 import type { SandboxDocument } from '../../shared/sandbox.ts';
 interface TrustedScriptUrl {
   toString(): string;
@@ -23,7 +23,7 @@ const htmlText = /* html */ `
     <link rel="icon" type="image/svg+xml" href="https://vite.dev/logo.svg" />
     <title>Vite</title>
   </head>
-  <script type="module" data-source="vite-plugin-monkey">
+  <script type="module" data-source="userscript">
   __CODE__
   </script>
 </html>
@@ -42,7 +42,7 @@ export const serverInjectFn = (
   version: number,
   project: string,
 ) => {
-  const sandbox = window as MonkeyWindow & TrustedTypesWindow;
+  const sandbox = window as UserWindow & TrustedTypesWindow;
   void sandbox.GM; // must exist, see Tampermonkey/tampermonkey#1567
 
   (document as SandboxDocument)[key] = { version, project, sandbox };

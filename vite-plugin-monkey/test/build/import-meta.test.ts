@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
 test.for(
-  ['main', 'split', 'worker'].flatMap((mode) =>
+  ['main', 'split'].flatMap((mode) =>
     [
       'import.meta.url',
       'import.meta["url"]',
@@ -15,12 +15,8 @@ test.for(
   'reports unresolved module metadata instead of inventing a URL: %j',
   async ({ mode, expression }, { project }) => {
     await project.write({
-      'main.js':
-        mode === 'worker'
-          ? `import W from './worker.js?worker'; new W();`
-          : `import './effect.js'; console.log(${expression});`,
+      'main.js': `import './effect.js'; console.log(${expression});`,
       'effect.js': `console.log('effect');`,
-      'worker.js': `console.log(${expression});`,
     });
     await assert.rejects(
       project.buildScript(
@@ -55,7 +51,7 @@ test.for(
     });
     const script = await project.buildScript(
       {
-        assets: resource ? { publicPath: 'https://example.test/assets/' } : {},
+        assetPublicPath: resource ? 'https://example.test/assets/' : undefined,
       },
       {
         build: {

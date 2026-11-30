@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
 import { moduleRunnerTransform, parseSync, Visitor, type ESTree } from 'vite';
 import { moduleIdentifiers, moduleNames } from './names.ts';
+import { isNativeImport, staticImportSpecifier } from '../utils/imports.ts';
 
 interface ImportBinding {
   namespace: boolean;
@@ -58,13 +59,14 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
     ForOfStatement(node) {
       if (!depth && node.await) asynchronous = true;
     },
-    ImportExpression() {
-      needsRegistry = true;
+    ImportExpression(node) {
+      if (!isNativeImport(staticImportSpecifier(node.source)))
+        needsRegistry = true;
     },
     MetaProperty(node) {
       if (node.meta.name === 'import')
         throw new Error(
-          `[monkey] Unresolved import.meta in ${filename}: userscript and Worker bundles have no stable module URL. Use a static asset import or new URL('./asset', import.meta.url) that Vite can resolve at build time.`,
+          `[plugin-monkey] Unresolved import.meta in ${filename}: userscript and Worker bundles have no stable module URL. Use a static asset import or new URL('./asset', import.meta.url) that Vite can resolve at build time.`,
         );
     },
     TaggedTemplateExpression(node) {
@@ -93,6 +95,7 @@ function isCall(node: ESTree.Node | null | undefined, name: string): boolean {
 export async function transformModule(
   analysis: ReturnType<typeof analyzeModule>,
   filename = 'userscript.js',
+  nativeLinkage = false,
 ) {
   const names = moduleNames(analysis.code);
   const transformed = await moduleRunnerTransform(
@@ -122,6 +125,7 @@ export async function transformModule(
   }[] = [];
   const linking: ESTree.Statement[] = [];
   const dynamicImports: { specifier: string; argument: ESTree.Node }[] = [];
+  const nativeBindings = new Set<string>();
   for (const statement of ast.body) {
     if (statement.type === 'VariableDeclaration') {
       const declaration = statement.declarations[0];
@@ -147,7 +151,14 @@ export async function transformModule(
           statement,
         });
         if (bound) linking.push(statement);
-        code.remove(init.start, init.argument.start);
+        if (bound && nativeLinkage && isNativeImport(argument.value)) {
+          nativeBindings.add(declaration.id.name);
+          // Read the actual native namespace after dependency execution, including
+          // through getters published during linking for cyclic local graphs.
+          code.update(init.start, init.argument.start, '() => ');
+        } else {
+          code.remove(init.start, init.argument.start);
+        }
         // Vite's importedNames metadata is unused by our closed registry.
         if (init.argument.arguments.length > 1)
           code.remove(argument.end, init.argument.end - 1);
@@ -176,35 +187,50 @@ export async function transformModule(
           !guard.finalizer &&
           guard.block.body.length === 1 &&
           guard.block.body[0].type === 'ReturnStatement'
-        )
-          code.overwrite(
-            getter.body.start,
-            getter.body.end,
-            transformed.code.slice(guard.block.start, guard.block.end),
-          );
+        ) {
+          code.remove(getter.body.start, guard.block.start);
+          code.remove(guard.block.end, getter.body.end);
+        }
       }
     }
   }
   new Visitor({
+    Identifier(node) {
+      if (
+        nativeBindings.has(node.name) &&
+        !imports.some(
+          ({ statement }) =>
+            node.start >= statement.start && node.end <= statement.end,
+        )
+      )
+        code.appendLeft(node.end, '()');
+    },
     CallExpression(node) {
-      if (isCall(node, names.helpers.exportAll))
-        throw new Error(
-          `[monkey] Module output requires explicit exports in ${filename}`,
-        );
+      if (isCall(node, names.helpers.exportAll)) {
+        const argument = node.arguments[0];
+        if (
+          !(
+            argument?.type === 'Identifier' &&
+            imports.some(
+              ({ name, specifier }) =>
+                name === argument.name && isNativeImport(specifier),
+            )
+          )
+        )
+          throw new Error(
+            `[plugin-monkey] Module output requires explicit exports in ${filename}`,
+          );
+      }
       if (!isCall(node, names.helpers.dynamicImport)) return;
       const argument = node.arguments[0];
-      const specifier =
-        argument?.type === 'Literal' && typeof argument.value === 'string'
-          ? argument.value
-          : argument?.type === 'TemplateLiteral' &&
-              argument.expressions.length === 0
-            ? argument.quasis[0].value.cooked
-            : undefined;
+      const specifier = staticImportSpecifier(argument);
       if (specifier == null)
         throw new Error(
-          `[monkey] Module output requires a statically known import in ${filename}`,
+          `[plugin-monkey] Module output requires a statically known import in ${filename}`,
         );
-      dynamicImports.push({ specifier, argument });
+      if (isNativeImport(specifier)) {
+        code.update(node.callee.start, node.callee.end, 'import');
+      } else dynamicImports.push({ specifier, argument });
     },
   }).visit(ast);
   return {
@@ -212,7 +238,9 @@ export async function transformModule(
       .filter(([role, name]) =>
         role === 'import'
           ? imports.some(({ bound }) => bound)
-          : role !== 'exportAll' && references.has(name),
+          : role === 'dynamicImport'
+            ? dynamicImports.length > 0
+            : references.has(name),
       )
       .map(([role, name]) => {
         const key = moduleIdentifiers[role as keyof typeof names.helpers];

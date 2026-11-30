@@ -8,7 +8,7 @@ export const externalGlobalsFactory = (
 ): Plugin => {
   let context: MonkeyContext;
   return {
-    name: 'monkey:externalGlobals',
+    name: 'plugin-monkey:externalGlobals',
     enforce: 'pre',
     apply: 'build',
     config: {

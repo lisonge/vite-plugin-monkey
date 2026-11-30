@@ -7,16 +7,15 @@ export default defineConfig(({ mode }) => ({
     monkey({
       entry: 'src/main.ts',
       userscript: userscript('lab'),
-      output: { script: 'lab.user.js', meta: true },
-      assets:
-        mode === 'external'
-          ? { publicPath: 'http://localhost:4173/' }
-          : undefined,
+      scriptFile: 'lab.user.js',
+      metaFile: true,
+      assetPublicPath:
+        mode === 'external' ? 'http://localhost:4173/' : undefined,
       externalResources:
         mode === 'external'
           ? {
-              'normalize.css?raw': npmCdn.jsdelivr({ loader: 'raw' }),
-              'normalize.css?url': npmCdn.jsdelivr({ loader: 'url' }),
+              'normalize.css?raw': { loader: 'raw', url: npmCdn.jsdelivr() },
+              'normalize.css?url': { loader: 'url', url: npmCdn.jsdelivr() },
             }
           : undefined,
     }),

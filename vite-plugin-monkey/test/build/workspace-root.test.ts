@@ -44,37 +44,34 @@ test('resolves project data and modules from Vite root', async ({
   );
   const option = await createContext({ entry: 'src/main.ts' }, root);
   assert.equal(option.config.entry, entry);
-  assert.equal(option.config.output.script, 'workspace-child.user.js');
+  assert.equal(option.config.scriptFile, 'workspace-child.user.js');
   const sourceRootOption = await createContext(
     { entry: 'main.ts' },
     path.dirname(entry),
   );
   assert.equal(sourceRootOption.config.entry, entry);
-  assert.equal(sourceRootOption.config.output.script, 'monkey.user.js');
+  assert.equal(sourceRootOption.config.scriptFile, 'user.user.js');
   assert.deepEqual(sourceRootOption.config.userscript.name, undefined);
   const nestedPackageOption = await createContext(
     { entry: 'src/nested/main.ts' },
     root,
   );
   assert.equal(
-    nestedPackageOption.config.output.script,
+    nestedPackageOption.config.scriptFile,
     'workspace-child.user.js',
   );
   const sharedEntryOption = await createContext(
     { entry: 'shared/main.ts' },
     root,
   );
-  assert.equal(
-    sharedEntryOption.config.output.script,
-    'workspace-child.user.js',
-  );
+  assert.equal(sharedEntryOption.config.scriptFile, 'workspace-child.user.js');
   const script = await project.buildScript({
     entry: 'src/main.ts',
     externalGlobals: {
-      'fixture-pkg/private.js': npmCdn.jsdelivr({
+      'fixture-pkg/private.js': {
         global: 'Fixture',
-        path: 'private.js',
-      }),
+        url: npmCdn.jsdelivr({ path: 'private.js' }),
+      },
     },
   });
   assert.ok(
@@ -99,9 +96,11 @@ test('refreshes project data when a plugin instance is reused', async ({
     await fs.writeFile(path.join(root, 'src/main.ts'), 'export {};');
   }
   const plugins = monkey({ entry: 'src/main.ts' });
-  const rootPlugin = plugins.find((plugin) => plugin.name === 'monkey:root');
+  const rootPlugin = plugins.find(
+    (plugin) => plugin.name === 'plugin-monkey:root',
+  );
   const configPlugin = plugins.find(
-    (plugin) => plugin.name === 'monkey:config',
+    (plugin) => plugin.name === 'plugin-monkey:config',
   );
   assert.ok(rootPlugin);
   assert.ok(configPlugin);

@@ -3,19 +3,7 @@ import type { GrantType } from '../permissions/names.ts';
 export type Grant = GrantType;
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
-export interface DevOptions {
-  namePrefix?: string;
-}
-export interface OutputOptions {
-  script?: string;
-  meta?: boolean | string;
-}
-export interface AssetsOptions {
-  publicPath?: string;
-}
-export interface CssOptions {
-  inject?: 'auto' | 'gm' | 'dom' | false;
-}
+export type CssInject = 'auto' | 'gm' | 'dom' | false;
 export interface PackageContext {
   name: string;
   version: string;
@@ -27,23 +15,37 @@ export type DependencyUrlResolver = (
   context: PackageContext,
 ) => Awaitable<string>;
 export type DependencyUrl = string | DependencyUrlResolver;
+export interface ImportDependency {
+  url: DependencyUrl;
+  /** Cache a self-contained ESM file through @resource. */
+  resource?: boolean;
+}
 export interface GlobalDependency {
   global: string;
-  urls: DependencyUrl[];
+  url: DependencyUrl | DependencyUrl[];
 }
 export type ResourceLoader = 'css' | 'json' | 'raw' | 'url';
 export interface ResourceDependency {
   name?: string;
   url: DependencyUrl;
-  loader: ResourceLoader;
+  /** Inferred from ?url or ?raw when omitted. */
+  loader?: ResourceLoader;
 }
 export interface MonkeyOptions {
   entry: string;
   userscript?: Userscript;
-  dev?: DevOptions;
-  output?: OutputOptions;
-  assets?: AssetsOptions;
+  /** Development-only name prefix; defaults to '[dev] '. Use '' to disable. */
+  devNamePrefix?: string;
+  /** Output filename relative to outDir; defaults to the package name + '.user.js'. */
+  scriptFile?: string;
+  /** Emit metadata: true derives a .meta.js filename, a string sets it explicitly. */
+  metaFile?: boolean | string;
+  /** Absolute HTTP(S) asset directory for @resource output; omitted means inline. */
+  assetPublicPath?: string;
   externalGlobals?: Record<string, GlobalDependency>;
   externalResources?: Record<string, ResourceDependency>;
-  css?: CssOptions;
+  /** Build-only mappings for static and dynamic imports to native ESM URLs. */
+  externalImports?: Record<string, DependencyUrl | ImportDependency>;
+  /** CSS injection mode; defaults to 'auto'. */
+  cssInject?: CssInject;
 }

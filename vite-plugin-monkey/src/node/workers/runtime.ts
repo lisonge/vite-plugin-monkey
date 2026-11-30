@@ -1,16 +1,32 @@
 import { createModuleRegistry } from '../modules/runtime.ts';
+import { createResourceImporter } from '../runtime/import-resource.ts';
+
+export interface WorkerRuntimeFeatures {
+  registry: boolean;
+  imports: boolean;
+  nativeImports: boolean;
+  assets: boolean;
+}
 
 // Both sides use a private MessagePort. Application messages stay on Worker.
 export function workerBootstrap(
   registrySource = createModuleRegistry.toString(),
+  features: WorkerRuntimeFeatures = {
+    registry: true,
+    imports: true,
+    nativeImports: true,
+    assets: true,
+  },
 ): string {
-  return `(function () {
-const createModuleRegistry = ${registrySource};
+  return `function bootstrap() {
+'use strict';
+${features.registry ? `const createModuleRegistry = ${registrySource};` : ''}
+${features.imports ? `const createResourceImporter = ${createResourceImporter.toString()};` : ''}
 const queued = [];
 let channel;
 let sequence = 0;
 const pending = new Map();
-const assetUrls = new Map();
+${features.assets ? 'const assetUrls = new Map();' : ''}
 const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 function read(file) {
   if (file.source !== undefined) return Promise.resolve(decode(file.source));
@@ -20,16 +36,19 @@ function read(file) {
     channel.postMessage({ id, resource: file.resource });
   });
 }
+async function readCode(file) {
+  return file.source ?? new TextDecoder().decode(await read(file));
+}
 function queue(event) {
   event.stopImmediatePropagation();
   queued.push(event);
 }
-self.addEventListener('message', initialize, { once: true });
-self.addEventListener('message', queue);
+globalThis.addEventListener('message', initialize, { once: true });
+globalThis.addEventListener('message', queue);
 async function initialize(event) {
   event.stopImmediatePropagation();
   channel = event.ports[0];
-  if (!channel) throw new Error('[monkey] Missing Worker resource channel');
+  if (!channel) throw new Error('Missing Worker resource channel');
   const definition = event.data;
   const acknowledged = new Promise(resolve => {
     channel.onmessage = ({ data }) => {
@@ -42,37 +61,88 @@ async function initialize(event) {
     };
   });
   channel.postMessage({ started: true });
-  const nativeClose = self.close.bind(self);
-  self.close = () => { channel.postMessage({ closed: true }); nativeClose(); };
+  const nativeClose = globalThis.close.bind(globalThis);
+  globalThis.close = () => { channel.postMessage({ closed: true }); nativeClose(); };
   try {
-    await Promise.all(Object.entries(definition.assets).map(async ([name, file]) => {
+    ${
+      features.assets
+        ? `await Promise.all(Object.entries(definition.assets).map(async ([name, file]) => {
       const bytes = await read(file);
       assetUrls.set(name, URL.createObjectURL(new Blob([bytes], { type: file.mime })));
     }));
     const assetUrl = (name) => {
       const url = assetUrls.get(name);
-      if (!url) throw new Error('[monkey] Unknown Worker asset: ' + name);
+      if (!url) throw new Error('Unknown Worker asset: ' + name);
       return url;
-    };
-    const modules = await Promise.all(Object.values(definition.modules).map(async file =>
-      file.source ?? new TextDecoder().decode(await read(file))
-    ));
-    const source = 'export default function(' + definition.registerName + ', ' + definition.assetName + ') {\\n' + modules.join('\\n') + '\\n}';
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const registry = createModuleRegistry();
-    const register = registry.register;
+    };`
+        : 'const assetUrl = undefined;'
+    }
+    ${
+      features.nativeImports
+        ? `// Static module URLs live as long as the Worker, so late dynamic imports
+    // resolve to the same module namespace without evaluating the source again.
+    const staticUrls = new Map();
+    await Promise.all(Object.values(definition.staticImports ?? {}).map(async name => {
+      const bytes = await read({ resource: name });
+      staticUrls.set(name, URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' })));
+    }));`
+        : ''
+    }
+    ${
+      features.imports
+        ? `const importer = createResourceImporter(name => read({ resource: name })${features.nativeImports ? ', staticUrls' : ''});`
+        : 'const importer = undefined;'
+    }
+    ${
+      features.registry
+        ? `const modules = definition.code ? undefined : await Promise.all(Object.values(definition.modules).map(readCode));
+    let source = definition.code ? await readCode(definition.code) : 'export default function(' + definition.registerName + ', ' + definition.assetName + (definition.importName ? ', ' + definition.importName : '') + ') {\\n' + modules.join('\\n') + '\\n}';
+    const registry = definition.code ? undefined : createModuleRegistry();`
+        : 'let source = await readCode(definition.code);'
+    }
+    ${
+      features.nativeImports
+        ? `for (const [marker, name] of Object.entries(definition.staticImports ?? {})) {
+      source = source.replaceAll(marker, staticUrls.get(name));
+    }
+    let bindingUrl;
+    if (definition.bindings) {
+      bindingUrl = URL.createObjectURL(new Blob([
+        'export let importResource; export const initialize = value => { importResource = value; };'
+      ], { type: 'text/javascript' }));
+      const bindings = await import(bindingUrl);
+      bindings.initialize(importer);
+      source = source.replaceAll(definition.bindings, bindingUrl);
+    }`
+        : ''
+    }
+    const nativePrelude = definition.native && Object.keys(definition.assets).length
+      ? 'const ' + definition.assetName + ' = name => (' + JSON.stringify(Object.fromEntries(${features.assets ? 'assetUrls' : '[]'})) + ')[name];\\n'
+      : '';
+    const url = URL.createObjectURL(new Blob([nativePrelude, source], { type: 'text/javascript' }));
     try {
-      const { default: registerModules } = await import(url);
-      registerModules(register, assetUrl);
-    } finally { URL.revokeObjectURL(url); }
-    await registry.importModule(definition.entry);
+      const { default: run } = await import(url);
+      if (!definition.native) {
+      ${
+        features.registry
+          ? `
+        run(registry.register, assetUrl, importer);
+        await registry.importModule(definition.entry);
+      `
+          : ''
+      }
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+      ${features.nativeImports ? 'if (bindingUrl) URL.revokeObjectURL(bindingUrl);' : ''}
+    }
     channel.postMessage({ ready: true });
     // Worker errors and MessagePort messages use different task sources.
     // Wait until the parent has changed state before replaying application code.
     await acknowledged;
-    self.removeEventListener('message', queue);
+    globalThis.removeEventListener('message', queue);
     for (const message of queued.splice(0)) {
-      self.dispatchEvent(new MessageEvent('message', {
+      globalThis.dispatchEvent(new MessageEvent('message', {
         data: message.data, ports: message.ports, origin: message.origin,
         lastEventId: message.lastEventId,
       }));
@@ -81,23 +151,27 @@ async function initialize(event) {
     channel.postMessage({ fatal: String(error?.stack ?? error) });
   }
 }
-})();
+}
 `;
 }
 
-export function workerRuntimeModule(bootstrap = workerBootstrap()): string {
-  return `
-const source = ${JSON.stringify(bootstrap)};
-export function createWorker(definition, options) {
-  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+export function workerRuntimeModule(
+  bootstrap = workerBootstrap(),
+  mode: 'module' | 'expression' = 'module',
+): string {
+  const code = `
+${bootstrap}
+${mode === 'module' ? 'export ' : ''}function createWorker(definition, options) {
+  const url = URL.createObjectURL(new Blob(['(', bootstrap.toString(), ')();'], { type: 'text/javascript' }));
   const channel = new MessageChannel();
   let worker;
-  try { worker = new Worker(url, { ...options, type: 'classic' }); }
+  try { worker = new Worker(url, { ...options, type: definition.native ? 'module' : 'classic' }); }
   catch (error) { URL.revokeObjectURL(url); channel.port1.close(); channel.port2.close(); throw error; }
   const terminate = worker.terminate.bind(worker);
   const controller = new AbortController();
   const cache = new Map();
-  const allowed = new Set([...Object.values(definition.modules), ...Object.values(definition.assets)].map(file => file.resource).filter(Boolean));
+  const files = definition.code ? [definition.code] : Object.values(definition.modules);
+  const allowed = new Set([...files, ...Object.values(definition.assets)].map(file => file.resource).filter(Boolean).concat(definition.imports ?? []));
   let disposed = false;
   let ready = false;
   function dispose() {
@@ -116,21 +190,21 @@ export function createWorker(definition, options) {
     if (data.ready) { ready = true; channel.port1.postMessage({ ready: true }); return; }
     if (data.closed) { dispose(); return; }
     if ('fatal' in data) {
-      worker.dispatchEvent(new ErrorEvent('error', { message: '[monkey] Worker initialization failed: ' + data.fatal }));
+      worker.dispatchEvent(new ErrorEvent('error', { message: 'Worker initialization failed: ' + data.fatal }));
       worker.terminate();
       return;
     }
     try {
       const name = data.resource;
-      if (!allowed.has(name)) throw new Error('[monkey] Unknown Worker resource: ' + name);
+      if (!allowed.has(name)) throw new Error('Unknown Worker resource: ' + name);
       let bytes = cache.get(name);
       if (!bytes) {
         bytes = (async () => {
-          if (typeof GM_getResourceURL !== 'function') throw new Error('[monkey] Worker resources require GM_getResourceURL');
+          if (typeof GM_getResourceURL !== 'function') throw new Error('Worker resources require GM_getResourceURL');
           const resourceUrl = await GM_getResourceURL(name);
-          if (typeof resourceUrl !== 'string' || !/^(data:|blob:)/.test(resourceUrl)) throw new Error('[monkey] Missing local Worker resource: ' + name);
+          if (typeof resourceUrl !== 'string' || !/^(data:|blob:)/.test(resourceUrl)) throw new Error('Missing local Worker resource: ' + name);
           const response = await fetch(resourceUrl, { signal: controller.signal });
-          if (!response.ok) throw new Error('[monkey] Cannot read Worker resource: ' + name);
+          if (!response.ok) throw new Error('Cannot read Worker resource: ' + name);
           return response.arrayBuffer();
         })();
         cache.set(name, bytes);
@@ -145,4 +219,7 @@ export function createWorker(definition, options) {
   return worker;
 }
 `;
+  return mode === 'module'
+    ? code
+    : `(function () { ${code}\nreturn { createWorker }; })()`;
 }

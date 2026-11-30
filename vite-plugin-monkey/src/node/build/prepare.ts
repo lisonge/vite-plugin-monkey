@@ -12,7 +12,6 @@ import {
 import { finalizeWorkers } from '../workers/finalize.ts';
 import { workerRuntimeId } from '../workers/graph.ts';
 import { workerBootstrap, workerRuntimeModule } from '../workers/runtime.ts';
-import { minifyScript } from './minify.ts';
 
 const cssModuleEntryId = cssModuleId + '-entry';
 const polyfillId = '\0vite/legacy-polyfills';
@@ -23,7 +22,7 @@ export async function prepareBuild(
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
-  const hasWorkers = await finalizeWorkers(plugin, context, bundle);
+  const workerFeatures = await finalizeWorkers(plugin, context, bundle, config);
   for (const chunk of Object.values(bundle)) {
     if (chunk.type === 'chunk')
       chunk.code = replaceAssetMarkers(plugin, chunk.code, context, bundle);
@@ -47,8 +46,8 @@ export async function prepareBuild(
       if (
         item.type !== 'asset' ||
         !name.endsWith('.css') ||
-        (context.config.assets.publicPath &&
-          context.state.collectResource[name])
+        (context.config.assetPublicPath &&
+          context.state.collectResource['asset:' + name])
       )
         return [];
       delete bundle[name];
@@ -62,22 +61,22 @@ export async function prepareBuild(
     ? `_css(${assetStringExpression(' ' + cssCode + ' ', context, bundle)});`
     : '';
   if (cssCode || chunks.some((chunk) => chunk.code.includes(cssModuleId)))
-    virtualModules.set(
-      cssModuleId,
-      getCssModuleCode(context.config.css.inject),
-    );
+    virtualModules.set(cssModuleId, getCssModuleCode(context.config.cssInject));
   if (cssCode)
     virtualModules.set(
       cssModuleEntryId,
       `import { _css } from '${cssModuleId}'; ${cssInjection}`,
     );
-  if (hasWorkers)
-    virtualModules.set(
-      workerRuntimeId,
-      workerRuntimeModule(await minifyScript(workerBootstrap(), config)),
+  const runtimeGlobals: Record<string, string> = {};
+  if (workerFeatures) {
+    const bootstrap = workerBootstrap(undefined, workerFeatures);
+    runtimeGlobals[workerRuntimeId] = workerRuntimeModule(
+      bootstrap,
+      'expression',
     );
+  }
   const cssPrelude = cssCode
-    ? `(function () {\n${getCssRuntimeCode(context.config.css.inject)}\n${cssInjection}\n})();\n`
+    ? `(function () {\n${getCssRuntimeCode(context.config.cssInject)}\n${cssInjection}\n})();\n`
     : '';
   return {
     chunks,
@@ -86,6 +85,7 @@ export async function prepareBuild(
     outputModules,
     virtualModules,
     cssPrelude,
+    runtimeGlobals,
   };
 }
 export type PreparedBuild = Awaited<ReturnType<typeof prepareBuild>>;

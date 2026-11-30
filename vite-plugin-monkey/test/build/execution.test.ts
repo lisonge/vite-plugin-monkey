@@ -21,7 +21,7 @@ test('external global bindings are available during synchronous startup', async 
     externalGlobals: {
       'fixture-lib': {
         global: 'FixtureLib',
-        urls: ['https://example.test/library.js'],
+        url: ['https://example.test/library.js'],
       },
     },
   });
@@ -283,7 +283,7 @@ test.for(
         },
       },
     );
-    assert.doesNotMatch(script.code, /virtual:monkey-entry/);
+    assert.doesNotMatch(script.code, /virtual:entry/);
     if (!minify) assert.match(script.code, /\.start\("\.\/nested\/main.js"\)/);
     const events: string[] = [];
     const context = vm.createContext({

@@ -2,7 +2,7 @@ import type { Plugin } from 'vite';
 
 export const fixClientFactory = (): Plugin => {
   return {
-    name: 'monkey:fixClient',
+    name: 'plugin-monkey:fixClient',
     apply: 'serve',
     async transform(code, id) {
       if (/\/vite\/dist\/client\/client\.mjs$/.test(id)) {

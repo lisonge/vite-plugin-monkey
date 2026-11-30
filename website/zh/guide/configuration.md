@@ -7,32 +7,34 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   userscript: { name: 'Example', match: ['https://songe.li/*'] },
-  dev: { namePrefix: '[dev] ' },
-  output: { script: 'example.user.js', meta: true },
+  devNamePrefix: '[dev] ',
+  scriptFile: 'example.user.js',
+  metaFile: true,
   externalGlobals: {
-    vue: npmCdn.jsdelivr({
+    vue: {
       global: 'Vue',
-      path: 'dist/vue.global.prod.js',
-    }),
+      url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+    },
   },
   externalResources: {
-    'normalize.css': npmCdn.jsdelivr({ loader: 'css' }),
+    'normalize.css': { loader: 'css', url: npmCdn.jsdelivr() },
   },
-  css: { inject: 'auto' },
+  cssInject: 'auto',
 });
 ```
 
-| 参数              | 含义与默认值                                     |
-| ----------------- | ------------------------------------------------ |
-| entry             | 必填，相对 Vite root 的入口文件                  |
-| userscript        | 元数据对象，grant 可省略、为 none 或权限数组     |
-| dev.namePrefix    | 默认 '[dev] '；空字符串禁用前缀                  |
-| output.script     | 包名加 .user.js；作用域包名的 / 转为 -           |
-| output.meta       | 默认不生成；true 推导 .meta.js，字符串指定文件名 |
-| assets            | 省略 publicPath 时内联；设置后使用 @resource     |
-| externalGlobals   | 通过 @require 加载的全局库，仅生产生效           |
-| externalResources | 通过 @resource 加载的资源，仅生产生效            |
-| css.inject        | auto、gm、dom 或 false；默认 auto                |
+| 参数              | 含义与默认值                                      |
+| ----------------- | ------------------------------------------------- |
+| entry             | 必填，相对 Vite root 的入口文件                   |
+| userscript        | 元数据对象，grant 可省略、为 none 或权限数组      |
+| devNamePrefix     | 默认 '[dev] '；空字符串禁用前缀                   |
+| scriptFile        | 包名加 .user.js；作用域包名的 / 转为 -            |
+| metaFile          | 默认不生成；true 推导 .meta.js，字符串指定文件名  |
+| assetPublicPath   | 省略 assetPublicPath 时内联；设置后使用 @resource |
+| externalGlobals   | 通过 @require 加载的全局库，仅生产生效            |
+| externalResources | 通过 @resource 加载的资源，仅生产生效             |
+| externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
+| cssInject         | auto、gm、dom 或 false；默认 auto                 |
 
 输出文件名必须位于 outDir 内。注释使用统一内部对齐。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
@@ -83,31 +85,74 @@ export default defineConfig(({ command, mode }) => ({
 
 修改源码后，watch 更新完整产物；刷新目标网页，让支持本地 `@require` 的管理器读取新代码。该流程不提供 HMR。权限、匹配规则或依赖资源声明变化后，需要重新安装生成的安装壳；移动项目或输出目录后也需要重新安装，因为引用使用绝对路径。
 
-安装壳只在 watch 构建写入文件时生成，与完整脚本使用相同的名称和 namespace。完整脚本和 `.meta.js` 不会增加本地引用，普通 `vite build` 不生成安装壳。文件位置遵循 `output.script`、Vite 的 `build.outDir` 和输出目录覆盖配置。
+安装壳只在 watch 构建写入文件时生成，与完整脚本使用相同的名称和 namespace。完整脚本和 `.meta.js` 不会增加本地引用，普通 `vite build` 不生成安装壳。文件位置遵循 `scriptFile`、Vite 的 `build.outDir` 和输出目录覆盖配置。
 
 ## 依赖和资源
 
-`externalGlobals` 将导入名称映射到 `GlobalDependency` 对象：`{ global, urls }`。global 是标识符或点分路径，urls 按顺序输出 @require，也可为空并手动配置 userscript.require。URL 为字符串或异步函数，接收 `{ name, version, importName, resolveName }`。
+`externalGlobals` 将导入名称映射到 `GlobalDependency` 对象：`{ global, url }`。global 是标识符或点分路径。url 接受字符串、异步 URL 解析函数，或它们的数组；数组按顺序输出 @require，`url: []` 可配合手动 userscript.require。解析函数接收 `{ name, version, importName, resolveName }`。
 
-`externalResources` 将导入名称映射到 `ResourceDependency` 对象：`{ loader, url, name? }`。loader 必填，支持 `'css' | 'json' | 'raw' | 'url'`，加载方式完全由它决定，不再通过扩展名或查询后缀推断。需要自定义处理时，用 `raw` 或 `url` 导入资源后，在业务代码中处理。动态导入返回含 default 的模块命名空间，并复用缓存的 Promise。
+`externalResources` 将导入名称映射到 `ResourceDependency` 对象：`{ url, loader?, name? }`。loader 支持 `'css' | 'json' | 'raw' | 'url'`，显式配置优先。省略时，根据导入名中的 `?url` 或 `?raw` 推断；没有这两种查询或同时包含两者时，需要指定 loader，不根据文件扩展名推断加载方式。URL 资源的 MIME 优先根据最终资源 URL 的文件路径推断，再使用解析到的包内路径或导入路径，无法识别时使用 `application/octet-stream`。需要自定义处理时，用 `raw` 或 `url` 导入资源后，在业务代码中处理。动态导入返回含 default 的模块命名空间，并复用缓存的 Promise。
 
-两者都是顶层字段，各自使用独立类型，无需 `type` 标记。同一导入名称不能同时出现在两组配置中。这些配置仅生产生效，开发使用本地依赖。原来的 `dependencies` 配置和 `Dependency` 联合类型已移除。
+`externalImports` 将导入名称映射到绝对 HTTP(S) URL，或接收 `{ name, version, importName, resolveName }` 的异步 URL 函数。构建时将静态导入、重新导出和动态导入映射到远程 ESM URL。静态依赖加载完成后才执行导入它的模块，并保留实时绑定；仅被懒加载分块使用的依赖不会在脚本启动时请求。动态导入保留原生调用。只匹配字符串字面量及不含表达式的模板字符串。开发模式使用本地依赖。默认由浏览器按需加载，不需要 global，也不添加 `@require`、`@resource` 或额外 GM 权限。本地动态导入仍使用内部模块注册表，Worker 中也支持相同映射。
 
-`npmCdn.jsdelivr({ global: 'Vue', path: 'dist/vue.global.prod.js' })` 放入 `externalGlobals`，`npmCdn.jsdelivr({ loader: 'css' })` 放入 `externalResources`。helper 返回对应的完整配置，其参数中的 `global` 和 `loader` 必须且只能填写一个；两者都省略或同时填写，类型检查和运行时校验都会报错。`loader` 仅支持上述四种内置名称。`npmCdn` 是对象，通过其 `jsdelivr`、`unpkg`、`jsdelivrFastly`、`cdnjs` 或 `npmmirror` 方法显式选择 CDN。各方法接受相同参数，不再使用 `provider` 字段，也没有默认调用。cdnjs 的 `path` 相对于其库版本目录，可能与 npm 包目录不同，见 [CDN 配置](./cdn-and-minification)。
+```ts
+monkey({
+  entry: 'src/main.ts',
+  externalImports: {
+    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
+  },
+});
+// src/main.ts：静态和动态导入均使用配置的 URL
+import { createApp } from 'vue';
+const vue = await import('vue');
+```
+
+目标及其依赖必须是浏览器可直接加载的 ESM。插件不会打包或改写远程模块，加载受浏览器 CORS/CSP 约束。直接填写 URL 无需安装对应包；URL 函数会接收本地包的解析信息。
+
+对于自包含的单文件 ESM，可以显式启用管理器资源缓存：
+
+```ts
+externalImports: {
+  vue: {
+    url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
+    resource: true,
+  },
+},
+```
+
+对象形式使用 `{ url, resource? }`，省略 `resource` 或设置为 `false` 时仍直接加载远程 URL。`resource: true` 会生成 `@resource`：管理器在安装/更新时获取文件，运行时从缓存读取并通过 JavaScript Blob 模块执行。动态导入仍延迟执行模块，但文件下载不再延迟到调用时。同一资源在同一运行上下文中复用加载 Promise 和模块实例，未使用的配置不会生成资源声明。
+
+主脚本需要 `GM_getResourceText`；Worker 通过现有私有消息通道读取资源字节，需要主脚本的 `GM_getResourceURL`，并在 Worker 内创建模块 Blob。默认自动添加所需权限；显式 `userscript.grant` 必须包含对应权限，`grant: 'none'` 不兼容。开发模式仍使用本地包。
+
+此模式不抓取或改写远程模块内容。请使用不含相对模块导入、也不依赖原始 CDN 地址定位资源的自包含 ESM；`import.meta.url` 会变成 Blob URL。Blob 模块加载仍受浏览器 CSP 和管理器环境约束。
+
+三者都是顶层字段，同一导入名称不能出现在多组配置中。配置在构建时生效，包括 `build --watch`；开发使用本地依赖。原来的 `dependencies` 配置和 `Dependency` 联合类型已移除。
+
+`npmCdn` 的各个方法只接受可选的 `{ path }`，始终返回 `DependencyUrlResolver`；支持空对象和无参数调用。返回的函数直接放入 `externalImports`，或用在全局依赖、资源依赖的 `url` 字段中。`global` 和 `loader` 配置在依赖对象上，不是 CDN helper 的参数。资源依赖的 `url` 只接受单个值，全局依赖支持单个值或数组。通过 `jsdelivr`、`unpkg`、`jsdelivrFastly`、`cdnjs` 或 `npmmirror` 方法选择 CDN，`npmCdn` 对象本身不可调用。cdnjs 的 `path` 相对于其库版本目录，可能与 npm 包目录不同，见 [CDN 配置](./cdn-and-minification)。
 
 省略 `path` 时，在构建阶段使用 Vite 的 `createIdResolver`，遵循当前环境的 alias、导出条件和 `mainFields`。显式 `path` 相对于 npm 包根目录，无需列在 `exports` 中或安装到本地。导入子模块时仍使用根包名称和已安装版本；alias 使用目标 npm 包的实际名称和版本，本地应用文件不能映射为 npm CDN URL。详见 [CDN 解析](./cdn-and-minification)。
 
-`assets: { publicPath: 'https://example.com/releases/v1/' }` 将图片、字体、WASM 和 Worker 模块分块输出为 @resource。publicPath 必须是无认证信息、查询和片段的绝对 HTTP(S) 目录 URL。发布脚本前上传资源；资源的 ?inline 和 ?raw 保持显式语义。
+`assetPublicPath: 'https://example.com/releases/v1/'` 将图片、字体、WASM 和 Worker 模块分块输出为 @resource。assetPublicPath 必须是无认证信息、查询和片段的绝对 HTTP(S) 目录 URL。发布脚本前上传资源；资源的 ?inline 和 ?raw 保持显式语义。
 
-resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目录。只需将 `publicPath` 设置为 GitHub Release 下载目录（例如 `https://github.com/OWNER/REPO/releases/download/v1.0.0/`），然后把脚本与资源分别上传到该 Release。用户设置的 `build.rolldownOptions.output.assetFileNames` 优先，包括字符串和函数；自定义目录时需确保托管地址与输出路径一致。
+resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目录。只需将 `assetPublicPath` 设置为 GitHub Release 下载目录（例如 `https://github.com/OWNER/REPO/releases/download/v1.0.0/`），然后把脚本与资源分别上传到该 Release。用户设置的 `build.rolldownOptions.output.assetFileNames` 优先，包括字符串和函数；自定义目录时需确保托管地址与输出路径一致。
+
+自动生成的 `@resource` 名称统一使用以下前缀：
+
+| 来源                                       | 名称                 | 示例                       |
+| ------------------------------------------ | -------------------- | -------------------------- |
+| `externalResources`                        | `resource:<导入名>`  | `resource:normalize.css`   |
+| `externalImports` 的 `resource: true` 模式 | `import:<导入名>`    | `import:vue`               |
+| 构建产物，包括 Worker 分块                 | `asset:<产物文件名>` | `asset:worker-AbCd1234.js` |
+
+导入名保留 scope 和子路径，例如 `import:@vue/runtime-dom`。不同导入名即使指向同一 URL，也分别生成资源；资源导入还会分别创建模块实例。同一导入名在同一运行上下文中复用模块实例。前缀不会改变产物文件名或资源 URL。显式指定的 `externalResources.name` 和 `userscript.resource` 键名保持原样；手写 GM API 调用需要保留旧资源名时，可以显式设置 `name`。
 
 ## 模块产物 {#module-output}
 
-主脚本的 JavaScript 保留 Vite 默认拆分行为。单 chunk 无导出和动态导入，且静态导入全部映射到已配置的全局变量时，直接使用函数包装，真实顶层 await 使用 async 包装；其余模块图使用内部模块注册表。两条路径均不执行二次打包。
+主脚本的 JavaScript 保留 Vite 默认拆分行为。单 chunk 无导出和内部动态导入，且静态导入全部映射到已配置的全局变量或 HTTP(S) URL 时，直接使用函数包装。静态远程导入和真实顶层 await 使用 async 包装，只有动态远程导入时不需要 async 包装，其余模块图使用内部模块注册表。两条路径均不执行二次打包。
 
-主脚本中的同步模块图在当前调用栈启动。共享异步依赖的导入者会等待它完成，无关分支可继续执行。仍有一个已知限制：外部模块导入异步循环中已执行完的成员时，可能在整个循环完成前执行，也可能漏掉循环的失败。主脚本和 Worker 均受影响。运行时处理的是输出 chunk，无法恢复已经被 Vite 合并的模块边界。
+主脚本中的同步模块图在当前调用栈启动。共享异步依赖的导入者会等待它完成，无关分支可继续执行。内部模块注册表仍有一个已知限制：外部模块导入异步循环中已执行完的成员时，可能在整个循环完成前执行，也可能漏掉循环的失败。使用注册表的主脚本和 Worker 均受影响；原生 ESM Worker 由浏览器处理模块语义。运行时处理的是输出 chunk，无法恢复已经被 Vite 合并的模块边界。
 
-生产构建中残留的 `import.meta` 表达式会报错。请使用静态资源导入，或 Vite 能在构建时解析的 `new URL('./asset', import.meta.url)`。`import.meta.env` 遵循 Vite 的构建时替换。
+主脚本和使用注册表的 Worker 在生产构建中残留的 `import.meta` 表达式会报错。请使用静态资源导入，或 Vite 能在构建时解析的 `new URL('./asset', import.meta.url)`。原生 ESM Worker 保留 `import.meta`，其中 `import.meta.url` 指向运行时的 Blob 模块，而非原始源码或托管文件。`import.meta.env` 遵循 Vite 的构建时替换。
 
 ## Worker
 
@@ -124,16 +169,21 @@ const urlWorker = new Worker(new URL('./worker.ts', import.meta.url), {
 });
 ```
 
-显式 `?worker&inline` 在 Vite 产物只有一个 JS 分块、没有剩余模块导入且资源均已内嵌时，保留 Vite 的原生 Module Worker 包装器，不注入注册器或资源桥接。顶层 await 和 `import.meta` 保留原生语义；这条路径不提供额外的启动消息缓冲，异步初始化后才安装消息监听器的代码需自行协调发送时机。
+生产 Worker 有两条执行路径，独立于代码内嵌或 `@resource` 分发方式：
 
-其他 Worker 使用插件的转换路径。源码使用 ESM，可包含静态导入、动态导入和顶层 await；生产构建运行在 Classic Worker 中，每个实例拥有独立的内部模块注册表。启动时读取全部代码块，通过一个局部函数完成注册；注册函数和资源查询函数均不挂载到 Worker 全局。动态导入保留延迟执行和缓存，循环依赖与 live bindings 可跨分块工作。插件接管 Worker 的中间构建格式，`worker.format` 不再决定运行时格式；Vite 的 Worker 插件和输出命名配置仍可使用。
+- **原生 ESM**：单个 JS 分块且依赖可由原生模块加载时，使用 Module Worker。支持 HTTP(S) 外部模块、配置的缓存 ESM 和资源文件，保留导出、live bindings、顶层 await、`import.meta` 和运行时 URL 动态导入。不再使用单文件函数包装，也不会调用入口的默认导出。
+- **内部模块注册表**：多分块模块图使用 Classic Worker 引导代码，每个实例拥有独立注册表。启动时读取全部代码块，本地动态导入仍延迟执行并缓存结果，循环依赖与 live bindings 可跨分块工作。
+
+缓存 ESM 的静态依赖在入口执行前准备；仅动态导入的缓存依赖按需读取。同一依赖的静态和动态导入共享模块实例。构建时按实际需求加入注册器、资源 ESM 导入器和资源地址查询代码，辅助代码不挂到 Worker 全局对象。简单主脚本也会直接接入 Worker 创建函数，不会仅因使用 Worker 而加入注册表。
+
+显式 `?worker&inline` 对符合 Vite 原生内嵌包装条件的自包含单分块保留快速路径，不注入注册器或资源桥接。这条路径不提供额外的启动消息缓冲，异步初始化后才安装消息监听器的代码需自行协调发送时机。其他 Worker 通过插件的启动桥接加载原生 ESM 或注册表模块。插件接管 Worker 的中间构建格式，`worker.format` 不决定运行时格式；Vite 的 Worker 插件和输出命名配置仍可使用。
 
 | 资源模式         | Worker 代码                            | Worker 内部图片、字体、WASM            |
 | ---------------- | -------------------------------------- | -------------------------------------- |
 | `inline`（默认） | 完整模块图内嵌到用户脚本               | 内嵌资源                               |
 | `resource`       | 模块分块输出为 `@resource`，启动时读取 | 输出为 `@resource`，入口执行前准备完成 |
 
-`?worker&inline` 始终内嵌 Worker 模块图，其内部资源仍遵循 `assets.publicPath`；要生成包含全部资源的单文件，使用默认的 inline 模式。resource 模式发布时需同时上传全部 Worker 分块和内部资源。Worker 输出命名使用 `worker.rolldownOptions.output`，转换后保留 Vite 的文件名，包括目录、哈希和扩展名；默认资源输出平铺。
+`?worker&inline` 始终内嵌 Worker 模块图，其内部资源仍遵循 `assetPublicPath`；要生成包含全部资源的单文件，使用默认的 inline 模式。resource 模式发布时需同时上传全部 Worker 分块和内部资源。Worker 输出命名使用 `worker.rolldownOptions.output`，转换后保留 Vite 的文件名，包括目录、哈希和扩展名；默认资源输出平铺。
 
 父级用户脚本通过 `GM_getResourceURL` 读取资源字节，再经每个 Worker 独立的 `MessageChannel` 传递。Worker 在自己的上下文中创建 Blob URL，无需访问 GM API，也不会直接使用脚本沙箱创建的 Blob URL。静态资源导入、`?url`、`new URL('./asset', import.meta.url)` 和 WASM `?init` 均可使用这些本地 URL。resource 模式需要 `GM_getResourceURL`；使用显式 userscript.grant 数组时需包含该权限。
 
@@ -143,7 +193,7 @@ const urlWorker = new Worker(new URL('./worker.ts', import.meta.url), {
 
 ## CSS 与运行时
 
-css.inject 的 auto 优先 GM_addStyle，缺失时用 DOM；gm 强制 GM_addStyle；dom 创建 style；false 关闭自动注入。?style 默认导出创建函数，调用 createStyle() 得到独立 HTMLStyleElement，由调用方插入。开发时工厂创建的元素共享 HMR 更新；原生 cloneNode() 副本不跟随更新。自定义注入使用 ?inline 文本。
+cssInject 的 auto 优先 GM_addStyle，缺失时用 DOM；gm 强制 GM_addStyle；dom 创建 style；false 关闭自动注入。?style 默认导出创建函数，调用 createStyle() 得到独立 HTMLStyleElement，由调用方插入。开发时工厂创建的元素共享 HMR 更新；原生 cloneNode() 副本不跟随更新。自定义注入使用 ?inline 文本。
 
 GM API 从 `$` 导入；类型声明、管理器差异和自动导入预设见 [GM API](./gm-api)。开发仅使用普通 Vite 模块服务，不支持 bundled dev。桥接缺失、版本或项目不匹配直接报错，不回退到页面 window。
 
@@ -151,4 +201,4 @@ GM API 从 `$` 导入；类型声明、管理器差异和自动导入预设见 [
 
 生产预览安装页面通过 `preview.open` 自动打开。插件不会在元数据变化后重新打开浏览器；需要更新开发脚本的元数据时，请重新安装。
 
-开发时，插件在 Vite 编译 CSS 后将本地 `url()` 资源内联为 Data URL，支持 PostCSS、Lightning CSS、CSS Modules、`?inline` 和 `?style`。保留用户的 PostCSS 配置，不设置 `server.origin`，CSS 资源无需向固定开发端口另发请求。资源文件变更参与 HMR；生产资源仍遵循 `assets.publicPath`。
+开发时，插件在 Vite 编译 CSS 后将本地 `url()` 资源内联为 Data URL，支持 PostCSS、Lightning CSS、CSS Modules、`?inline` 和 `?style`。保留用户的 PostCSS 配置，不设置 `server.origin`，CSS 资源无需向固定开发端口另发请求。资源文件变更参与 HMR；生产资源仍遵循 `assetPublicPath`。

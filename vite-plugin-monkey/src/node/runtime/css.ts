@@ -1,6 +1,6 @@
 import type { GmAddStyleType } from '../../client/types/addStyle.ts';
 declare const GM_addStyle: GmAddStyleType | undefined;
-export const cssModuleId = 'virtual:monkey-css';
+export const cssModuleId = 'virtual:user-css';
 const defaultCssSideEffects = (c: string) => {
   if (typeof GM_addStyle === 'function') {
     GM_addStyle(c);

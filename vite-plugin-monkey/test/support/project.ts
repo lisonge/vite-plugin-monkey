@@ -169,7 +169,7 @@ export async function createTestProject(
             config,
           ),
         ),
-        option.output?.script,
+        option.scriptFile,
       );
     },
     createServer,

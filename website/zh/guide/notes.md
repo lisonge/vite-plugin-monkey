@@ -36,18 +36,21 @@ iife-cdn 使用 `var` 声明的变量在油猴脚本作用域下不会成为 win
 
 ```ts
 import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
-const vue = npmCdn.jsdelivr({ global: 'Vue', path: 'dist/vue.global.prod.js' });
+const vue = {
+  global: 'Vue',
+  url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+};
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
       ...vue,
-      urls: [...vue.urls, scriptDataUrl(';window.Vue=Vue;')],
+      url: [vue.url, scriptDataUrl(';window.Vue=Vue;')],
     },
-    'element-plus': npmCdn.jsdelivr({
+    'element-plus': {
       global: 'ElementPlus',
-      path: 'dist/index.full.min.js',
-    }),
+      url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
+    },
   },
 });
 ```

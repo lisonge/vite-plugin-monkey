@@ -11,7 +11,10 @@ interface Scope {
 }
 
 /** Collect declarations before resolving references, including hoisted declarations. */
-export function createApiResolver(program: ESTree.Program) {
+export function createApiResolver(
+  program: ESTree.Program,
+  resolveImport?: (source: string, name: string) => string | undefined,
+) {
   const scopes = new Map<ESTree.Node, Scope>();
   const root: Scope = { varScope: true, bindings: new Map() };
   const declarations = new Set<ESTree.Node>();
@@ -78,12 +81,18 @@ export function createApiResolver(program: ESTree.Program) {
     }
     if (node.type === 'ImportDeclaration') {
       for (const specifier of node.specifiers) {
-        const name =
-          node.source.value === '$' && specifier.type === 'ImportSpecifier'
+        const imported =
+          specifier.type === 'ImportSpecifier'
             ? specifier.imported.type === 'Identifier'
               ? specifier.imported.name
               : String(specifier.imported.value)
             : undefined;
+        const name =
+          imported === undefined
+            ? undefined
+            : node.source.value === '$'
+              ? imported
+              : resolveImport?.(node.source.value, imported);
         bind(specifier.local, scope, { name });
       }
     }
@@ -123,7 +132,7 @@ export function createApiResolver(program: ESTree.Program) {
       const body = node.callee.body;
       if (body.type === 'ConditionalExpression') return resolve(body, seen);
       if (body.type === 'Identifier' && resolve(body, seen) === 'window')
-        return 'monkeyWindow';
+        return 'userWindow';
     }
     if (
       node.type === 'ConditionalExpression' &&

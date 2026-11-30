@@ -3,6 +3,32 @@ import vm from 'node:vm';
 import { test } from 'vitest';
 import { wrapChunk } from '../../src/node/modules/wrap.ts';
 import { bundleModules } from '../../src/node/modules/bundle.ts';
+import {
+  analyzeModule,
+  transformModule,
+} from '../../src/node/modules/transform.ts';
+import { resourceImportId } from '../../src/node/dependencies/import-resource-id.ts';
+
+test('resource import bindings use the import name and avoid user bindings', async () => {
+  for (const [name, expected] of [
+    ['vue', 'vue1'],
+    ['@vue/runtime-dom', 'vue_runtime_dom1'],
+  ]) {
+    const id = resourceImportId(
+      name,
+      'https://cdn.example.test/long/path/module.js',
+    );
+    const result = await transformModule(
+      analyzeModule(
+        `import { ref } from ${JSON.stringify(id)};
+       const vue = 1, vue_runtime_dom = 2;
+       globalThis.result = [ref(0), vue, vue_runtime_dom];`,
+      ),
+    );
+    assert.equal(result.imports[0].name, expected);
+    assert.ok(result.code.toString().includes(`${expected}.ref`));
+  }
+});
 
 const render = (
   mode: string,
@@ -26,6 +52,7 @@ test.each(['wrapper', 'registry'])(
       ['@vue//runtime--__dom__', 'vue_runtime_dom'],
       ['class', 'class1'],
       ['eval', 'eval1'],
+      ['virtual:user-workers', 'workers'],
     ]) {
       const code = await render(
         mode,
@@ -99,18 +126,18 @@ test.each(['wrapper', 'registry'])(
       mode,
       `
       import { answer } from 'lib';
-      const facade = 7, lib0 = 8, principal = 9;
-      const { linkage } = { linkage: 10 };
-      globalThis.result = [answer, facade, lib0, principal, linkage,
-        typeof acquire, typeof relay, typeof provenance,
-        typeof catalogue, typeof enroll, publish('user')];
+      const facade = 7, lib0 = 8, defaultExport = 9;
+      const { link } = { link: 10 };
+      globalThis.result = [answer, facade, lib0, defaultExport, link,
+        typeof load, typeof exportAll, typeof provenance,
+        typeof registry, typeof register, exportName('user')];
       globalThis.shadow = lib1 => answer + lib1;
     `,
     );
     assert.ok(code);
     const context = vm.createContext({
       Library: { answer: 42 },
-      publish: (value: string) => value,
+      exportName: (value: string) => value,
     });
     vm.runInContext(code, context);
     assert.deepEqual(Array.from(context.result), [
@@ -191,18 +218,18 @@ test('registry locals do not shadow free references across chunks or global expr
       ],
       [
         'other.js',
-        String.raw`globalThis.types = [typeof register, typeof reg\u0069stry, typeof registry1, typeof enroll, typeof catalog\u0075e, typeof catalogue1]; globalThis.read = () => [register, registry, enroll, catalogue];`,
+        String.raw`globalThis.types = [typeof register, typeof reg\u0069stry, typeof registry1, typeof registerHook, typeof moduleSt\u006fre, typeof moduleStore1]; globalThis.read = () => [register, registry, registerHook, moduleStore];`,
       ],
     ]),
     'entry.js',
-    { lib: 'catalogue.library' },
+    { lib: 'moduleStore.library' },
   );
   const registry = { library: { answer: 42 } };
   const context = vm.createContext({
     register: 'original',
     registry,
-    enroll: 'enroll global',
-    catalogue: registry,
+    registerHook: 'registerHook global',
+    moduleStore: registry,
   });
   vm.runInContext(code, context);
   assert.deepEqual(Array.from(context.types), [
@@ -216,7 +243,7 @@ test('registry locals do not shadow free references across chunks or global expr
   assert.deepEqual(Array.from(context.read()), [
     'original',
     registry,
-    'enroll global',
+    'registerHook global',
     registry,
   ]);
   assert.equal(context.answer, 42);
@@ -231,7 +258,7 @@ test('public exports and dynamic imports retain names resembling Vite helpers', 
       ],
       [
         '__vite_ssr_import__.js',
-        `const __vite_ssr_export_default__ = 7; const principal = 8; export { __vite_ssr_export_default__, principal }; export default 42;`,
+        `const __vite_ssr_export_default__ = 7; const defaultExport = 8; export { __vite_ssr_export_default__, defaultExport }; export default 42;`,
       ],
     ]),
     'entry.js',
@@ -242,7 +269,7 @@ test('public exports and dynamic imports retain names resembling Vite helpers', 
   const namespace = await context.load();
   assert.equal(namespace.default, 42);
   assert.equal(namespace.__vite_ssr_export_default__, 7);
-  assert.equal(namespace.principal, 8);
+  assert.equal(namespace.defaultExport, 8);
 });
 
 test('missing runtime-like globals remain missing and global writes keep their target', async () => {

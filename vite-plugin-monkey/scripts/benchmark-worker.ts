@@ -130,19 +130,19 @@ try {
               plugins: [
                 implementations[implementation]({
                   entry: 'main.js',
-                  output: { script: 'benchmark.user.js' },
+                  scriptFile: 'benchmark.user.js',
                   externalGlobals: fixture.startsWith('main-external')
                     ? {
                         'fixture-lib': {
                           global: 'FixtureLib',
-                          urls: ['https://example.test/library.js'],
+                          url: ['https://example.test/library.js'],
                         },
                       }
                     : {},
-                  assets:
+                  assetPublicPath:
                     mode === 'resource'
-                      ? { publicPath: 'https://releases.invalid/benchmark/' }
-                      : {},
+                      ? 'https://releases.invalid/benchmark/'
+                      : undefined,
                 }),
               ],
               build: { minify },

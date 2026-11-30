@@ -26,7 +26,7 @@ export default (pluginOption: MonkeyOptions): Plugin[] => {
     return context;
   };
   const rootPlugin: Plugin = {
-    name: 'monkey:root',
+    name: 'plugin-monkey:root',
     buildStart: {
       order: 'pre',
       sequential: true,

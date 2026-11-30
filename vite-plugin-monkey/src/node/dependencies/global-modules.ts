@@ -22,7 +22,9 @@ export async function collectRequireUrls(
   for (const [moduleName, external] of Object.entries(externalGlobals)) {
     if (!used.has(moduleName)) continue;
     const packages = new Map<string | undefined, PackageContext>();
-    for (const url of external.urls) {
+    for (const url of Array.isArray(external.url)
+      ? external.url
+      : [external.url]) {
       if (typeof url === 'string') {
         urls.push(url);
         continue;

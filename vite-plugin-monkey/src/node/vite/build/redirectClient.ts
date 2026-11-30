@@ -6,7 +6,7 @@ const clientSourceId = '$';
 const clientId = '\0' + clientSourceId;
 export const redirectClientFactory = (): Plugin => {
   return {
-    name: 'monkey:redirectClient',
+    name: 'plugin-monkey:redirectClient',
     enforce: 'pre',
     apply: 'build',
     resolveId(source) {
@@ -22,13 +22,12 @@ export const redirectClientFactory = (): Plugin => {
           .map((v) => {
             return `var _${v} = /* @__PURE__ */ (() => typeof ${v} != "undefined" ? ${v} : undefined)();`;
           })
-          .concat('var _monkeyWindow = /* @__PURE__ */ (() => window)();');
-        const exportIdentifiers = identifiers.concat('monkeyWindow');
+          .concat('var sandbox = /* @__PURE__ */ (() => window)();');
         return (
           declarations.join('\n') +
-          `\nexport {${exportIdentifiers
+          `\nexport {${identifiers
             .map((v) => `  _${v} as ${v},`)
-            .join('\n')}};`
+            .join('\n')} sandbox as userWindow };`
         );
       }
     },

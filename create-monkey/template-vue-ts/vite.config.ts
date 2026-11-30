@@ -13,10 +13,10 @@ export default defineConfig({
         match: ['https://songe.li/*'],
       },
       externalGlobals: {
-        vue: npmCdn.jsdelivr({
+        vue: {
           global: 'Vue',
-          path: 'dist/vue.global.prod.js',
-        }),
+          url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+        },
       },
     }),
   ],

@@ -25,6 +25,7 @@ test('dev worker wrappers resolve their entry against the module origin', async 
     }[] = [];
     const constructor = (kind: string) =>
       class {
+        addEventListener() {}
         constructor(
           url: string,
           options: {
@@ -37,13 +38,14 @@ test('dev worker wrappers resolve their entry against the module origin', async 
       };
     const context = vm.createContext({
       URL,
+      Blob,
       moduleMeta: { url: `http://localhost:5173/dev/worker.js?${kind}` },
       Worker: constructor('worker'),
       SharedWorker: constructor('sharedworker'),
     });
     vm.runInContext(
       result.code
-        .replace(/import\.meta/g, 'moduleMeta')
+        .replace(/import\.meta(?=\[['"]url['"]\])/g, 'moduleMeta')
         .replace('export default function', 'globalThis.Wrapper = function'),
       context,
     );
@@ -54,11 +56,23 @@ test('dev worker wrappers resolve their entry against the module origin', async 
     assert.equal(calls[0].name, 'named-worker');
     assert.equal(calls[1].name, undefined);
     assert.equal(calls[0].type, 'module');
-    assert.match(calls[0].url, /^data:text\/javascript;charset=utf-8,/);
-    assert.equal(
-      decodeURIComponent(calls[0].url.split(',')[1]),
-      'import "http://localhost:5173/dev/worker.js?worker_file&type=module";',
-    );
+    if (kind === 'worker') {
+      assert.match(calls[0].url, /^blob:/);
+      try {
+        assert.equal(
+          await (await fetch(calls[0].url)).text(),
+          'URL.revokeObjectURL(import.meta.url);import "http://localhost:5173/dev/worker.js?worker_file&type=module";',
+        );
+      } finally {
+        for (const { url } of calls) URL.revokeObjectURL(url);
+      }
+    } else {
+      assert.match(calls[0].url, /^data:text\/javascript;charset=utf-8,/);
+      assert.equal(
+        decodeURIComponent(calls[0].url.split(',')[1]),
+        'import "http://localhost:5173/dev/worker.js?worker_file&type=module";',
+      );
+    }
     const urlOnly = await server.transformRequest(`/worker.js?${kind}&url`);
     assert.ok(urlOnly);
     assert.match(urlOnly.code, /export default new URL\(/);

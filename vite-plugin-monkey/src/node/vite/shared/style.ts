@@ -3,7 +3,7 @@ import type { PluginFactory } from '../types.ts';
 export const styleFactory: PluginFactory = () => {
   let isServe: boolean;
   return {
-    name: 'monkey:style',
+    name: 'plugin-monkey:style',
     enforce: 'pre',
     config(_, env) {
       isServe = env.command === 'serve';
@@ -27,7 +27,7 @@ export const styleFactory: PluginFactory = () => {
 
 const styleQuery = '?style';
 
-const cssIdSuffix = '.plugin-monkey-style';
+const cssIdSuffix = '.__user-style';
 
 const getStyleModule = (cssId: string, isServe: boolean): string => {
   const source = JSON.stringify(cssId + '?inline');

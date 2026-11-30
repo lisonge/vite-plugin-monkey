@@ -12,13 +12,13 @@
 | userscript.grant + build.autoGrant: false | userscript.grant: Grant[]，删除 build.autoGrant                          |
 | userscript.grant: 'none'                  | 保留                                                                     |
 | server.open                               | Vite 的 server.open（插件外），默认 false                                |
-| server.prefix                             | dev.namePrefix，字符串前缀，空字符串禁用                                 |
-| build.fileName                            | output.script，仅字符串                                                  |
-| build.metaFileName                        | output.meta，布尔值或字符串                                              |
-| build.assetsBaseUrl                       | assets: { publicPath: 'https://…/' }                                     |
-| build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, urls }`                            |
+| server.prefix                             | devNamePrefix，字符串前缀，空字符串禁用                                  |
+| build.fileName                            | scriptFile，仅字符串                                                     |
+| build.metaFileName                        | metaFile，布尔值或字符串                                                 |
+| build.assetsBaseUrl                       | assetPublicPath: 'https://…/'                                            |
+| build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, url }`                             |
 | build.externalResource                    | 顶层 externalResources，值为 `{ loader, url, name? }`                    |
-| build.cssSideEffects                      | css.inject: auto / gm / dom / false                                      |
+| build.cssSideEffects                      | cssInject: auto / gm / dom / false                                       |
 | generate                                  | 外层 defineConfig 中计算 userscript 对象                                 |
 | align / format.align                      | 删除，内部统一排版                                                       |
 | styleImport                               | 删除，?style 始终可用                                                    |
@@ -27,19 +27,32 @@
 
 ## 新配置
 
+此前 9.x 开发版的 `dev`、`output`、`assets` 和 `css` 分组已铺平，不保留别名：
+
+| 原字段              | 根配置字段        |
+| ------------------- | ----------------- |
+| `dev.namePrefix`    | `devNamePrefix`   |
+| `output.script`     | `scriptFile`      |
+| `output.meta`       | `metaFile`        |
+| `assets.publicPath` | `assetPublicPath` |
+| `css.inject`        | `cssInject`       |
+
+默认值和行为不变，旧分组按未知参数报错。公开的 `DevOptions`、`OutputOptions`、`AssetsOptions`、`CssOptions` 类型已移除；需要字段类型时使用 `MonkeyOptions` 的索引类型，CSS 注入模式也可使用 `CssInject`。
+
 ```ts
 import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   userscript: { name: 'Example', match: ['https://songe.li/*'] },
-  dev: { namePrefix: '' },
-  output: { script: 'example.user.js', meta: true },
-  css: { inject: 'auto' },
+  devNamePrefix: '',
+  scriptFile: 'example.user.js',
+  metaFile: true,
+  cssInject: 'auto',
   externalGlobals: {
-    vue: npmCdn.jsdelivr({
+    vue: {
       global: 'Vue',
-      path: 'dist/vue.global.prod.js',
-    }),
+      url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+    },
   },
 });
 ```
@@ -57,7 +70,11 @@ monkey({
 
 此前 9.x 开发版的 permissions、dev.permissions 和相关 Permissions 类型已删除，也不提供 dev.grant。原 detect 配置改为省略 grant；explicit.grants 移到 userscript.grant；none 改为 userscript.grant: 'none'。additional 自动检测后补充功能取消，需要显式配置时写完整列表。$extra 继续禁止设置 grant。修改显式权限后重新安装开发脚本。
 
-dev.namePrefix 直接加在原名称前，旧 prefix 的布尔值和函数需转换为最终字符串。
+devNamePrefix 直接加在原名称前，旧 prefix 的布尔值和函数需转换为最终字符串。
+
+开发服务的内部路径统一使用 `/__user-` 前缀，沙箱桥接键使用 `__user-sandbox-<项目哈希>`。从此前开发版升级后，需要重新安装开发脚本并刷新页面。
+
+`$` 的公开导出 `monkeyWindow` 更名为 `userWindow`，类型 `MonkeyWindow` 更名为 `UserWindow`，不保留旧别名。请同步修改显式导入和自定义自动导入配置；`gmAutoImportPreset()` 已使用新名称。`userWindow` 仍指向用户脚本沙箱中的窗口，`unsafeWindow` 仍指向宿主页面窗口。
 
 ## 动态元数据
 
@@ -84,35 +101,37 @@ export default defineConfig(({ command, mode }) => ({
 
 ## 依赖和 CSS
 
-全局依赖移到顶层 `externalGlobals`，字符串/元组改为 `{ global, urls }`。global 仅接受标识符或点分路径，不接受表达式。URLs 按顺序输出 @require；手动 userscript.require 可配 urls: []。
+全局依赖移到顶层 `externalGlobals`，字符串/元组改为 `{ global, url }`。global 仅接受标识符或点分路径，不接受表达式。url 接受单个 URL、解析函数或它们的数组；数组按顺序输出 @require，手动 userscript.require 可配 `url: []`。此前开发版的 `urls` 字段改为 `url`。
 
 此前 9.x 开发版的 `dependencies` 配置和 `Dependency` 联合类型已删除：全局库移入 `externalGlobals`，资源移入 `externalResources`，分别使用独立的 `GlobalDependency` 和 `ResourceDependency` 类型。旧 `kind`、`type` 字段不再使用。旧资源配置省略了 `loader` 的，需要明确补上加载方式。同一导入名称不能同时出现在两组配置中。
 
-资源移到顶层 `externalResources`，配置为 `{ loader, url, name? }`。loader 必填，仅支持 `'css' | 'json' | 'raw' | 'url'`，不再通过扩展名或查询后缀推断。原有 loader 函数、代码字符串和 `{ entry: './src/loader.ts' }` 模块配置均已移除；需要额外处理时，用 `raw` 或 `url` 导入资源后在业务代码中处理。
+资源移到顶层 `externalResources`，配置为 `{ url, loader?, name? }`。loader 仅支持 `'css' | 'json' | 'raw' | 'url'`，显式配置优先；省略时从导入名中的 `?url` 或 `?raw` 推断，无法唯一确定时必须指定。文件扩展名不决定 loader。原有 loader 函数、代码字符串和 `{ entry: './src/loader.ts' }` 模块配置均已移除；需要额外处理时，用 `raw` 或 `url` 导入资源后在业务代码中处理。
 
-旧 `cdn.jsdelivr('Vue', 'path')` 改为 `npmCdn.jsdelivr({ global: 'Vue', path: 'path' })`，直接作为 `externalGlobals` 的值。资源使用 `npmCdn.jsdelivr({ loader: 'css' })` 等写法，放入 `externalResources`。helper 参数中的 `global` 和 `loader` 必须且只能填写一个。旧 `cdn` 命名空间删除，其他 CDN 通过 `npmCdn.unpkg`、`npmCdn.jsdelivrFastly`、`npmCdn.cdnjs` 和 `npmCdn.npmmirror` 选择。
+旧 `cdn.jsdelivr('Vue', 'path')` 改为 `{ global: 'Vue', url: npmCdn.jsdelivr({ path: 'path' }) }`，放入 `externalGlobals`。资源写成 `{ loader: 'css', url: npmCdn.jsdelivr() }`，放入 `externalResources`。CDN helper 只负责生成 URL 解析函数；此前开发版 helper 参数中的 `global` 和 `loader` 移到外层依赖对象。旧 `cdn` 命名空间删除，其他 CDN 通过 `npmCdn.unpkg`、`npmCdn.jsdelivrFastly`、`npmCdn.cdnjs` 和 `npmCdn.npmmirror` 选择。
 
-此前 9.x 开发版的默认调用和 `provider` 参数已移除：`npmCdn(options)` 改为 `npmCdn.jsdelivr(options)`；`npmCdn({ loader: 'css', provider: 'unpkg' })` 改为 `npmCdn.unpkg({ loader: 'css' })`，`provider: 'jsdelivr-fastly'` 改为调用 `npmCdn.jsdelivrFastly`。`npmCdn` 现在是普通对象，不能直接调用。
+此前 9.x 开发版的默认调用和 `provider` 参数已移除：`npmCdn(options)` 改为选择具体 CDN 方法，如 `npmCdn.jsdelivr({ path })` 或 `npmCdn.unpkg()`。`npmCdn` 是普通对象，不能直接调用。
 
-此前 9.x 开发版的 `npmCdn` 返回 URL resolver，现在各个 CDN 方法返回完整依赖配置，不再放入 `urls` 或 `url` 字段，也不支持无参数调用。需要追加 `@require` 时，可展开返回的全局依赖并扩展其 `urls` 数组，见[依赖说明](./notes#mixed-iife-and-umd-at-require)。
+各个 CDN 方法只接受可选的 `{ path }`，传空对象或无参数调用也返回 URL resolver，可放入 `externalImports` 或依赖的 `url` 字段。新增的 `externalImports` 在构建时将静态导入、重新导出和动态导入映射到远程 ESM。静态依赖就绪后才执行所在模块，动态导入保持按需加载；开发仍使用本地依赖。追加 `@require` 时，将全局依赖的 `url` 配置为数组，见[依赖说明](./notes#mixed-iife-and-umd-at-require)。
 
 省略 CDN 方法参数中的 `path` 时，默认文件改为构建阶段通过 Vite 的 `createIdResolver` 解析，遵循 alias、浏览器导出条件和 `mainFields`，不再使用 Node 入口或回退读取未导出的私有文件。需要 npm 镜像上的私有文件时，显式填写相对于 npm 包根目录的 `path`；cdnjs 的路径相对于其库版本目录。`global` 依赖通常仍需指定 UMD/IIFE 文件路径。
 
-assets.publicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联。css.inject 不接受函数或代码文本。自定义注入用 ?inline；?style 导出创建函数，调用后返回独立元素，需手动插入。
+assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联。cssInject 不接受函数或代码文本。自定义注入用 ?inline；?style 导出创建函数，调用后返回独立元素，需手动插入。
 
 ## Worker 构建
 
 主脚本与 Worker 的模块执行边界、异步循环限制和 `import.meta` 用法见[模块产物](./configuration#module-output)。
 
-生产 Worker 使用 Classic Worker + 内部模块注册表 执行 ESM 模块图，支持动态导入、分包、循环依赖、live bindings 和顶层 await。插件接管中间构建格式，无需配置 `worker.format`。入口支持 `?worker`、`?worker&inline` 和静态 `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`。
+生产 Worker 按模块图选择执行路径：单个 JS 分块且依赖可由原生模块加载时，使用 Module Worker 执行原生 ESM，保留导出、live bindings、顶层 await、`import.meta` 和运行时 URL 动态导入；多分块使用 Classic Worker + 内部模块注册表，支持分包和循环依赖。单文件函数包装路径已移除。单分块的 HTTP(S) 外部模块、配置的缓存 ESM 和资源文件也可使用原生路径，缓存依赖的静态和动态导入共享实例，动态加载仍按需发生。
 
-省略 `assets.publicPath` 时 内嵌模块和资源；resource 模式将 Worker 分块及内部图片/WASM 注册为 `@resource`，发布时上传全部产物。父级脚本读取资源，再经每个实例独立的消息端口传给 Worker，由 Worker 创建本地 Blob URL。使用显式 userscript.grant 数组时需包含 `GM_getResourceURL`。无需在 Worker 内导入 GM API。
+执行路径与代码内嵌或 `@resource` 分发方式独立。插件接管中间构建格式，无需配置 `worker.format`。入口支持 `?worker`、`?worker&inline` 和静态 `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`。符合 Vite 原生内嵌包装条件的 `?worker&inline` 保留无启动桥接的快速路径，其他 Worker 通过桥接排队启动期间的消息。原生内嵌快速路径不提供额外缓冲，异步初始化后才安装消息监听器时需自行协调发送时机。
 
-`?worker&inline` 内嵌 Worker 代码图，内部资源仍遵循 assets 模式。Worker 的资源命名可通过 `worker.rolldownOptions.output` 设置，默认平铺。生产 `SharedWorker`、`?worker&url` 和嵌套 Worker 暂不支持，构建时明确报错。开发仍使用 Vite 原生模块服务。
+省略 `assetPublicPath` 时 内嵌模块和资源；resource 模式将 Worker 分块及内部图片/WASM 注册为 `@resource`，发布时上传全部产物。父级脚本读取资源，再经每个实例独立的消息端口传给 Worker，由 Worker 创建本地 Blob URL。使用显式 userscript.grant 数组时需包含 `GM_getResourceURL`。无需在 Worker 内导入 GM API。
+
+`?worker&inline` 内嵌 Worker 代码图，内部资源仍遵循 assetPublicPath 的设置。Worker 的资源命名可通过 `worker.rolldownOptions.output` 设置，默认平铺。生产 `SharedWorker`、`?worker&url` 和嵌套 Worker 暂不支持，构建时明确报错。开发仍使用 Vite 原生模块服务。
 
 ## GM 类型入口
 
-运行时从 `$` 导入。统一使用 `vite-plugin-monkey/client` 加载全量 API 声明，包括 `GM`、同步 `GM_*` 导出、`monkeyWindow` 和 `unsafeWindow`：
+运行时从 `$` 导入。统一使用 `vite-plugin-monkey/client` 加载全量 API 声明，包括 `GM`、同步 `GM_*` 导出、`userWindow` 和 `unsafeWindow`：
 
 ```json
 {
@@ -132,7 +151,7 @@ assets.publicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内�
 
 此前 9.x 开发中的 grants、externals、styles、hooks、output.fileName、output.metaFile、output.assets、output.metadata.align 和 dev.open 也已删除，见[配置参考](./configuration)。桥接协议已更新，升级后重新安装开发脚本；缺失、版本或项目不匹配会报错，不回退到宿主页面。
 
-resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目录。只需将 `publicPath` 设置为 GitHub Release 下载目录（例如 `https://github.com/OWNER/REPO/releases/download/v1.0.0/`），然后把脚本与资源分别上传到该 Release。用户设置的 `build.rolldownOptions.output.assetFileNames` 优先，包括字符串和函数；自定义目录时需确保托管地址与输出路径一致。
+resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目录。只需将 `assetPublicPath` 设置为 GitHub Release 下载目录（例如 `https://github.com/OWNER/REPO/releases/download/v1.0.0/`），然后把脚本与资源分别上传到该 Release。用户设置的 `build.rolldownOptions.output.assetFileNames` 优先，包括字符串和函数；自定义目录时需确保托管地址与输出路径一致。
 
 ## 公共导出迁移
 
@@ -142,14 +161,14 @@ resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目
 | util.dataUrl(code / fn, ...args)     | scriptDataUrl(code / fn, ...args)                              |
 | util.unimportPreset                  | gmAutoImportPreset()                                           |
 | util.unimportPresets.tampermonkey 等 | gmAutoImportPreset({ manager: 'tampermonkey' }) 等             |
-| cdn.jsdelivr(global, path)           | npmCdn.jsdelivr({ global, path })                              |
-| cdn.unpkg(global, path)              | npmCdn.unpkg({ global, path })                                 |
-| cdn.jsdelivrFastly(global, path)     | npmCdn.jsdelivrFastly({ global, path })                        |
-| cdn.cdnjs(global, path)              | npmCdn.cdnjs({ global, path })                                 |
-| cdn.npmmirror(global, path)          | npmCdn.npmmirror({ global, path })                             |
+| cdn.jsdelivr(global, path)           | { global, url: npmCdn.jsdelivr({ path }) }                     |
+| cdn.unpkg(global, path)              | { global, url: npmCdn.unpkg({ path }) }                        |
+| cdn.jsdelivrFastly(global, path)     | { global, url: npmCdn.jsdelivrFastly({ path }) }               |
+| cdn.cdnjs(global, path)              | { global, url: npmCdn.cdnjs({ path }) }                        |
+| cdn.npmmirror(global, path)          | { global, url: npmCdn.npmmirror({ path }) }                    |
 | URLResolver（开发版）                | DependencyUrl（字符串或函数）；DependencyUrlResolver（仅函数） |
 
-这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。新增配置类型为 NpmCdnOptions、GmAutoImportOptions 和返回值 GmAutoImportPreset。NpmCdnOptions 是 `global` / `loader` 二选一的联合类型。
+这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。新增配置类型为 NpmCdnOptions、GmAutoImportOptions 和返回值 GmAutoImportPreset。NpmCdnOptions 仅包含可选的 path 字段。
 
 scriptDataUrl 返回 JavaScript Data URL。函数重载会序列化函数和参数，函数不能捕获配置文件中的闭包变量；所需数据必须显式作为参数传入。
 
@@ -170,7 +189,7 @@ shadowRoot.append(createStyle());
 otherShadowRoot.append(createStyle());
 ```
 
-每次调用创建独立元素，避免同一个 DOM 节点在多个挂载位置之间移动。导入模块本身不创建元素，也不自动挂载，不受 css.inject 控制。
+每次调用创建独立元素，避免同一个 DOM 节点在多个挂载位置之间移动。导入模块本身不创建元素，也不自动挂载，不受 cssInject 控制。
 
 开发模式更新所有工厂创建的元素；更新之后创建的元素使用最新 CSS。原有 cloneNode 重写已删除，需要支持热更新的副本时再次调用 createStyle()。原生 cloneNode() 副本保持浏览器默认行为，不自动跟随 CSS 更新。生产模式仅保留 CSS 与创建函数。
 
@@ -181,7 +200,7 @@ UserscriptFactory 和 UserscriptContext 已删除；此前 9.x 开发版的 user
 ## 9.x 开发版配置精简
 
 - 删除 dev.install.open 和 DevInstallOptions，改用插件外的 Vite server.open。
-- 删除 assets.mode、InlineAssets 和 ResourceAssets；AssetsOptions 仅保留可选 publicPath。省略 publicPath 时内联，设置时使用资源模式。
+- 删除 assets.mode、InlineAssets、ResourceAssets 和 AssetsOptions；使用根配置 assetPublicPath，省略时内联，设置时使用资源模式。
 - 内置 loader 从 { kind: 'builtin', name: 'raw' } 改为 'raw'，且资源依赖必须填写 loader。自定义模块 loader 及其 ModuleResourceLoader、ResourceLoaderContext、ResourceLoaderFunction 类型已删除，ResourceLoader 仅保留四种内置字符串。
 
 旧字段不提供兼容转换，按未知参数处理。

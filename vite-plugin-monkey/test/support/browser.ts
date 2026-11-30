@@ -22,7 +22,11 @@ export interface UserscriptManager {
   runBuilt(
     script: Rolldown.OutputChunk,
     output: Rolldown.OutputBundle[string][],
-    options?: { resourceFormat?: 'data' | 'blob'; missingResource?: boolean },
+    options?: {
+      resourceFormat?: 'data' | 'blob';
+      missingResource?: boolean;
+      cachedResources?: Record<string, string | Uint8Array>;
+    },
   ): Promise<{ calls(): Promise<string[]> }>;
 }
 export interface BrowserFixtures {
@@ -153,15 +157,25 @@ export const test = base.extend<BrowserFixtures>({
       async runBuilt(
         script,
         output,
-        { resourceFormat = 'blob', missingResource = false } = {},
+        {
+          resourceFormat = 'blob',
+          missingResource = false,
+          cachedResources = {},
+        } = {},
       ) {
         const resources: Record<string, string> = {};
         const files = new Map(output.map((item) => [item.fileName, item]));
         const entries = script.code.matchAll(
           /^\/\/ @resource\s+(\S+)\s+(\S+)/gm,
         );
-        for (const [, name] of entries) {
-          const item = files.get(name);
+        for (const [, name, url] of entries) {
+          if (Object.hasOwn(cachedResources, url)) {
+            resources[name] = Buffer.from(cachedResources[url]).toString(
+              'base64',
+            );
+            continue;
+          }
+          const item = files.get(name.slice('asset:'.length));
           assert.ok(item, 'Missing emitted resource: ' + name);
           resources[name] = Buffer.from(
             item.type === 'chunk' ? item.code : item.source,
@@ -186,8 +200,21 @@ export const test = base.extend<BrowserFixtures>({
               urls.push(url);
               return url;
             }
+            function GM_getResourceText(name: string) {
+              calls.push(name);
+              if (missingResource || !Object.hasOwn(resources, name))
+                throw new Error('Missing fixture resource: ' + name);
+              return new TextDecoder().decode(
+                Uint8Array.from(atob(resources[name]), (char) =>
+                  char.charCodeAt(0),
+                ),
+              );
+            }
             // GM APIs are lexical userscript globals, not properties of the host page.
-            new Function('GM_getResourceURL', code)(GM_getResourceURL);
+            new Function('GM_getResourceURL', 'GM_getResourceText', code)(
+              GM_getResourceURL,
+              GM_getResourceText,
+            );
             return {
               calls: () => [...calls],
               close: () => urls.forEach((url) => URL.revokeObjectURL(url)),

@@ -1,6 +1,6 @@
 import { getCssModuleCode } from '../runtime/css.ts';
 export const loaderModuleCode = (
-  inject: import('../config/resolved.ts').NormalizedConfig['css']['inject'],
+  inject: import('../config/resolved.ts').NormalizedConfig['cssInject'],
 ) => `
 import { GM_getResourceText, GM_getResourceURL } from '$';
 ${getCssModuleCode(inject)}
@@ -14,7 +14,7 @@ export const urlLoader = (name, type) => {
   );
 };
 `;
-export const loaderModId = 'virtual:monkey-loader';
+export const loaderModId = 'virtual:user-resources';
 export const virtualloaderModId = '\0' + loaderModId;
 
 export const getExportModuleCode = (
@@ -32,10 +32,10 @@ export const getExportModuleCode = (
   ].join(';');
 };
 
-const resPrefix = 'virtual:monkey-resource-';
-const resDynamicPrefix = 'virtual:monkey-resource-dynamic-';
+const resPrefix = 'virtual:user-resource:';
+const resDynamicPrefix = 'virtual:user-resource-lazy:';
 export const isRawResId = (id: string): boolean => {
-  return id.startsWith(resPrefix);
+  return id.startsWith(resPrefix) || id.startsWith(resDynamicPrefix);
 };
 export const getValueResId = (value: string, dynamic = false): string => {
   return (dynamic ? resDynamicPrefix : resPrefix) + encodeURIComponent(value);

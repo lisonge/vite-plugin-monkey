@@ -7,7 +7,7 @@ import { fcToHtml, installationTemplate } from '../../runtime/templates.ts';
 export const previewFactory = (): Plugin => {
   let viteConfig: ResolvedConfig;
   return {
-    name: 'monkey:preview',
+    name: 'plugin-monkey:preview',
     apply: 'serve',
     configResolved(config) {
       viteConfig = config;

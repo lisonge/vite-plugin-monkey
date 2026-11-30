@@ -4,7 +4,7 @@ import { installUserPath } from '../../dev/paths.ts';
 export const virtualHtmlFactory = (): Plugin => {
   let base = '/';
   return {
-    name: 'monkey:virtualHtml',
+    name: 'plugin-monkey:virtualHtml',
     apply: 'serve',
     configResolved(config) {
       base = config.base;

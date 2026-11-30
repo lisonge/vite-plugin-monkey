@@ -9,7 +9,7 @@ export default defineConfig({
     monkey({
       entry: 'src/main.tsx',
       userscript: userscript('React'),
-      output: { script: 'react.user.js' },
+      scriptFile: 'react.user.js',
     }),
   ],
   server,

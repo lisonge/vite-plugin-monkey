@@ -1,5 +1,9 @@
 import path from 'node:path';
-import { validateShape, validateUserscript } from './validate.ts';
+import {
+  resolveResourceLoader,
+  validateShape,
+  validateUserscript,
+} from './validate.ts';
 import { getProjectPkg } from '../utils/pkg.ts';
 import type { MonkeyOptions } from './types.ts';
 import type { NormalizedConfig } from './resolved.ts';
@@ -24,14 +28,20 @@ export async function normalizeConfig(
   root: string,
 ): Promise<NormalizedConfig> {
   validateShape(input);
+  const externalResources = Object.fromEntries(
+    Object.entries(input.externalResources ?? {}).map(([name, value]) => [
+      name,
+      { ...value, loader: resolveResourceLoader(name, value.loader) },
+    ]),
+  );
   if (!input.entry || typeof input.entry !== 'string')
-    throw new Error('[monkey] entry must be a file path');
+    throw new Error('[plugin-monkey] entry must be a file path');
   const project = await getProjectPkg(root);
   const userscript = input.userscript === undefined ? {} : input.userscript;
   validateUserscript(userscript);
   let publicPath: string | undefined;
-  if (input.assets?.publicPath !== undefined) {
-    const url = new URL(input.assets.publicPath);
+  if (input.assetPublicPath !== undefined) {
+    const url = new URL(input.assetPublicPath);
     if (
       !['http:', 'https:'].includes(url.protocol) ||
       url.search ||
@@ -40,39 +50,41 @@ export async function normalizeConfig(
       url.password
     )
       throw new Error(
-        '[monkey] assets.publicPath must be an absolute HTTP(S) directory URL without credentials, query or fragment',
+        '[plugin-monkey] assetPublicPath must be an absolute HTTP(S) directory URL without credentials, query or fragment',
       );
     if (!url.pathname.endsWith('/')) url.pathname += '/';
     publicPath = url.href;
   }
   const script =
-    input.output?.script ??
-    (project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'monkey') +
+    input.scriptFile ??
+    (project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'user') +
       '.user.js';
   const meta =
-    input.output?.meta === true
+    input.metaFile === true
       ? script.replace(/(?:\.user)?\.js$/, '') + '.meta.js'
-      : typeof input.output?.meta === 'string'
-        ? input.output.meta
+      : typeof input.metaFile === 'string'
+        ? input.metaFile
         : undefined;
   for (const file of [script, meta])
     if (file && (path.isAbsolute(file) || file.split(/[\\/]/).includes('..')))
-      throw new Error('[monkey] Output filename must stay inside outDir');
+      throw new Error(
+        '[plugin-monkey] Output filename must stay inside outDir',
+      );
   if (script === meta)
-    throw new Error('[monkey] output.meta must differ from script');
+    throw new Error('[plugin-monkey] metaFile must differ from scriptFile');
   return freeze(
     clone({
       entry: path.resolve(root, input.entry),
       userscript,
       project,
-      dev: {
-        namePrefix: input.dev?.namePrefix ?? '[dev] ',
-      },
-      output: { script, meta },
-      assets: { publicPath },
+      devNamePrefix: input.devNamePrefix ?? '[dev] ',
+      scriptFile: script,
+      metaFile: meta,
+      assetPublicPath: publicPath,
       externalGlobals: input.externalGlobals ?? {},
-      externalResources: input.externalResources ?? {},
-      css: { inject: input.css?.inject ?? 'auto' },
+      externalResources,
+      externalImports: input.externalImports ?? {},
+      cssInject: input.cssInject ?? 'auto',
     }),
   );
 }

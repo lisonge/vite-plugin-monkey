@@ -2,25 +2,29 @@ import type {
   Userscript,
   GlobalDependency,
   ResourceDependency,
-  CssOptions,
+  CssInject,
+  DependencyUrl,
+  ImportDependency,
 } from './types.ts';
-export interface NormalizedOutput {
-  script: string;
-  meta?: string;
-}
-export interface NormalizedDev {
-  namePrefix: string;
-}
 export interface NormalizedConfig {
   readonly entry: string;
   readonly userscript: Userscript;
   readonly project: Awaited<
     ReturnType<typeof import('../utils/pkg.ts').getProjectPkg>
   >;
-  readonly dev: NormalizedDev;
-  readonly output: NormalizedOutput;
-  readonly assets: { publicPath?: string };
+  readonly devNamePrefix: string;
+  readonly scriptFile: string;
+  readonly metaFile?: string;
+  readonly assetPublicPath?: string;
   readonly externalGlobals: Readonly<Record<string, GlobalDependency>>;
-  readonly externalResources: Readonly<Record<string, ResourceDependency>>;
-  readonly css: Required<CssOptions>;
+  readonly externalResources: Readonly<
+    Record<
+      string,
+      ResourceDependency & Required<Pick<ResourceDependency, 'loader'>>
+    >
+  >;
+  readonly externalImports: Readonly<
+    Record<string, DependencyUrl | ImportDependency>
+  >;
+  readonly cssInject: CssInject;
 }

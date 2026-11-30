@@ -63,6 +63,20 @@ Automatic detection supports static API references, not full data-flow analysis.
 
 Configure only userscript.grant: omit it for production detection and all supported development grants; use 'none' for @grant none, or an array for the exact list in both environments. An empty array emits no grant. Production rejects required APIs with 'none'. There is no permissions or dev.grant override. Reinstall the development script after changing explicit grants.
 
+## Local watch builds
+
+Running `pnpm exec vite build --watch` automatically generates a local installer beside the complete userscript, without an additional plugin option. For example, `example.user.js` produces `example.local.user.js`. The installer retains the current build's metadata, grants, `@require` entries and `@resource` entries, then adds the complete output's absolute file URL last:
+
+```js
+// @require file:///C:/project/dist/example.user.js
+```
+
+Allow the userscript manager to access file URLs in Chrome/Edge's extension settings, then install `example.local.user.js`. Run `pnpm exec vite preview` in another terminal and select the installer from the list, or import the file through the manager. [Tampermonkey documents this local-file development workflow](https://www.tampermonkey.net/faq.php#Q402).
+
+After a source edit, watch updates the complete output. Reload the target page so a manager supporting local `@require` can read the new code. This workflow does not provide HMR. Reinstall the generated installer when grants, match rules or dependency resource declarations change. Moving the project or output directory also requires reinstalling because the reference is absolute.
+
+The installer is emitted only when a watch build writes files and uses the same name and namespace as the complete userscript. The complete userscript and `.meta.js` receive no local reference, and ordinary `vite build` does not generate the installer. File locations follow `output.script`, Vite's `build.outDir` and output directory overrides.
+
 ## Dependencies and assets
 
 `externalGlobals` maps import names to `GlobalDependency` objects: `{ global, urls }`. global is an identifier or dotted path. urls are ordered @require URLs; an empty array allows manual userscript.require. URLs can be strings or async functions receiving `{ name, version, importName, resolveName }`.

@@ -1,4 +1,5 @@
 import type { Plugin, ResolvedConfig } from 'vite';
+import path from 'node:path';
 import type { MonkeyContext } from '../../config/context.ts';
 import { prepareBuild } from '../../build/prepare.ts';
 import { renderScript } from '../../build/render.ts';
@@ -23,7 +24,7 @@ export const buildBundleFactory = (
     configResolved(config) {
       viteConfig = config;
     },
-    async generateBundle(_, bundle) {
+    async generateBundle(output, bundle, isWrite) {
       const input = await prepareBuild(this, context, bundle, viteConfig);
       const globals = getGlobalBindings(context.config.externalGlobals);
       const usedGlobals = Object.fromEntries(
@@ -39,6 +40,13 @@ export const buildBundleFactory = (
         bundle,
         input,
         rendered,
+        viteConfig.build.watch && isWrite
+          ? path.resolve(
+              viteConfig.root,
+              output.dir ?? viteConfig.build.outDir,
+              context.config.output.script,
+            )
+          : undefined,
       );
     },
   };

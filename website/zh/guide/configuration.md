@@ -71,6 +71,20 @@ export default defineConfig(({ command, mode }) => ({
 
 不再提供顶层 permissions 或 dev.permissions/dev.grant。修改显式权限后需重新安装开发脚本。$extra 不能设置 grant。
 
+## 本地 watch 构建
+
+运行 `pnpm exec vite build --watch` 时，插件自动在完整脚本旁生成本地安装壳，不需要新增配置。例如 `example.user.js` 对应 `example.local.user.js`。安装壳保留当前构建的元数据、权限、`@require` 和 `@resource`，并在最后添加完整产物的绝对文件 URL：
+
+```js
+// @require file:///C:/project/dist/example.user.js
+```
+
+在 Chrome/Edge 的扩展设置中允许脚本管理器访问文件网址，然后安装 `example.local.user.js`。可以在另一个终端运行 `pnpm exec vite preview`，从列表中选择安装壳，也可以通过管理器导入文件。[Tampermonkey 支持这种本地文件开发方式](https://www.tampermonkey.net/faq.php#Q402)。
+
+修改源码后，watch 更新完整产物；刷新目标网页，让支持本地 `@require` 的管理器读取新代码。该流程不提供 HMR。权限、匹配规则或依赖资源声明变化后，需要重新安装生成的安装壳；移动项目或输出目录后也需要重新安装，因为引用使用绝对路径。
+
+安装壳只在 watch 构建写入文件时生成，与完整脚本使用相同的名称和 namespace。完整脚本和 `.meta.js` 不会增加本地引用，普通 `vite build` 不生成安装壳。文件位置遵循 `output.script`、Vite 的 `build.outDir` 和输出目录覆盖配置。
+
 ## 依赖和资源
 
 `externalGlobals` 将导入名称映射到 `GlobalDependency` 对象：`{ global, urls }`。global 是标识符或点分路径，urls 按顺序输出 @require，也可为空并手动配置 userscript.require。URL 为字符串或异步函数，接收 `{ name, version, importName, resolveName }`。

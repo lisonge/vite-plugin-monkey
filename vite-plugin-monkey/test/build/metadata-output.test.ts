@@ -17,6 +17,13 @@ test('script and meta share metadata from the userscript object', async ({
     ],
   });
   const script = userScript(result);
+  assert.deepEqual(
+    buildOutput(result)
+      .map((item) => item.fileName)
+      .sort(),
+    ['fixture.meta.js', 'fixture.user.js'],
+  );
+  assert.doesNotMatch(script.code, /@require\s+file:/);
   const meta = buildOutput(result).find(
     (item) => item.fileName === 'fixture.meta.js',
   );

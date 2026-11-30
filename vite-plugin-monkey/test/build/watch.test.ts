@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 import { nextBuild } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
@@ -37,6 +39,11 @@ test(
     });
     const script = () =>
       fs.readFile(path.join(project.root, 'dist/test.user.js'), 'utf8');
+    const installer = () =>
+      fs.readFile(path.join(project.root, 'dist/test.local.user.js'), 'utf8');
+    const localUrl = pathToFileURL(
+      path.join(project.root, 'dist/test.user.js'),
+    ).href;
     const checkDependencies = (code: string) => {
       assert.match(code, /@require\s+https:\/\/example.test\/library.js/);
       assert.match(
@@ -47,6 +54,7 @@ test(
     };
     await nextBuild(watcher);
     checkDependencies(await script());
+    checkDependencies(await installer());
     for (const source of [
       `import './consumer.js'; console.log('cached consumer');`,
       `console.log('no dependencies');`,
@@ -56,9 +64,104 @@ test(
       await fs.writeFile(entry, source);
       await rebuilt;
       const code = await script();
-      if (source.includes('import')) checkDependencies(code);
-      else assert.doesNotMatch(code, /@require|@resource|GM_getResourceText/);
+      const local = await installer();
+      const requires = [...local.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
+        ([, url]) => url,
+      );
+      assert.equal(requires.at(-1), localUrl);
+      assert.equal(requires.filter((url) => url === localUrl).length, 1);
+      if (source.includes('import')) {
+        checkDependencies(code);
+        checkDependencies(local);
+        assert.equal(requires.length, 2);
+      } else {
+        assert.doesNotMatch(code, /@require|@resource|GM_getResourceText/);
+        assert.doesNotMatch(local, /@resource|GM_getResourceText/);
+        assert.deepEqual(requires, [localUrl]);
+      }
     }
+  },
+);
+
+test.for([false, true])(
+  'watch installer loads the latest script from the actual output directory: override=%s',
+  async (override, { project }) => {
+    const script = 'nested/脚本 100% #.user.js';
+    const outDir = 'watch output';
+    const actualDir = override ? 'custom output' : outDir;
+    const directory = path.join(project.root, actualDir);
+    const entry = path.join(project.root, 'main.js');
+    await project.write({
+      'main.js': `import { GM_getValue } from '$'; globalThis.answer = GM_getValue('answer');`,
+    });
+    const watcher = await project.build({
+      build: {
+        watch: {},
+        write: true,
+        outDir,
+        rolldownOptions: override ? { output: { dir: directory } } : {},
+      },
+      plugins: [
+        monkey({
+          entry: 'main.js',
+          output: { script, meta: true },
+          userscript: {
+            name: { '': 'Watch fixture', zh: '本地脚本' },
+            match: 'https://example.test/*',
+            require: 'https://example.test/first.js',
+            $extra: { require: 'https://example.test/last.js' },
+          },
+        }),
+      ],
+    });
+    await nextBuild(watcher);
+    const installerPath = path.join(
+      directory,
+      'nested/脚本 100% #.local.user.js',
+    );
+    const installer = await fs.readFile(installerPath, 'utf8');
+    const requires = [...installer.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
+      ([, url]) => url,
+    );
+    const localUrl = pathToFileURL(path.join(directory, script));
+    assert.deepEqual(requires, [
+      'https://example.test/first.js',
+      'https://example.test/last.js',
+      localUrl.href,
+    ]);
+    assert.match(installer, /@name:zh\s+本地脚本/);
+    assert.match(installer, /@match\s+https:\/\/example.test\/\*/);
+    assert.match(installer, /@grant\s+GM_getValue/);
+    assert.equal(installer.split('// ==/UserScript==')[1].trim(), '');
+    const context = vm.createContext({ GM_getValue: () => 41 });
+    vm.runInContext(await fs.readFile(localUrl, 'utf8'), context);
+    assert.equal(context.answer, 41);
+
+    const rebuilt = nextBuild(watcher);
+    await fs.writeFile(
+      entry,
+      `import { GM_getValue, GM_setValue } from '$'; globalThis.answer = GM_getValue('answer') + 1; GM_setValue('answer', globalThis.answer);`,
+    );
+    await rebuilt;
+    const updated = await fs.readFile(installerPath, 'utf8');
+    assert.match(updated, /@grant\s+GM_setValue/);
+    assert.equal([...updated.matchAll(/file:\/\/[^\s]+/g)].length, 1);
+    context.GM_setValue = (_key: string, value: number) => {
+      context.stored = value;
+    };
+    // Read the same URL captured at installation, after the watch rebuild.
+    const code = await fs.readFile(localUrl, 'utf8');
+    vm.runInContext(code, context);
+    assert.equal(context.answer, 42);
+    assert.equal(context.stored, 42);
+    assert.doesNotMatch(code, /@require\s+file:/);
+    assert.doesNotMatch(
+      await fs.readFile(
+        path.join(directory, 'nested/脚本 100% #.meta.js'),
+        'utf8',
+      ),
+      /@require\s+file:/,
+    );
   },
 );
 test(

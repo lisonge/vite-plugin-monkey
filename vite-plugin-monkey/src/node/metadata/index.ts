@@ -1,5 +1,5 @@
 import type { GrantType } from '../permissions/names.ts';
-import { serializeMetadata } from './schema.ts';
+import { serializeMetadata, type MetadataLine } from './schema.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { IArray, LocaleType } from './types.ts';
 import type { GreasemonkeyUserScript, GreaseRunAt } from './greasemonkey.ts';
@@ -125,8 +125,11 @@ export const finalMonkeyOptionToComment = (
   context: MonkeyContext,
   collectGrantSet: Set<string>,
   mode: 'serve' | 'build',
+  additional: MetadataLine[] = [],
 ): string => {
-  const attrList = serializeMetadata(context, collectGrantSet, mode);
+  const attrList = serializeMetadata(context, collectGrantSet, mode).concat(
+    additional,
+  );
 
   // format
   {

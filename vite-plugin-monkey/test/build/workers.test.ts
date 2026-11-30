@@ -571,7 +571,10 @@ test(
         script(),
         /__monkeyRegister|MessageChannel|GM_getResourceURL/,
       );
-      assert.deepEqual(Object.keys(output), ['worker.user.js']);
+      assert.deepEqual(Object.keys(output).sort(), [
+        'worker.local.user.js',
+        'worker.user.js',
+      ]);
     };
     await nextBuild(watcher);
     assertNative();
@@ -629,8 +632,19 @@ test(
     const script = () => {
       const item = output['worker.user.js'];
       assert.ok(item?.type === 'chunk');
+      const installer = output['worker.local.user.js'];
+      assert.ok(installer?.type === 'asset');
+      assert.deepEqual(
+        resources(installer.source.toString()),
+        resources(item.code),
+      );
       for (const asset of Object.values(output)) {
-        if (asset.type !== 'asset' || !asset.fileName.endsWith('.js')) continue;
+        if (
+          asset === installer ||
+          asset.type !== 'asset' ||
+          !asset.fileName.endsWith('.js')
+        )
+          continue;
         assert.doesNotMatch(asset.source.toString(), /__MONKEY_WORKER_GRAPH__/);
         assert.match(asset.source.toString(), /__monkeyRegister/);
       }
@@ -666,6 +680,9 @@ test(
     await removedWorker;
     assert.equal(resources(script()).size, 0);
     assert.doesNotMatch(script(), /GM_getResourceURL/);
-    assert.deepEqual(Object.keys(output), ['worker.user.js']);
+    assert.deepEqual(Object.keys(output).sort(), [
+      'worker.local.user.js',
+      'worker.user.js',
+    ]);
   },
 );

@@ -1,4 +1,5 @@
 import type { Rolldown } from 'vite';
+import { pathToFileURL } from 'node:url';
 import type { NormalizedConfig } from '../config/resolved.ts';
 import type { BuildState } from './state.ts';
 import { finalMonkeyOptionToComment } from '../metadata/index.ts';
@@ -13,6 +14,7 @@ export function emitUserscript(
   bundle: Rolldown.OutputBundle,
   input: PreparedBuild,
   code: string,
+  localScriptPath?: string,
 ) {
   for (const { key } of input.outputModules.values())
     if (input.firstEntryChunk !== bundle[key]) delete bundle[key];
@@ -51,4 +53,20 @@ export function emitUserscript(
       fileName: config.output.meta,
       source: comment,
     });
+  if (localScriptPath) {
+    const fileName =
+      config.output.script.replace(/(?:\.user)?\.js$/, '') + '.local.user.js';
+    if (fileName === config.output.meta || Object.hasOwn(bundle, fileName))
+      throw new Error(
+        `[monkey] Local installer filename conflicts with ${fileName}`,
+      );
+    plugin.emitFile({
+      type: 'asset',
+      fileName,
+      source:
+        finalMonkeyOptionToComment({ config, state }, grants, 'build', [
+          ['require', pathToFileURL(localScriptPath).href],
+        ]) + '\n',
+    });
+  }
 }

@@ -116,18 +116,25 @@ pnpm exec playwright show-report playwright-report/build
 
 `build/workers.test.ts` checks the real Vite pipeline, resource metadata, custom
 output paths, publicDir assets, permission errors and watch rebuild cleanup.
+It also checks native inline source preservation, unresolved-import rejection,
+and watch transitions between native and adapted inline Workers.
 The production browser suite executes emitted userscripts with an in-memory
 userscript manager. It covers inline/resource modes with `?worker`,
 `?worker&inline`, and the static `new Worker(new URL(...))` syntax. The manager
 returns data URLs and Blob URLs from actual build output.
 
-Runtime assertions cover lazy chunk reads and execution, namespace caching,
+`browser/build/worker-inline.spec.ts` exercises native inline Workers with
+embedded WASM/SVG, top-level await, module URLs and minification. Shared-entry
+tests verify that native inline and adapted resource instances coexist in either
+import order.
+
+Runtime assertions cover startup chunk reads, deferred execution, namespace caching,
 cycles/live bindings/top-level await, multiple instances, SVG/binary/WASM
 resources, MIME types, startup message queues, immediate transfer detachment and
 missing-resource errors. The private resource channel is checked separately
 from application messages.
 
-After entry initialization, a Worker waits for the parent's readiness
+After entry initialization, an adapted Worker waits for the parent's readiness
 acknowledgment before replaying queued application messages.
 `unit/worker-runtime.test.ts` holds that acknowledgment to verify message order.
 Browser tests gate entry initialization explicitly, then verify that a queued

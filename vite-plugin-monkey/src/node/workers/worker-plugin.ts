@@ -1,7 +1,10 @@
 import type { Plugin } from 'vite';
+import { Visitor } from 'vite';
+import MagicString from 'magic-string';
 import { createWorkerBuildPlugin } from './build.ts';
 import {
   encodeWorkerGraph,
+  decodeWorkerGraph,
   getWorkerGraphMarker,
   workerUrlMarker,
 } from './graph.ts';
@@ -60,6 +63,22 @@ export function workerFactory(): Plugin {
         if (!query.has('worker') || !query.has('inline')) return;
         const graph = getWorkerGraphMarker(code);
         if (!graph) throw new Error('[monkey] Missing inline Worker graph');
+        const inlineSource = decodeWorkerGraph(graph)?.inlineSource;
+        if (inlineSource !== undefined) {
+          // Vite caches by entry path, so select the native path per import here.
+          const result = new MagicString(code);
+          new Visitor({
+            Literal(node) {
+              if (typeof node.value === 'string' && node.value.includes(graph))
+                result.update(
+                  node.start,
+                  node.end,
+                  JSON.stringify(node.value.replace(graph, () => inlineSource)),
+                );
+            },
+          }).visit(this.parse(code));
+          return { code: result.toString(), map: { mappings: '' } };
+        }
         // Replace Vite's module-Worker inline wrapper, including import.meta.url.
         return {
           code: `export default function WorkerWrapper(options) { return new Worker(${JSON.stringify(graph)}, options); }`,

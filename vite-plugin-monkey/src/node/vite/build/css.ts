@@ -54,7 +54,7 @@ export const cssFactory = (
     if (exlcudeModuleNames.includes(value)) return;
     if (exlcudeChars.some((c) => value.includes(c))) return;
     if (exludeModuleCssExts.some((c) => value.endsWith(c))) return;
-    if (context.config.dependencies[value]?.kind === 'resource') return;
+    if (Object.hasOwn(context.config.externalResources, value)) return;
     const resolvedId = (await pluginContext.resolve(value, importer))?.id;
     if (!resolvedId) return;
     if (exlcudeChars.some((c) => resolvedId.includes(c))) return;

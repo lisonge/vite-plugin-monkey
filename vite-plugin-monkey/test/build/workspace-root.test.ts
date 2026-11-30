@@ -3,9 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from '../support/fixture.ts';
 import { resolveConfig } from 'vite';
-import monkey from '../../src/node/index.ts';
+import monkey, { npmCdn } from '../../src/node/index.ts';
 import { createContext } from '../../src/node/config/context.ts';
-import { getModuleRealInfo } from '../../src/node/utils/pkg.ts';
 test('resolves project data and modules from Vite root', async ({
   project,
 }) => {
@@ -18,7 +17,10 @@ test('resolves project data and modules from Vite root', async ({
     path.join(root, 'package.json'),
     JSON.stringify({ name: 'workspace-child', version: '1.2.3' }),
   );
-  await fs.writeFile(entry, 'export {};');
+  await fs.writeFile(
+    entry,
+    "import { value } from 'fixture-pkg/private.js'; globalThis.result = value;",
+  );
   await fs.writeFile(
     path.join(packageDir, 'package.json'),
     JSON.stringify({
@@ -66,15 +68,20 @@ test('resolves project data and modules from Vite root', async ({
     sharedEntryOption.config.output.script,
     'workspace-child.user.js',
   );
-  const moduleInfo = await getModuleRealInfo(
-    'fixture-pkg/private.js',
-    option.config.entry,
-  );
-  assert.deepEqual(moduleInfo, {
-    name: 'fixture-pkg',
-    version: '4.5.6',
-    resolveName: 'private.js',
+  const script = await project.buildScript({
+    entry: 'src/main.ts',
+    externalGlobals: {
+      'fixture-pkg/private.js': npmCdn.jsdelivr({
+        global: 'Fixture',
+        path: 'private.js',
+      }),
+    },
   });
+  assert.ok(
+    script.code.includes(
+      'https://cdn.jsdelivr.net/npm/fixture-pkg@4.5.6/private.js',
+    ),
+  );
 });
 test('refreshes project data when a plugin instance is reused', async ({
   project,

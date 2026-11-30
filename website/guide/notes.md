@@ -36,22 +36,18 @@ the solution is that we append a scriptDataUrl script that will set iife-variabl
 
 ```ts
 import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
+const vue = npmCdn.jsdelivr({ global: 'Vue', path: 'dist/vue.global.prod.js' });
 monkey({
   entry: 'src/main.ts',
-  dependencies: {
+  externalGlobals: {
     vue: {
-      kind: 'global',
-      global: 'Vue',
-      urls: [
-        npmCdn({ path: 'dist/vue.global.prod.js' }),
-        scriptDataUrl(';window.Vue=Vue;'),
-      ],
+      ...vue,
+      urls: [...vue.urls, scriptDataUrl(';window.Vue=Vue;')],
     },
-    'element-plus': {
-      kind: 'global',
+    'element-plus': npmCdn.jsdelivr({
       global: 'ElementPlus',
-      urls: [npmCdn({ path: 'dist/index.full.min.js' })],
-    },
+      path: 'dist/index.full.min.js',
+    }),
   },
 });
 ```

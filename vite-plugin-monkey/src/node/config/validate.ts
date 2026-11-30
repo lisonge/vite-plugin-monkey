@@ -42,7 +42,16 @@ export function validateUserscript(userscript: Userscript) {
 export function validateShape(input: MonkeyOptions) {
   keys(
     input,
-    ['entry', 'userscript', 'dev', 'output', 'assets', 'dependencies', 'css'],
+    [
+      'entry',
+      'userscript',
+      'dev',
+      'output',
+      'assets',
+      'externalGlobals',
+      'externalResources',
+      'css',
+    ],
     'options',
   );
   if (!input) throw new Error('[monkey] options must be an object');
@@ -70,47 +79,39 @@ export function validateShape(input: MonkeyOptions) {
     !['auto', 'gm', 'dom', false].includes(input.css.inject)
   )
     throw new Error('[monkey] Invalid css.inject');
-  if (
-    input.dependencies !== undefined &&
-    (!input.dependencies ||
-      typeof input.dependencies !== 'object' ||
-      Array.isArray(input.dependencies))
-  )
-    throw new Error('[monkey] dependencies must be an object');
+  for (const field of ['externalGlobals', 'externalResources'] as const) {
+    const value = input[field];
+    if (
+      value !== undefined &&
+      (!value || typeof value !== 'object' || Array.isArray(value))
+    )
+      throw new Error('[monkey] ' + field + ' must be an object');
+  }
   const url = (value: unknown) =>
     typeof value === 'function' ||
     (typeof value === 'string' && value.length > 0);
-  for (const [name, value] of Object.entries(input.dependencies ?? {})) {
-    keys(
-      value,
-      value?.kind === 'global'
-        ? ['kind', 'global', 'urls']
-        : ['kind', 'name', 'url', 'loader'],
-      'dependencies.' + name,
-    );
-    if (!value) throw new Error('[monkey] Invalid dependency ' + name);
-    if (value.kind === 'global') {
-      if (
-        typeof value.global !== 'string' ||
-        !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value.global) ||
-        !Array.isArray(value.urls) ||
-        value.urls.some((item) => !url(item))
-      )
-        throw new Error('[monkey] Invalid global dependency ' + name);
-    } else if (value.kind === 'resource') {
-      if (!url(value.url))
-        throw new Error('[monkey] Missing resource URL ' + name);
-      const loader = value.loader;
-      if (loader !== undefined) {
-        if (typeof loader === 'string') {
-          if (!['css', 'json', 'raw', 'url'].includes(loader))
-            throw new Error('[monkey] Invalid resource loader ' + name);
-        } else {
-          keys(loader, ['entry'], 'dependencies.' + name + '.loader');
-          if (typeof loader.entry !== 'string' || !loader.entry.length)
-            throw new Error('[monkey] Invalid resource loader ' + name);
-        }
-      }
-    } else throw new Error('[monkey] Invalid dependency ' + name);
+  for (const [name, value] of Object.entries(input.externalGlobals ?? {})) {
+    keys(value, ['global', 'urls'], 'externalGlobals.' + name);
+    if (
+      !value ||
+      typeof value.global !== 'string' ||
+      !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value.global) ||
+      !Array.isArray(value.urls) ||
+      value.urls.some((item) => !url(item))
+    )
+      throw new Error('[monkey] Invalid external global ' + name);
+    if (Object.hasOwn(input.externalResources ?? {}, name))
+      throw new Error(
+        '[monkey] Import ' +
+          name +
+          ' cannot appear in both externalGlobals and externalResources',
+      );
+  }
+  for (const [name, value] of Object.entries(input.externalResources ?? {})) {
+    keys(value, ['name', 'url', 'loader'], 'externalResources.' + name);
+    if (!value || !url(value.url))
+      throw new Error('[monkey] Missing resource URL ' + name);
+    if (!['css', 'json', 'raw', 'url'].includes(value.loader))
+      throw new Error('[monkey] Invalid resource loader ' + name);
   }
 }

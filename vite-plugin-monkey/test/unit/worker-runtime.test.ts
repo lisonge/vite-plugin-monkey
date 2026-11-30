@@ -6,11 +6,18 @@ import {
   workerRuntimeModule,
 } from '../../src/node/workers/runtime.ts';
 
+// These tests isolate the startup protocol; browser tests load the Blob module.
+const bootstrapWithRegistry = (registrySource: string) =>
+  workerBootstrap(registrySource).replace(
+    'await import(url)',
+    '({ default() {} })',
+  );
+
 test.each(['startup', 'resource'])(
   'empty %s errors cross both Worker bridge endpoints',
   async (mode) => {
     const runtime = workerRuntimeModule(
-      workerBootstrap(
+      bootstrapWithRegistry(
         `() => ({ register() {}, importModule() { throw ''; } })`,
       ),
     ).replace('export function createWorker', 'function createWorker');
@@ -93,7 +100,7 @@ test.each(['startup', 'resource'])(
 test.each([null, undefined, '', 'failure'])(
   'Worker startup reports thrown %s through its private port',
   async (error) => {
-    const bootstrap = workerBootstrap(
+    const bootstrap = bootstrapWithRegistry(
       `() => ({ register() {}, importModule() { throw error; } })`,
     );
     const reported = Promise.withResolvers<string>();
@@ -173,7 +180,7 @@ test.each([null, undefined, ''])(
 );
 
 test('Worker queues application messages until the parent acknowledges readiness', async () => {
-  const bootstrap = workerBootstrap(
+  const bootstrap = bootstrapWithRegistry(
     `() => ({ register() {}, importModule() { importing.resolve(); return initialized.promise; } })`,
   );
   const importing = Promise.withResolvers<void>();

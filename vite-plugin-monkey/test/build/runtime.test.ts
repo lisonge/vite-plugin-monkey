@@ -201,9 +201,8 @@ test('external globals preserve static and dynamic imports without bundling the 
     'main.js': `import { answer } from 'fixture-lib'; const lazy = await import('fixture-lib'); globalThis.done([answer(), lazy.answer()]);`,
   });
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'fixture-lib': {
-        kind: 'global',
         global: 'FixtureLib',
         urls: ['https://example.test/library.js'],
       },
@@ -243,10 +242,13 @@ test('external CSS, raw, inline and URL resources use the declared GM loaders', 
     'fixture-lib/style.css?url',
   ];
   const script = await project.buildScript({
-    dependencies: Object.fromEntries(
-      imports.map((name) => [
+    externalResources: Object.fromEntries(
+      imports.map((name, index) => [
         name,
-        { kind: 'resource' as const, url: 'https://example.test/style.css' },
+        {
+          url: 'https://example.test/style.css',
+          loader: (['css', 'raw', 'raw', 'url'] as const)[index],
+        },
       ]),
     ),
   });

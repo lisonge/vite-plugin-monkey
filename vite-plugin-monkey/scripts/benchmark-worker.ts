@@ -131,10 +131,9 @@ try {
                 implementations[implementation]({
                   entry: 'main.js',
                   output: { script: 'benchmark.user.js' },
-                  dependencies: fixture.startsWith('main-external')
+                  externalGlobals: fixture.startsWith('main-external')
                     ? {
                         'fixture-lib': {
-                          kind: 'global',
                           global: 'FixtureLib',
                           urls: ['https://example.test/library.js'],
                         },

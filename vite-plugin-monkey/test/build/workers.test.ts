@@ -6,6 +6,7 @@ import { mergeConfig } from 'vite';
 import type { InlineConfig, Rolldown } from 'vite';
 import monkey from '../../src/node/index.ts';
 import { createModuleRegistry } from '../../src/node/modules/runtime.ts';
+import type { WorkerDefinition } from '../../src/node/workers/graph.ts';
 import type { MonkeyOptions } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
 import {
@@ -41,8 +42,14 @@ async function buildWorker(
   assert.doesNotMatch(script.code, /__MONKEY_WORKER_(?:GRAPH|URL)__/);
   for (const item of output) {
     assert.ok(!item.fileName.endsWith('.monkey.js'), item.fileName);
-    if (item.type === 'asset')
+    if (item.type === 'asset') {
       assert.doesNotMatch(item.source.toString(), /__MONKEY_WORKER_GRAPH__/);
+      if (item.fileName.endsWith('.js') || item.fileName.endsWith('.mjs'))
+        assert.doesNotMatch(
+          item.source.toString(),
+          /globalThis\["(?:__monkeyRegister|__MONKEY_WORKER_ASSET_URL__)/,
+        );
+    }
   }
   return { output, script };
 }
@@ -54,6 +61,133 @@ const resources = (code: string) =>
       match[2],
     ]),
   );
+
+test.for([false, 'oxc'] as const)(
+  'preserves Vite inline Worker source and wrapper without the adapter: minify=%s',
+  async (minify, { project }) => {
+    const payload = '中文 🐒 "double" \'single\' \\path\nline\u2028\u2029 $&';
+    await project.write({
+      'main.js': `import W from './worker.js?worker&inline'; globalThis.worker = new W({ name: 'native-inline' });`,
+      'worker.js': `
+        import { text } from './text.js';
+        export const answer = await Promise.resolve(42);
+        for await (const value of [answer]) {
+          self.onmessage = () => self.postMessage({ value, text, url: import.meta.url });
+        }
+      `,
+      'text.js': `export const text = ${JSON.stringify(payload)};`,
+    });
+    let original = '';
+    const { output, script } = await buildWorker(
+      project,
+      { userscript: { grant: 'none' } },
+      {
+        build: { minify },
+        worker: {
+          plugins: () => [
+            {
+              name: 'capture-native-worker-source',
+              generateBundle(_, bundle) {
+                const entry = Object.values(bundle).find(
+                  (item) => item.type === 'chunk' && item.isEntry,
+                );
+                assert.ok(entry?.type === 'chunk');
+                original = entry.code;
+              },
+            },
+          ],
+        },
+      },
+    );
+    let blob: Blob | undefined;
+    let workerOptions: WorkerOptions | undefined;
+    const context = vm.createContext({
+      Blob,
+      URL: {
+        createObjectURL(value: Blob) {
+          blob = value;
+          return 'blob:fixture';
+        },
+      },
+      Worker: class extends EventTarget {
+        constructor(url: string, options: WorkerOptions) {
+          super();
+          assert.equal(url, 'blob:fixture');
+          workerOptions = options;
+        }
+      },
+    });
+    context.self = context;
+    vm.runInContext(script.code, context);
+    assert.ok(blob);
+    assert.equal(
+      await blob.text(),
+      'URL.revokeObjectURL(import.meta.url);' + original,
+    );
+    assert.equal(workerOptions?.type, 'module');
+    assert.equal(workerOptions?.name, 'native-inline');
+    assert.doesNotMatch(
+      script.code,
+      /__monkeyRegister|MessageChannel|GM_getResourceURL/,
+    );
+    assert.equal(resources(script.code).size, 0);
+    assert.deepEqual(
+      output.map((item) => item.fileName),
+      ['worker.user.js'],
+    );
+  },
+);
+
+test.for([
+  [
+    'static import',
+    `import { answer } from 'external'; self.postMessage(answer);`,
+    /Unresolved module/,
+  ],
+  [
+    're-export',
+    `export * from 'external';`,
+    /explicit exports|Unresolved module/,
+  ],
+  [
+    'dynamic expression',
+    `self.onmessage = ({ data }) => import(/* @vite-ignore */ data);`,
+    /statically known import/,
+  ],
+] as const)(
+  'does not bypass unresolved inline Worker dependencies: %s',
+  async ([, worker, error], { project }) => {
+    await project.write({
+      'main.js': `import W from './worker.js?worker&inline'; new W();`,
+      'worker.js': worker,
+    });
+    await assert.rejects(
+      buildWorker(
+        project,
+        {},
+        {
+          worker: {
+            rolldownOptions: { external: ['external'] },
+            plugins: () => [
+              {
+                name: 'clear-worker-dependency-metadata',
+                generateBundle(_, bundle) {
+                  // Remaining syntax must still be checked when metadata is incomplete.
+                  for (const item of Object.values(bundle)) {
+                    if (item.type !== 'chunk') continue;
+                    item.imports = [];
+                    item.dynamicImports = [];
+                  }
+                },
+              },
+            ],
+          },
+        },
+      ),
+      error,
+    );
+  },
+);
 
 test.for([
   [
@@ -129,6 +263,53 @@ test('resource Workers require permissions while inline Workers permit grant non
   );
 });
 
+test.for(['?worker', '?worker&inline'])(
+  'embeds Worker modules as JavaScript strings: %s',
+  async (query, { project }) => {
+    await project.write({
+      'main.js': `import W from './worker.js${query}'; globalThis.worker = new W();`,
+      'worker.js': `self.onmessage = async () => self.postMessage((await import('./lazy.js')).answer);`,
+      'lazy.js': `export const answer = 42;`,
+    });
+    const { output, script } = await buildWorker(
+      project,
+      query === '?worker' ? { assets: {} } : {},
+    );
+    let definition: WorkerDefinition | undefined;
+    const context = vm.createContext({
+      URL,
+      Blob,
+      MessageChannel,
+      AbortController,
+      Worker: class extends EventTarget {
+        terminate() {}
+        postMessage(value: WorkerDefinition) {
+          definition = value;
+        }
+      },
+    });
+    try {
+      vm.runInContext(script.code, context);
+      assert.ok(definition);
+      const modules = Object.values(definition.modules);
+      assert.equal(modules.length, 2);
+      for (const module of modules) {
+        assert.equal(module.resource, undefined);
+        assert.ok(module.source);
+        assert.match(module.source, /__monkeyRegister/);
+        assert.doesNotMatch(module.source, /globalThis\["__monkeyRegister/);
+        new vm.Script(module.source);
+      }
+      assert.deepEqual(
+        output.map((item) => item.fileName),
+        ['worker.user.js'],
+      );
+    } finally {
+      context.worker?.terminate();
+    }
+  },
+);
+
 test('Worker publicDir URL and import resources retain bytes and metadata', async ({
   project,
 }) => {
@@ -156,6 +337,29 @@ test('Worker publicDir URL and import resources retain bytes and metadata', asyn
   assert.doesNotMatch(
     workerCode,
     /__MONKEY_WORKER_ASSET_START__|__VITE_PUBLIC_ASSET__/,
+  );
+});
+
+test('a single inline Worker chunk still uses the bridge for external assets', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import W from './worker.js?worker&inline'; new W();`,
+    'worker.js': `import init from './answer.wasm?init'; self.onmessage = async () => self.postMessage((await init()).exports.answer());`,
+    'answer.wasm': Buffer.from(
+      'AGFzbQEAAAABBQFgAAF/AwIBAAcKAQZhbnN3ZXIAAAoGAQQAQSoL',
+      'base64',
+    ),
+  });
+  const { output, script } = await buildWorker(project);
+  assert.match(script.code, /MessageChannel/);
+  assert.match(script.code, /__monkeyRegister/);
+  const files = output.filter((item) => item.type === 'asset');
+  assert.equal(files.length, 1);
+  assert.ok(files[0].fileName.endsWith('.wasm'));
+  assert.deepEqual(
+    [...resources(script.code)],
+    [[files[0].fileName, publicPath + files[0].fileName]],
   );
 });
 
@@ -326,6 +530,70 @@ test.for([false, true])(
     assert.equal([...script.code.matchAll(/@resource\s/g)].length, 3);
     for (const file of files)
       assert.equal(metadata.get(file.fileName), publicPath + file.fileName);
+  },
+);
+
+test(
+  'watch switches inline Workers between native and resource-adapted output',
+  { timeout: 20_000 },
+  async ({ project }) => {
+    const nativeWorker = 'self.onmessage = () => self.postMessage(42);';
+    await project.write({
+      'main.js': `import W from './worker.js?worker&inline'; globalThis.worker = new W();`,
+      'worker.js': nativeWorker,
+      'picture.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    });
+    let output: Rolldown.OutputBundle = {};
+    const watcher = await project.build({
+      build: { watch: {}, write: true },
+      plugins: [
+        monkey({
+          entry: 'main.js',
+          output: { script: 'worker.user.js' },
+          assets: { publicPath },
+        }),
+        {
+          name: 'capture-inline-worker-output',
+          writeBundle(_, bundle) {
+            output = bundle;
+          },
+        },
+      ],
+    });
+    const script = () => {
+      const item = output['worker.user.js'];
+      assert.ok(item?.type === 'chunk');
+      assert.doesNotMatch(item.code, /__MONKEY_WORKER_(?:GRAPH|URL)__/);
+      return item.code;
+    };
+    const assertNative = () => {
+      assert.doesNotMatch(
+        script(),
+        /__monkeyRegister|MessageChannel|GM_getResourceURL/,
+      );
+      assert.deepEqual(Object.keys(output), ['worker.user.js']);
+    };
+    await nextBuild(watcher);
+    assertNative();
+    const changedMain = nextBuild(watcher);
+    await fs.writeFile(
+      path.join(project.root, 'main.js'),
+      `import W from './worker.js?worker&inline'; globalThis.worker = new W({ name: 'updated' });`,
+    );
+    await changedMain;
+    assertNative();
+    const changedWorker = nextBuild(watcher);
+    await fs.writeFile(
+      path.join(project.root, 'worker.js'),
+      `import image from './picture.svg'; self.onmessage = () => self.postMessage(image);`,
+    );
+    await changedWorker;
+    assert.match(script(), /__monkeyRegister/);
+    assert.equal(resources(script()).size, 1);
+    const restoredWorker = nextBuild(watcher);
+    await fs.writeFile(path.join(project.root, 'worker.js'), nativeWorker);
+    await restoredWorker;
+    assertNative();
   },
 );
 

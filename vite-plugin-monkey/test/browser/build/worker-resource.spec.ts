@@ -84,6 +84,10 @@ for (const { mode, form } of cases) {
         name: 'second-worker',
         gm: 'undefined',
       });
+      expect(await harness.call(0, 'sourceText')).toBe(
+        '中文 🐒 "double" \'single\' \\path\nline\r\n\ttab\u2028\u2029',
+      );
+      expect(await harness.call(0, 'runtimeGlobals')).toEqual([]);
       const lazyResource = output.find(
         (item) =>
           item.type === 'asset' &&
@@ -92,7 +96,7 @@ for (const { mode, form } of cases) {
       );
       if (mode === 'resource' && form !== 'inline-query') {
         expect(lazyResource).toBeDefined();
-        expect(await harness.calls()).not.toContain(lazyResource!.fileName);
+        expect(await harness.calls()).toContain(lazyResource!.fileName);
       }
       expect(await harness.call(0, 'lazy')).toMatchObject({
         sameNamespace: true,
@@ -105,7 +109,7 @@ for (const { mode, form } of cases) {
           (await harness.calls()).filter(
             (name) => name === lazyResource!.fileName,
           ),
-        ).toHaveLength(1);
+        ).toHaveLength(2);
       }
       expect(await harness.call(0, 'lazy')).toMatchObject({
         sameNamespace: true,

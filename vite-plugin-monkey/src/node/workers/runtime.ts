@@ -49,20 +49,22 @@ async function initialize(event) {
       const bytes = await read(file);
       assetUrls.set(name, URL.createObjectURL(new Blob([bytes], { type: file.mime })));
     }));
-    self[definition.assetName] = (name) => {
+    const assetUrl = (name) => {
       const url = assetUrls.get(name);
       if (!url) throw new Error('[monkey] Unknown Worker asset: ' + name);
       return url;
     };
-    const registry = createModuleRegistry(async (id) => {
-      const file = definition.modules[id];
-      if (!file) throw new Error('[monkey] Unknown Worker module: ' + id);
-      const bytes = await read(file);
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
-      try { importScripts(url); }
-      finally { URL.revokeObjectURL(url); }
-    });
-    globalThis[definition.registerName] = registry.register;
+    const modules = await Promise.all(Object.values(definition.modules).map(async file =>
+      file.source ?? new TextDecoder().decode(await read(file))
+    ));
+    const source = 'export default function(' + definition.registerName + ', ' + definition.assetName + ') {\\n' + modules.join('\\n') + '\\n}';
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    const registry = createModuleRegistry();
+    const register = registry.register;
+    try {
+      const { default: registerModules } = await import(url);
+      registerModules(register, assetUrl);
+    } finally { URL.revokeObjectURL(url); }
     await registry.importModule(definition.entry);
     channel.postMessage({ ready: true });
     // Worker errors and MessagePort messages use different task sources.

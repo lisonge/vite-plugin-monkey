@@ -17,36 +17,19 @@ export const urlLoader = (name, type) => {
 export const loaderModId = 'virtual:monkey-loader';
 export const virtualloaderModId = '\0' + loaderModId;
 
-interface ResourceModuleOptions {
-  imports: string;
-  expression: string;
-  dynamic: boolean;
-  awaitResult?: boolean;
-}
-export const resourceModuleCode = ({
-  imports,
-  expression,
-  dynamic,
-  awaitResult = false,
-}: ResourceModuleOptions): string =>
-  [
-    imports,
-    dynamic
-      ? `let cache; export const _ = () => cache ??= Promise.resolve().then(() => ${expression}).then(value => ({default: value}))`
-      : `export const _ = ${awaitResult ? 'await ' : ''}${expression}`,
-    'export default _',
-  ].join(';');
-
 export const getExportModuleCode = (
   name: string,
   dynamic: boolean,
   params: unknown[],
 ): string => {
-  return resourceModuleCode({
-    imports: `import {${name}} from '${loaderModId}'`,
-    expression: `${name}(${params.map((v) => JSON.stringify(v)).join(',')})`,
-    dynamic,
-  });
+  const expression = `${name}(${params.map((v) => JSON.stringify(v)).join(',')})`;
+  return [
+    `import {${name}} from '${loaderModId}'`,
+    dynamic
+      ? `let cache; export const _ = () => cache ??= Promise.resolve().then(() => ${expression}).then(value => ({default: value}))`
+      : `export const _ = ${expression}`,
+    'export default _',
+  ].join(';');
 };
 
 const resPrefix = 'virtual:monkey-resource-';

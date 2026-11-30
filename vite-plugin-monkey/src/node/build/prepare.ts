@@ -23,7 +23,7 @@ export async function prepareBuild(
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
-  const hasWorkers = finalizeWorkers(plugin, context, bundle);
+  const hasWorkers = await finalizeWorkers(plugin, context, bundle);
   for (const chunk of Object.values(bundle)) {
     if (chunk.type === 'chunk')
       chunk.code = replaceAssetMarkers(plugin, chunk.code, context, bundle);

@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { lookup } from 'mrmime';
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite';
+import { Visitor } from 'vite';
 import { createAssetMarker, rewriteAssetMarkers } from '../assets/markers.ts';
-import { compileModules } from '../modules/compile.ts';
 import { identifierSource } from '../modules/names.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 
@@ -18,6 +18,9 @@ export interface WorkerBuildGraph {
   assetName: string;
   /** Vite entry filename; carries graph metadata until main-bundle finalization. */
   entry: string;
+  /** Original self-contained ESM, for Vite's explicit inline Worker wrapper. */
+  inlineSource?: string;
+  /** ESM chunks with local asset lookups, compiled only when the adapter is used. */
   chunks: Record<string, string>;
   assets: Record<string, WorkerBuildAsset>;
 }
@@ -36,7 +39,7 @@ function rewriteWorkerAssets(
     resolve(name) {
       if (!Object.hasOwn(assets, name))
         throw new Error(`Missing Worker asset: ${name}`);
-      return `globalThis[${JSON.stringify(assetName)}](${JSON.stringify(name)})`;
+      return `${assetName}(${JSON.stringify(name)})`;
     },
     newExpression(node) {
       if (
@@ -50,12 +53,39 @@ function rewriteWorkerAssets(
   });
 }
 
-/** Converts Vite's already transformed Worker graph without rebuilding sources. */
-async function createGraph(
+function getInlineSource(
+  context: Rolldown.PluginContext,
+  chunks: Rolldown.OutputChunk[],
+  assets: WorkerBuildGraph['assets'],
+): string | undefined {
+  if (chunks.length !== 1 || Object.keys(assets).length) return;
+  const [entry] = chunks;
+  if (entry.imports.length || entry.dynamicImports.length) return;
+  let standalone = true;
+  new Visitor({
+    ImportDeclaration() {
+      standalone = false;
+    },
+    ExportNamedDeclaration(node) {
+      if (node.source) standalone = false;
+    },
+    ExportAllDeclaration() {
+      standalone = false;
+    },
+    ImportExpression() {
+      standalone = false;
+    },
+  }).visit(context.parse(entry.code));
+  // Top-level await and import.meta keep their native module-Worker semantics.
+  return standalone ? entry.code : undefined;
+}
+
+/** Capture Vite's Worker graph without rebuilding or compiling its modules. */
+function createGraph(
   pluginContext: Rolldown.PluginContext,
   rawBundle: Rolldown.OutputBundle,
   publicAssets: WorkerBuildGraph['assets'],
-): Promise<WorkerBuildGraph> {
+): WorkerBuildGraph {
   const chunks = Object.values(rawBundle).filter(
     (item) => item.type === 'chunk',
   );
@@ -86,7 +116,7 @@ async function createGraph(
     .join('\n');
   const registerName = getSafeIdentifier('__monkeyRegister', reserved);
   const assetName = getSafeIdentifier('__MONKEY_WORKER_ASSET_URL__', reserved);
-  const modules = new Map(
+  const modules = Object.fromEntries(
     chunks.map((chunk) => [
       chunk.fileName,
       rewriteWorkerAssets(pluginContext, chunk.code, assets, assetName),
@@ -96,9 +126,8 @@ async function createGraph(
     registerName,
     assetName,
     entry: entries[0].fileName,
-    chunks: await compileModules(modules, {
-      register: `globalThis[${JSON.stringify(registerName)}]`,
-    }),
+    inlineSource: getInlineSource(pluginContext, chunks, assets),
+    chunks: modules,
     assets,
   };
 }
@@ -218,7 +247,7 @@ export function createWorkerBuildPlugin(
             };
           }
         }
-        const graph = await createGraph(this, rawBundle, publicAssets);
+        const graph = createGraph(this, rawBundle, publicAssets);
         const entry = rawBundle[graph.entry];
         assert.ok(entry?.type === 'chunk');
         entry.code = await onGraph(graph);

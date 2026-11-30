@@ -12,12 +12,11 @@ export default defineConfig({
         namespace: 'npm/vite-plugin-monkey',
         match: ['https://songe.li/*'],
       },
-      dependencies: {
-        vue: {
-          kind: 'global',
+      externalGlobals: {
+        vue: npmCdn.jsdelivr({
           global: 'Vue',
-          urls: [npmCdn({ path: 'dist/vue.global.prod.js' })],
-        },
+          path: 'dist/vue.global.prod.js',
+        }),
       },
     }),
   ],

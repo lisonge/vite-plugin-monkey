@@ -12,11 +12,11 @@ export default defineConfig(({ mode }) => ({
         mode === 'external'
           ? { publicPath: 'http://localhost:4173/' }
           : undefined,
-      dependencies:
+      externalResources:
         mode === 'external'
           ? {
-              'normalize.css?raw': { kind: 'resource', url: npmCdn() },
-              'normalize.css?url': { kind: 'resource', url: npmCdn() },
+              'normalize.css?raw': npmCdn.jsdelivr({ loader: 'raw' }),
+              'normalize.css?url': npmCdn.jsdelivr({ loader: 'url' }),
             }
           : undefined,
     }),

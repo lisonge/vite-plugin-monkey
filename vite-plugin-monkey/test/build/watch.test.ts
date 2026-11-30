@@ -20,16 +20,16 @@ test(
         monkey({
           entry: 'main.js',
           output: { script: 'test.user.js' },
-          dependencies: {
-            'remote-data': {
-              kind: 'resource',
-              url: 'https://example.test/data.txt',
-              loader: 'raw',
-            },
+          externalGlobals: {
             'remote-library': {
-              kind: 'global',
               global: 'RemoteLibrary',
               urls: ['https://example.test/library.js'],
+            },
+          },
+          externalResources: {
+            'remote-data': {
+              url: 'https://example.test/data.txt',
+              loader: 'raw',
             },
           },
         }),

@@ -1,18 +1,17 @@
 import MagicString from 'magic-string';
 import { lookup } from 'mrmime';
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { Plugin } from 'vite';
 import { getProgramImportNodes } from '../utils/imports.ts';
 import { getSafeIdentifier, getUpperCaseName } from '../utils/code.ts';
-import { getModuleRealInfo } from '../utils/pkg.ts';
+import { createPackageResolver, type PackageResolver } from '../utils/pkg.ts';
+import { getNpmCdnPath } from '../npm-cdn.ts';
 import type { MonkeyContext } from '../config/context.ts';
-import type { PackageContext } from '../config/types.ts';
 import { registerResource } from '../assets/resources.ts';
 
 import {
   loaderModuleCode,
   loaderModId,
   virtualloaderModId,
-  resourceModuleCode,
   getExportModuleCode,
   isRawResId,
   getValueResId,
@@ -24,7 +23,7 @@ export const externalResourceFactory = (
   getContext: (root?: string) => Promise<MonkeyContext>,
 ): Plugin => {
   let context: MonkeyContext;
-  let viteConfig: ResolvedConfig;
+  let resolvePackage: PackageResolver;
   // Keep resolved entries across watch builds; emit only dependencies in the current graph.
   const resourceCache: Record<
     string,
@@ -39,13 +38,14 @@ export const externalResourceFactory = (
       order: 'post',
       async handler(config) {
         context = await getContext(config.root);
-        resKeys = Object.entries(context.config.dependencies)
-          .filter(([, v]) => v.kind === 'resource')
-          .map(([k]) => k);
+        resKeys = Object.keys(context.config.externalResources);
       },
     },
-    configResolved(config) {
-      viteConfig = config;
+    buildStart() {
+      resolvePackage = createPackageResolver(
+        this.environment,
+        context.config.entry,
+      );
     },
     resolveId(id) {
       if (id === loaderModId) return virtualloaderModId;
@@ -91,61 +91,23 @@ export const externalResourceFactory = (
       const [importName, dynamic] = getResNameTuple(id) || [];
       if (dynamic === undefined) return;
       if (!importName) return;
-      const resOption = context.config.dependencies[importName];
-      if (resOption.kind !== 'resource') return;
-      let pkg: PackageContext | undefined;
-      const getPackage = async () =>
-        (pkg ??= {
-          ...(await getModuleRealInfo(importName, context.config.entry)),
-          importName,
-        });
+      const resOption = context.config.externalResources[importName];
+      if (!resOption) return;
       const resourceName = resOption.name ?? importName;
       const resourceUrl =
         typeof resOption.url === 'string'
           ? resOption.url
-          : await resOption.url(await getPackage());
+          : await resOption.url(
+              await resolvePackage(importName, getNpmCdnPath(resOption.url)),
+            );
       resourceCache[importName] = {
         resourceName,
         resourceUrl,
       };
-      if (typeof resOption.loader === 'object') {
-        const loaderParam = {
-          ...(await getPackage()),
-          resourceName,
-          resourceUrl,
-          dynamic,
-        };
-        const resolved = await this.resolve(
-          resOption.loader.entry,
-          context.config.entry,
-        );
-        if (!resolved)
-          throw new Error(
-            '[monkey] Cannot resolve resource loader ' + resOption.loader.entry,
-          );
-        return resourceModuleCode({
-          imports: 'import load from ' + JSON.stringify(resolved.id),
-          expression: `load(${JSON.stringify(loaderParam)})`,
-          dynamic,
-          awaitResult: true,
-        });
-      }
-      const [resourcePath, query] = importName.split('?', 2);
+      const resourcePath = importName.split('?')[0];
       const ext = resourcePath.split('.').at(-1) ?? '';
       const mimeType = lookup(ext) ?? 'application/octet-stream';
-      const suffixSet = new URLSearchParams(query);
-      let loader = resOption.loader;
-      if (!loader) {
-        if (suffixSet.has('inline') && ext === 'css') loader = 'raw';
-        else if (suffixSet.has('url') || suffixSet.has('inline'))
-          loader = 'url';
-        else if (suffixSet.has('raw')) loader = 'raw';
-        else if (ext === 'json') loader = 'json';
-        else if (ext === 'css') loader = 'css';
-        else if (viteConfig.assetsInclude(resourcePath)) loader = 'url';
-        else throw new Error(`module: ${importName} not found loader`);
-      }
-      return getExportModuleCode(loader + 'Loader', dynamic, [
+      return getExportModuleCode(resOption.loader + 'Loader', dynamic, [
         resourceName,
         mimeType,
       ]);

@@ -1,6 +1,7 @@
 import { normalizePath, type Plugin } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
-import { getGlobalBindings, collectRequireUrls } from './global-modules.ts';
+import { collectRequireUrls } from './global-modules.ts';
+import { createPackageResolver } from '../utils/pkg.ts';
 
 export const externalGlobalsFactory = (
   getContext: (root?: string) => Promise<MonkeyContext>,
@@ -17,9 +18,7 @@ export const externalGlobalsFactory = (
         return {
           build: {
             rolldownOptions: {
-              external: Object.keys(
-                getGlobalBindings(context.config.dependencies),
-              ),
+              external: Object.keys(context.config.externalGlobals),
             },
           },
         };
@@ -28,9 +27,9 @@ export const externalGlobalsFactory = (
     async generateBundle() {
       const used = new Set(Array.from(this.getModuleIds()).map(normalizePath));
       context.state.collectRequireUrls = await collectRequireUrls(
-        context.config.dependencies,
-        context.config.entry,
+        context.config.externalGlobals,
         used,
+        createPackageResolver(this.environment, context.config.entry),
       );
     },
   };

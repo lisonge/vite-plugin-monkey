@@ -5,9 +5,8 @@ import path from 'node:path';
 import { test } from '../support/fixture.ts';
 import type { TestProject } from '../support/project.ts';
 
-const dependencies = {
+const externalGlobals = {
   'external-library': {
-    kind: 'global' as const,
     global: 'FixtureLib',
     urls: ['https://example.test/library.js'],
   },
@@ -35,7 +34,7 @@ async function buildGlobals(
     );
   }
   const script = await project.buildScript(
-    { dependencies },
+    { externalGlobals },
     { build: { minify } },
   );
   if (mode === 'wrapper') noRegistry(script.code);
@@ -168,7 +167,7 @@ test('default import functions stay callable without mutating a frozen global', 
   await project.write({
     'main.js': `import answer from 'external-library'; globalThis.answer = answer();`,
   });
-  const script = await project.buildScript({ dependencies });
+  const script = await project.buildScript({ externalGlobals });
   noRegistry(script.code);
   const value = Object.freeze(function (this: unknown) {
     'use strict';
@@ -188,7 +187,7 @@ test.for([false, true])(
       'main.js': `import { answer } from 'external-library'; events.push(answer); await gate; events.push('after'); done();`,
     });
     const script = await project.buildScript(
-      { dependencies },
+      { externalGlobals },
       { build: { minify } },
     );
     noRegistry(script.code);
@@ -214,7 +213,7 @@ test('global import failures and user errors remain synchronous', async ({
   await project.write({
     'main.js': `import { answer } from 'external-library'; answer(); throw new Error('user error');`,
   });
-  const script = await project.buildScript({ dependencies });
+  const script = await project.buildScript({ externalGlobals });
   noRegistry(script.code);
   assert.throws(
     () => vm.runInNewContext(script.code, {}),
@@ -232,7 +231,7 @@ test('side-effect imports keep require metadata without reading an unused global
   await project.write({
     'main.js': `import 'external-library'; globalThis.answer = 42;`,
   });
-  const script = await project.buildScript({ dependencies });
+  const script = await project.buildScript({ externalGlobals });
   noRegistry(script.code);
   const context = vm.createContext({
     get FixtureLib() {

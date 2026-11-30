@@ -45,6 +45,7 @@ test.for([
   'permissions',
   'grant',
   'externals',
+  'dependencies',
   'styles',
   'hooks',
   'metadata',
@@ -94,18 +95,18 @@ test('validates userscript objects before metadata generation', async ({
   }
 });
 
-test.for([undefined, null, true])(
+test.for([null, true])(
   'rejects a global dependency without a string expression: %j',
   async (global, { project }) => {
     await assert.rejects(
       createContext(
         {
           entry: 'main.js',
-          dependencies: { remote: { kind: 'global', global, urls: [] } },
+          externalGlobals: { remote: { global, urls: [] } },
         } as unknown as MonkeyOptions,
         project.root,
       ),
-      { message: '[monkey] Invalid global dependency remote' },
+      { message: '[monkey] Invalid external global remote' },
     );
   },
 );
@@ -148,8 +149,8 @@ test('rejects expression globals, invalid resource mode and obsolete nested opti
   const { root } = project;
   for (const input of [
     {
-      dependencies: {
-        vue: { kind: 'global', global: 'window.Vue || {}', urls: [] },
+      externalGlobals: {
+        vue: { global: 'window.Vue || {}', urls: [] },
       },
     },
     { output: {}, assets: { mode: 'resource' } },
@@ -269,35 +270,97 @@ test('publicPath alone selects resource output and rejects invalid values', asyn
   );
 });
 
-test('resource loaders accept shorthand and module entries only', async ({
-  project,
-}) => {
+test('resource loaders accept built-in names only', async ({ project }) => {
   const input = (loader: unknown) =>
     ({
       entry: 'main.js',
-      dependencies: {
-        remote: { kind: 'resource', url: 'https://example.test/file', loader },
+      externalResources: {
+        remote: { url: 'https://example.test/file', loader },
       },
     }) as MonkeyOptions;
-  for (const loader of [
-    undefined,
-    'css',
-    'json',
-    'raw',
-    'url',
-    { entry: './loader.ts' },
-  ])
+  for (const loader of ['css', 'json', 'raw', 'url'])
     await createContext(input(loader), project.root);
   for (const loader of [
+    undefined,
     null,
     [],
     '',
     'text',
     {},
+    { entry: './loader.ts' },
     { entry: '' },
     { entry: 42 },
     { kind: 'builtin', name: 'raw' },
     { kind: 'module', entry: './loader.ts' },
   ])
     await assert.rejects(createContext(input(loader), project.root));
+});
+
+test.for(['externalGlobals', 'externalResources'] as const)(
+  'external maps reject invalid values: %s',
+  async (field, { project }) => {
+    for (const value of [null, [], 42, 'invalid']) {
+      await assert.rejects(
+        createContext(
+          { entry: 'main.js', [field]: value } as unknown as MonkeyOptions,
+          project.root,
+        ),
+        /must be an object/,
+      );
+    }
+    const context = await createContext({ entry: 'main.js' }, project.root);
+    assert.deepEqual(context.config[field], {});
+    assert.equal(Object.isFrozen(context.config[field]), true);
+  },
+);
+
+test.for([
+  ['externalGlobals', {}],
+  ['externalGlobals', { global: undefined, urls: [] }],
+  ['externalGlobals', { loader: 'raw', url: 'https://example.test/data' }],
+  ['externalGlobals', { type: 'global', global: 'Library', urls: [] }],
+  ['externalGlobals', { global: 'Library', loader: 'raw', urls: [] }],
+  ['externalResources', {}],
+  ['externalResources', { url: 'https://example.test/data.json' }],
+  ['externalResources', { global: 'Library', urls: [] }],
+  [
+    'externalResources',
+    { type: 'resource', loader: 'raw', url: 'https://example.test/data' },
+  ],
+  [
+    'externalResources',
+    { loader: 'raw', url: 'https://example.test/data', urls: [] },
+  ],
+] as const)(
+  'external maps validate their own entry shape: %j',
+  async ([field, value], { project }) => {
+    await assert.rejects(
+      createContext(
+        {
+          entry: 'main.js',
+          [field]: { remote: value },
+        } as unknown as MonkeyOptions,
+        project.root,
+      ),
+      /Unknown|Invalid|Missing/,
+    );
+  },
+);
+
+test('the same import cannot be both an external global and an external resource', async ({
+  project,
+}) => {
+  await assert.rejects(
+    createContext(
+      {
+        entry: 'main.js',
+        externalGlobals: { shared: { global: 'Library', urls: [] } },
+        externalResources: {
+          shared: { loader: 'raw', url: 'https://example.test/data' },
+        },
+      },
+      project.root,
+    ),
+    /Import shared cannot appear in both externalGlobals and externalResources/,
+  );
 });

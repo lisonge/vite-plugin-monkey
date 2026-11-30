@@ -1,10 +1,102 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import type {
-  PackageContext,
-  ResourceLoaderContext,
-} from '../../src/node/types.ts';
+import { npmCdn } from '../../src/node/index.ts';
+import type { PackageContext } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
+
+test.for(['preact', '@scope/preact'])(
+  'CDN submodules use the root package identity for globals and resources: %s',
+  async (name, { project }) => {
+    await project.write({
+      [`node_modules/${name}/package.json`]: JSON.stringify({
+        name,
+        version: '10.29.1',
+        type: 'module',
+        exports: {
+          './hooks': './hooks/index.js',
+          './hooks/data.json': './hooks/data.json',
+        },
+      }),
+      [`node_modules/${name}/hooks/package.json`]: JSON.stringify({
+        name: `${name}/hooks`,
+        version: '0.1.0',
+        type: 'module',
+      }),
+      [`node_modules/${name}/hooks/index.js`]:
+        'export const useState = () => 0;',
+      [`node_modules/${name}/hooks/data.json`]: '{"value":0}',
+      'main.js': `import { useState } from '${name}/hooks'; import data from '${name}/hooks/data.json?raw'; globalThis.result = [useState(), data.value];`,
+    });
+    const script = await project.buildScript({
+      externalGlobals: {
+        [`${name}/hooks`]: npmCdn.jsdelivr({
+          global: 'preactHooks',
+          path: 'hooks/dist/hooks.umd.js',
+        }),
+      },
+      externalResources: {
+        [`${name}/hooks/data.json?raw`]: npmCdn.unpkg({
+          loader: 'json',
+        }),
+      },
+    });
+    assert.ok(
+      script.code.includes(
+        `https://cdn.jsdelivr.net/npm/${name}@10.29.1/hooks/dist/hooks.umd.js`,
+      ),
+    );
+    assert.ok(
+      script.code.includes(`https://unpkg.com/${name}@10.29.1/hooks/data.json`),
+    );
+    assert.doesNotMatch(script.code, /@0\.1\.0/);
+    const context = vm.createContext({
+      preactHooks: { useState: () => 42 },
+      GM_getResourceText(resource: string) {
+        assert.equal(resource, `${name}/hooks/data.json?raw`);
+        return '{"value":7}';
+      },
+    });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(Array.from(context.result), [42, 7]);
+  },
+);
+
+test.for([undefined, 'private/data.bin'])(
+  'CDN resources support dynamic imports with path %s',
+  async (cdnPath, { project }) => {
+    await project.write({
+      'node_modules/fixture-data/package.json': JSON.stringify({
+        name: 'fixture-data',
+        version: '2.3.4',
+        main: 'data.bin',
+      }),
+      'node_modules/fixture-data/data.bin': 'data',
+      'main.js': `globalThis.result = import('fixture-data').then(({ default: value }) => value);`,
+    });
+    const script = await project.buildScript({
+      externalResources: {
+        'fixture-data': npmCdn.jsdelivrFastly({
+          loader: 'raw',
+          path: cdnPath,
+        }),
+      },
+    });
+    const context = vm.createContext({
+      GM_getResourceText: (name: string) => {
+        assert.equal(name, 'fixture-data');
+        return 'loaded';
+      },
+    });
+    vm.runInContext(script.code, context);
+    assert.equal(await context.result, 'loaded');
+    assert.ok(
+      script.code.includes(
+        `https://fastly.jsdelivr.net/npm/fixture-data@2.3.4/${cdnPath ?? 'data.bin'}`,
+      ),
+    );
+    assert.match(script.code, /@grant\s+GM_getResourceText/);
+  },
+);
 
 test.for(['__proto__', 'constructor', 'toString'])(
   'resource dictionary safely stores %s after dependency collection',
@@ -13,9 +105,8 @@ test.for(['__proto__', 'constructor', 'toString'])(
       'main.js': "import text from 'remote-text'; globalThis.result = text;",
     });
     const result = await project.buildScript({
-      dependencies: {
+      externalResources: {
         'remote-text': {
-          kind: 'resource',
           name,
           url: 'https://example.test/text',
           loader: 'raw',
@@ -36,9 +127,8 @@ test.for(['__proto__', 'constructor', 'toString'])(
         userscript: {
           resource: Object.fromEntries([[name, 'https://example.test/other']]),
         },
-        dependencies: {
+        externalResources: {
           'remote-text': {
-            kind: 'resource',
             name,
             url: 'https://example.test/text',
             loader: 'raw',
@@ -55,9 +145,8 @@ test('unused global dependencies never resolve packages or run URL callbacks', a
 }) => {
   await project.write({ 'main.js': 'globalThis.answer = 42;' });
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'missing-unused-library': {
-        kind: 'global',
         global: 'Unused',
         urls: [
           () => {
@@ -77,9 +166,8 @@ test('external module namespaces preserve defaults without mutating values', asy
     'main.js': `import('external-library').then(globalThis.done);`,
   });
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'external-library': {
-        kind: 'global',
         global: 'External',
         urls: ['https://example.test/external.js'],
       },
@@ -133,20 +221,20 @@ test('fixed URLs support globals and built-in resources without local packages',
     `,
   });
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'remote-library': {
-        kind: 'global',
         global: 'RemoteLibrary',
         urls: ['https://example.test/library.js'],
       },
+    },
+    externalResources: {
       'remote-text': {
-        kind: 'resource',
         url: 'https://example.test/text.txt',
         loader: 'raw',
       },
       'remote-data.json': {
-        kind: 'resource',
         url: 'https://example.test/data.json',
+        loader: 'json',
       },
     },
   });
@@ -188,9 +276,8 @@ test('URL callbacks retain package metadata for globals and built-in resources',
   const globalContexts: PackageContext[] = [];
   const resourceContexts: PackageContext[] = [];
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'fixture-lib': {
-        kind: 'global',
         global: 'FixtureLib',
         urls: [
           'https://example.test/setup.js',
@@ -204,8 +291,10 @@ test('URL callbacks retain package metadata for globals and built-in resources',
           },
         ],
       },
+    },
+    externalResources: {
       'fixture-lib/data.json': {
-        kind: 'resource',
+        loader: 'json',
         url: async (pkg) => {
           resourceContexts.push(pkg);
           return `https://example.test/${pkg.name}@${pkg.version}/${pkg.resolveName}`;
@@ -244,76 +333,14 @@ test('URL callbacks retain package metadata for globals and built-in resources',
   );
 });
 
-test.for(['fixed', 'callback'] as const)(
-  'module loaders retain package and resource context with a %s URL',
-  async (urlKind, { project }) => {
-    await project.write({
-      'node_modules/fixture-data/package.json': JSON.stringify({
-        name: 'fixture-data',
-        version: '2.3.4',
-        main: 'data.bin',
-      }),
-      'node_modules/fixture-data/data.bin': 'data',
-      'loader.js': 'export default (context) => context;',
-      'main.js': `
-        import context from 'fixture-data';
-        const dynamic = await import('fixture-data');
-        globalThis.done(JSON.stringify([context, dynamic.default]));
-      `,
-    });
-    const url = 'https://example.test/data.bin';
-    const callbackContexts: PackageContext[] = [];
-    const script = await project.buildScript({
-      dependencies: {
-        'fixture-data': {
-          kind: 'resource',
-          name: 'data',
-          url:
-            urlKind === 'fixed'
-              ? url
-              : (pkg) => {
-                  callbackContexts.push(pkg);
-                  return url;
-                },
-          loader: { entry: './loader.js' },
-        },
-      },
-    });
-    const completed = Promise.withResolvers<string>();
-    vm.runInNewContext(script.code, { done: completed.resolve });
-    const contexts: ResourceLoaderContext[] = JSON.parse(
-      await completed.promise,
-    );
-    const packageContext = {
-      name: 'fixture-data',
-      version: '2.3.4',
-      importName: 'fixture-data',
-      resolveName: 'data.bin',
-    };
-    assert.deepEqual(
-      contexts,
-      [false, true].map((dynamic) => ({
-        ...packageContext,
-        resourceName: 'data',
-        resourceUrl: url,
-        dynamic,
-      })),
-    );
-    assert.deepEqual(
-      callbackContexts,
-      urlKind === 'fixed' ? [] : [packageContext, packageContext],
-    );
-  },
-);
-
 test.for([
-  ['remote.css?inline&url&raw', undefined, 'text'],
-  ['remote.svg?url&raw', undefined, 'data:image/svg+xml;base64,AA=='],
-  ['remote.svg?inline&raw', undefined, 'data:image/svg+xml;base64,AA=='],
-  ['remote.json?raw', undefined, 'text'],
+  ['remote.css?inline&url&raw', 'raw', 'text'],
+  ['remote.svg?url&raw', 'url', 'data:image/svg+xml;base64,AA=='],
+  ['remote.svg?inline&raw', 'url', 'data:image/svg+xml;base64,AA=='],
+  ['remote.json?raw', 'raw', 'text'],
   ['remote.svg?url', 'raw', 'text'],
 ] as const)(
-  'resource loader precedence for %s',
+  'explicit resource loaders determine the value for %s',
   async ([name, loader, expected], { project }) => {
     await project.write({
       'main.js':
@@ -324,9 +351,8 @@ test.for([
         ');',
     });
     const script = await project.buildScript({
-      dependencies: {
+      externalResources: {
         [name]: {
-          kind: 'resource',
           url: 'https://example.test/resource',
           loader,
         },

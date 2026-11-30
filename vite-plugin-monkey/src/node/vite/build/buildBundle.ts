@@ -25,7 +25,7 @@ export const buildBundleFactory = (
     },
     async generateBundle(_, bundle) {
       const input = await prepareBuild(this, context, bundle, viteConfig);
-      const globals = getGlobalBindings(context.config.dependencies);
+      const globals = getGlobalBindings(context.config.externalGlobals);
       const usedGlobals = Object.fromEntries(
         Array.from(this.getModuleIds())
           .filter((id) => Object.hasOwn(globals, id))

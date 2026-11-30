@@ -12,12 +12,11 @@ export default defineConfig({
         namespace: 'npm/vite-plugin-monkey',
         match: ['https://songe.li/*'],
       },
-      dependencies: {
-        preact: {
-          kind: 'global',
+      externalGlobals: {
+        preact: npmCdn.jsdelivr({
           global: 'preact',
-          urls: [npmCdn({ path: 'dist/preact.min.js' })],
-        },
+          path: 'dist/preact.min.js',
+        }),
       },
     }),
   ],

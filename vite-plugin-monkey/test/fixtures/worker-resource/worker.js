@@ -22,6 +22,14 @@ const methods = {
   context() {
     return { name: globalThis.name, gm: typeof globalThis.GM_getResourceURL };
   },
+  sourceText() {
+    return '中文 🐒 "double" \'single\' \\path\nline\r\n\ttab\u2028\u2029';
+  },
+  runtimeGlobals() {
+    return Object.getOwnPropertyNames(globalThis).filter((name) =>
+      /^__monkeyRegister|^__MONKEY_WORKER_ASSET_URL__/.test(name),
+    );
+  },
   environment() {
     return {
       dev: import.meta.env.DEV,

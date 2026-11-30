@@ -16,8 +16,8 @@
 | build.fileName                            | output.script，仅字符串                                                  |
 | build.metaFileName                        | output.meta，布尔值或字符串                                              |
 | build.assetsBaseUrl                       | assets: { publicPath: 'https://…/' }                                     |
-| build.externalGlobals                     | dependencies 中 kind: 'global' 的对象                                    |
-| build.externalResource                    | dependencies 中 kind: 'resource' 的对象                                  |
+| build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, urls }`                            |
+| build.externalResource                    | 顶层 externalResources，值为 `{ loader, url, name? }`                    |
 | build.cssSideEffects                      | css.inject: auto / gm / dom / false                                      |
 | generate                                  | 外层 defineConfig 中计算 userscript 对象                                 |
 | align / format.align                      | 删除，内部统一排版                                                       |
@@ -35,12 +35,11 @@ monkey({
   dev: { namePrefix: '' },
   output: { script: 'example.user.js', meta: true },
   css: { inject: 'auto' },
-  dependencies: {
-    vue: {
-      kind: 'global',
+  externalGlobals: {
+    vue: npmCdn.jsdelivr({
       global: 'Vue',
-      urls: [npmCdn({ path: 'dist/vue.global.prod.js' })],
-    },
+      path: 'dist/vue.global.prod.js',
+    }),
   },
 });
 ```
@@ -85,11 +84,19 @@ export default defineConfig(({ command, mode }) => ({
 
 ## 依赖和 CSS
 
-全局依赖字符串/元组改为 `{ kind: 'global', global, urls }`。global 仅接受标识符或点分路径，不接受表达式。URLs 按顺序输出 @require；手动 userscript.require 可配 urls: []。
+全局依赖移到顶层 `externalGlobals`，字符串/元组改为 `{ global, urls }`。global 仅接受标识符或点分路径，不接受表达式。URLs 按顺序输出 @require；手动 userscript.require 可配 urls: []。
 
-资源配置改为 `{ kind: 'resource', name?, url, loader? }`。内置 loader 为 `'css' | 'json' | 'raw' | 'url'`；函数/代码字符串改为 `{ entry: './src/loader.ts' }`。模块默认导出接收 ResourceLoaderContext 的浏览器函数，依赖参与打包和权限检测。
+此前 9.x 开发版的 `dependencies` 配置和 `Dependency` 联合类型已删除：全局库移入 `externalGlobals`，资源移入 `externalResources`，分别使用独立的 `GlobalDependency` 和 `ResourceDependency` 类型。旧 `kind`、`type` 字段不再使用。旧资源配置省略了 `loader` 的，需要明确补上加载方式。同一导入名称不能同时出现在两组配置中。
 
-旧 `cdn.jsdelivr('Vue', 'path')` 改为 `{ kind: 'global', global: 'Vue', urls: [npmCdn({ path: 'path' })] }`。`cdn` 命名空间和 jsdelivrFastly 名称删除。
+资源移到顶层 `externalResources`，配置为 `{ loader, url, name? }`。loader 必填，仅支持 `'css' | 'json' | 'raw' | 'url'`，不再通过扩展名或查询后缀推断。原有 loader 函数、代码字符串和 `{ entry: './src/loader.ts' }` 模块配置均已移除；需要额外处理时，用 `raw` 或 `url` 导入资源后在业务代码中处理。
+
+旧 `cdn.jsdelivr('Vue', 'path')` 改为 `npmCdn.jsdelivr({ global: 'Vue', path: 'path' })`，直接作为 `externalGlobals` 的值。资源使用 `npmCdn.jsdelivr({ loader: 'css' })` 等写法，放入 `externalResources`。helper 参数中的 `global` 和 `loader` 必须且只能填写一个。旧 `cdn` 命名空间删除，其他 CDN 通过 `npmCdn.unpkg`、`npmCdn.jsdelivrFastly`、`npmCdn.cdnjs` 和 `npmCdn.npmmirror` 选择。
+
+此前 9.x 开发版的默认调用和 `provider` 参数已移除：`npmCdn(options)` 改为 `npmCdn.jsdelivr(options)`；`npmCdn({ loader: 'css', provider: 'unpkg' })` 改为 `npmCdn.unpkg({ loader: 'css' })`，`provider: 'jsdelivr-fastly'` 改为调用 `npmCdn.jsdelivrFastly`。`npmCdn` 现在是普通对象，不能直接调用。
+
+此前 9.x 开发版的 `npmCdn` 返回 URL resolver，现在各个 CDN 方法返回完整依赖配置，不再放入 `urls` 或 `url` 字段，也不支持无参数调用。需要追加 `@require` 时，可展开返回的全局依赖并扩展其 `urls` 数组，见[依赖说明](./notes#mixed-iife-and-umd-at-require)。
+
+省略 CDN 方法参数中的 `path` 时，默认文件改为构建阶段通过 Vite 的 `createIdResolver` 解析，遵循 alias、浏览器导出条件和 `mainFields`，不再使用 Node 入口或回退读取未导出的私有文件。需要 npm 镜像上的私有文件时，显式填写相对于 npm 包根目录的 `path`；cdnjs 的路径相对于其库版本目录。`global` 依赖通常仍需指定 UMD/IIFE 文件路径。
 
 assets.publicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联。css.inject 不接受函数或代码文本。自定义注入用 ?inline；?style 导出创建函数，调用后返回独立元素，需手动插入。
 
@@ -135,12 +142,14 @@ resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目
 | util.dataUrl(code / fn, ...args)     | scriptDataUrl(code / fn, ...args)                              |
 | util.unimportPreset                  | gmAutoImportPreset()                                           |
 | util.unimportPresets.tampermonkey 等 | gmAutoImportPreset({ manager: 'tampermonkey' }) 等             |
-| cdn.jsdelivr(options)                | npmCdn(options)                                                |
-| cdn.unpkg(options)                   | npmCdn({ ...options, provider: 'unpkg' })                      |
-| cdn.fastly(options)                  | npmCdn({ ...options, provider: 'jsdelivr-fastly' })            |
+| cdn.jsdelivr(global, path)           | npmCdn.jsdelivr({ global, path })                              |
+| cdn.unpkg(global, path)              | npmCdn.unpkg({ global, path })                                 |
+| cdn.jsdelivrFastly(global, path)     | npmCdn.jsdelivrFastly({ global, path })                        |
+| cdn.cdnjs(global, path)              | npmCdn.cdnjs({ global, path })                                 |
+| cdn.npmmirror(global, path)          | npmCdn.npmmirror({ global, path })                             |
 | URLResolver（开发版）                | DependencyUrl（字符串或函数）；DependencyUrlResolver（仅函数） |
 
-这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。新增配置 interface 为 NpmCdnOptions、GmAutoImportOptions 和返回值 GmAutoImportPreset。
+这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。新增配置类型为 NpmCdnOptions、GmAutoImportOptions 和返回值 GmAutoImportPreset。NpmCdnOptions 是 `global` / `loader` 二选一的联合类型。
 
 scriptDataUrl 返回 JavaScript Data URL。函数重载会序列化函数和参数，函数不能捕获配置文件中的闭包变量；所需数据必须显式作为参数传入。
 
@@ -173,7 +182,7 @@ UserscriptFactory 和 UserscriptContext 已删除；此前 9.x 开发版的 user
 
 - 删除 dev.install.open 和 DevInstallOptions，改用插件外的 Vite server.open。
 - 删除 assets.mode、InlineAssets 和 ResourceAssets；AssetsOptions 仅保留可选 publicPath。省略 publicPath 时内联，设置时使用资源模式。
-- 内置 loader 从 { kind: 'builtin', name: 'raw' } 改为 'raw'，自定义 loader 从 { kind: 'module', entry: './loader.ts' } 改为 { entry: './loader.ts' }。BuiltinResourceLoader 删除，ModuleResourceLoader 仅保留 entry。省略 loader 时仍按文件后缀推断。
+- 内置 loader 从 { kind: 'builtin', name: 'raw' } 改为 'raw'，且资源依赖必须填写 loader。自定义模块 loader 及其 ModuleResourceLoader、ResourceLoaderContext、ResourceLoaderFunction 类型已删除，ResourceLoader 仅保留四种内置字符串。
 
 旧字段不提供兼容转换，按未知参数处理。
 

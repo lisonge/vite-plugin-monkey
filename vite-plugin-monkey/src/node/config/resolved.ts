@@ -1,4 +1,9 @@
-import type { Userscript, Dependency, CssOptions } from './types.ts';
+import type {
+  Userscript,
+  GlobalDependency,
+  ResourceDependency,
+  CssOptions,
+} from './types.ts';
 export interface NormalizedOutput {
   script: string;
   meta?: string;
@@ -15,6 +20,7 @@ export interface NormalizedConfig {
   readonly dev: NormalizedDev;
   readonly output: NormalizedOutput;
   readonly assets: { publicPath?: string };
-  readonly dependencies: Readonly<Record<string, Dependency>>;
+  readonly externalGlobals: Readonly<Record<string, GlobalDependency>>;
+  readonly externalResources: Readonly<Record<string, ResourceDependency>>;
   readonly css: Required<CssOptions>;
 }

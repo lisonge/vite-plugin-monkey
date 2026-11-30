@@ -24,9 +24,8 @@ test.for(
     });
     const script = await project.buildScript(
       {
-        dependencies: {
+        externalGlobals: {
           lib: {
-            kind: 'global',
             global: 'catalogue.library',
             urls: ['https://example.test/library.js'],
           },

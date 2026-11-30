@@ -16,6 +16,8 @@ mapping live in `website/guide/configuration.md` and its Chinese translation.
 - `metadata/` owns the field schema, normalization and comment serialization.
 - `permissions/` owns grant names and static detection.
 - `dependencies/` handles global and resource module resolution.
+  Top-level `externalGlobals` and `externalResources` use independent configuration
+  types and collectors; the same import cannot be configured in both maps.
   Global binding/URL collection and resource virtual-module code are separated
   from the Vite hook adapters in `globals-plugin.ts` and `resources-plugin.ts`.
 - `assets/` handles emitted resource URLs; `runtime/` contains browser templates.
@@ -31,19 +33,23 @@ mapping live in `website/guide/configuration.md` and its Chinese translation.
   restored. Outer registry names are chosen against all chunks and global expressions.
   `runtime.ts` links and executes the
   closed graph without Node, Vite or transport dependencies; `bundle.ts` assembles
-  the main-thread script. Worker transport connects through the runtime's load callback.
+  the main-thread script. Workers register their complete graph before starting the entry.
   `start()` links and executes an already registered synchronous graph in the
   current call stack; dynamic `import()` always schedules execution through a
   cached Promise. Async generators and Worker resource loading remain asynchronous.
 - `workers/` adapts Vite's Worker output into registered module graphs.
   `worker-plugin.ts` connects Vite hooks; `runtime.ts` owns the bootstrap and resource bridge.
+  Self-contained explicit inline imports retain Vite's native Module Worker wrapper.
+  Worker graphs carry ESM until finalization, where only adapted references are compiled.
   The bootstrap is compressed before string serialization using the build's
   minifier and options; `build.minify: false` preserves its readable source.
-  Production Dedicated Workers use a Classic bootstrap and a separate module
+  Adapted production Dedicated Workers use a Classic bootstrap and a separate module
   registry per instance. Stable module IDs describe dependencies; transport Blob
   URLs are created and revoked inside the Worker.
-  Worker bootstrap locals live in a private closure; registration and asset
-  hooks use names selected against the complete Worker graph.
+  Worker bootstrap locals live in a private closure. One Blob module exports a
+  registration function receiving local register and asset lookup hooks; their
+  parameter names are selected against the complete Worker graph. No hooks are
+  installed on the Worker global object.
 - `build/` prepares shared entry/CSS/Worker modules and selects direct wrapping
   or the module registry from `modules/`. It
   compresses the finished script without invoking a second Vite build, collects
@@ -98,12 +104,22 @@ external importer of a completed member of an asynchronous cycle may execute
 early and miss the cycle's failure. This limitation applies to main scripts and
 Workers. The runtime cannot restore source-module boundaries merged by Vite.
 
-Worker builds use Vite's ESM output as an intermediate representation, then
-convert it to registered generator factories. Inline mode embeds the graph; resource
+Worker builds capture Vite's ESM output before registry conversion. An explicit
+`?worker&inline` import with one JS chunk, no remaining module imports and no
+emitted/public assets keeps Vite's native wrapper and original entry source.
+Chunk metadata and AST inspection both check for remaining imports, including
+nonliteral dynamic imports and re-exports. Native inline Workers retain top-level
+await and `import.meta`, with no adapter startup queue or resource bridge.
+The choice is made per import because Vite caches Worker builds by entry path;
+ordinary references to the same entry still use the adapter.
+
+Finalization converts adapted graphs to registered generator factories.
+Inline mode embeds the graph; resource
 mode registers chunks and internal assets in userscript metadata. Each Worker
 has a private MessageChannel to its parent. The parent reads GM resource URLs
-into bytes, while the Worker creates local asset URLs before entry execution
-and loads module chunks on demand. After the entry initializes, the Worker
+into bytes, while the Worker creates local asset URLs and reads all module chunks
+before entry execution. Registration uses a single local function; dynamic
+module bodies still execute on demand. After the entry initializes, the Worker
 reports readiness and waits for the parent's acknowledgment before replaying
 queued application messages. Application errors are reported through the Worker
 error event without terminating the instance. Initialization failures still
@@ -112,10 +128,10 @@ bootstrap Blob URL. GM APIs are not
 installed in the Worker global scope. SharedWorker, URL-only Worker exports and
 nested Workers are outside the production adapter's supported entry forms.
 
-Metadata factories and URL resolvers run in Node. Custom resource loaders are ordinary
-browser modules and participate in bundling and grant detection; callbacks are
-not stringified as loader code. Dynamic resource imports resolve module namespace
-objects with a default export and retain a single cached promise.
+URL resolvers run in Node. Resources use the built-in `css`, `json`, `raw` and
+`url` loaders; further processing belongs in application modules. Dynamic resource
+imports resolve module namespace objects with a default export and retain a single
+cached promise.
 
 ## Verification
 

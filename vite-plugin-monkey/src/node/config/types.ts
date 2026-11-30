@@ -20,6 +20,7 @@ export interface PackageContext {
   name: string;
   version: string;
   importName: string;
+  /** Package-relative file selected by Vite, or the explicit npmCdn path. */
   resolveName: string;
 }
 export type DependencyUrlResolver = (
@@ -27,40 +28,22 @@ export type DependencyUrlResolver = (
 ) => Awaitable<string>;
 export type DependencyUrl = string | DependencyUrlResolver;
 export interface GlobalDependency {
-  kind: 'global';
   global: string;
   urls: DependencyUrl[];
 }
-export interface ModuleResourceLoader {
-  entry: string;
-}
-export type ResourceLoader =
-  | 'css'
-  | 'json'
-  | 'raw'
-  | 'url'
-  | ModuleResourceLoader;
+export type ResourceLoader = 'css' | 'json' | 'raw' | 'url';
 export interface ResourceDependency {
-  kind: 'resource';
   name?: string;
   url: DependencyUrl;
-  loader?: ResourceLoader;
+  loader: ResourceLoader;
 }
-export type Dependency = GlobalDependency | ResourceDependency;
-export interface ResourceLoaderContext extends PackageContext {
-  resourceName: string;
-  resourceUrl: string;
-  dynamic: boolean;
-}
-export type ResourceLoaderFunction = (
-  context: ResourceLoaderContext,
-) => unknown;
 export interface MonkeyOptions {
   entry: string;
   userscript?: Userscript;
   dev?: DevOptions;
   output?: OutputOptions;
   assets?: AssetsOptions;
-  dependencies?: Record<string, Dependency>;
+  externalGlobals?: Record<string, GlobalDependency>;
+  externalResources?: Record<string, ResourceDependency>;
   css?: CssOptions;
 }

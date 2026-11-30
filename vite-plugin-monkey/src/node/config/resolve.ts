@@ -70,7 +70,8 @@ export async function normalizeConfig(
       },
       output: { script, meta },
       assets: { publicPath },
-      dependencies: input.dependencies ?? {},
+      externalGlobals: input.externalGlobals ?? {},
+      externalResources: input.externalResources ?? {},
       css: { inject: input.css?.inject ?? 'auto' },
     }),
   );

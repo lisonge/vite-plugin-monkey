@@ -18,9 +18,8 @@ test('external global bindings are available during synchronous startup', async 
       'throw new Error("must remain external");',
   });
   const script = await project.buildScript({
-    dependencies: {
+    externalGlobals: {
       'fixture-lib': {
-        kind: 'global',
         global: 'FixtureLib',
         urls: ['https://example.test/library.js'],
       },

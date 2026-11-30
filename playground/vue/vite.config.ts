@@ -13,28 +13,27 @@ export default defineConfig(({ mode }) => ({
       entry: 'src/main.ts',
       userscript: userscript('Vue'),
       output: { script: 'vue.user.js' },
-      dependencies:
+      externalGlobals:
         mode === 'external'
           ? {
-              vue: {
-                kind: 'global',
+              vue: npmCdn.jsdelivr({
                 global: 'Vue',
-                urls: [npmCdn({ path: 'dist/vue.global.prod.js' })],
-              },
-              pinia: {
-                kind: 'global',
+                path: 'dist/vue.global.prod.js',
+              }),
+              pinia: npmCdn.jsdelivr({
                 global: 'Pinia',
-                urls: [npmCdn({ path: 'dist/pinia.iife.prod.js' })],
-              },
-              'element-plus': {
-                kind: 'global',
+                path: 'dist/pinia.iife.prod.js',
+              }),
+              'element-plus': npmCdn.jsdelivr({
                 global: 'ElementPlus',
-                urls: [npmCdn({ path: 'dist/index.full.min.js' })],
-              },
-              'element-plus/dist/index.css': {
-                kind: 'resource',
-                url: npmCdn(),
-              },
+                path: 'dist/index.full.min.js',
+              }),
+            }
+          : undefined,
+      externalResources:
+        mode === 'external'
+          ? {
+              'element-plus/dist/index.css': npmCdn.jsdelivr({ loader: 'css' }),
             }
           : undefined,
     }),

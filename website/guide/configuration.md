@@ -9,27 +9,30 @@ monkey({
   userscript: { name: 'Example', match: ['https://songe.li/*'] },
   dev: { namePrefix: '[dev] ' },
   output: { script: 'example.user.js', meta: true },
-  dependencies: {
-    vue: {
-      kind: 'global',
+  externalGlobals: {
+    vue: npmCdn.jsdelivr({
       global: 'Vue',
-      urls: [npmCdn({ path: 'dist/vue.global.prod.js' })],
-    },
+      path: 'dist/vue.global.prod.js',
+    }),
+  },
+  externalResources: {
+    'normalize.css': npmCdn.jsdelivr({ loader: 'css' }),
   },
   css: { inject: 'auto' },
 });
 ```
 
-| Option         | Contract                                                  |
-| -------------- | --------------------------------------------------------- |
-| entry          | Required file relative to Vite root                       |
-| userscript     | Metadata object; grant is optional, none or a grant array |
-| dev.namePrefix | '[dev] ' by default; empty string disables it             |
-| output.script  | Package name plus .user.js; scoped names use hyphens      |
-| output.meta    | Omitted/false, true for inferred .meta.js, or a filename  |
-| assets         | Omit publicPath to inline; set publicPath for resources   |
-| dependencies   | Production-only global/resource descriptors               |
-| css.inject     | auto (default), gm, dom or false                          |
+| Option            | Contract                                                  |
+| ----------------- | --------------------------------------------------------- |
+| entry             | Required file relative to Vite root                       |
+| userscript        | Metadata object; grant is optional, none or a grant array |
+| dev.namePrefix    | '[dev] ' by default; empty string disables it             |
+| output.script     | Package name plus .user.js; scoped names use hyphens      |
+| output.meta       | Omitted/false, true for inferred .meta.js, or a filename  |
+| assets            | Omit publicPath to inline; set publicPath for resources   |
+| externalGlobals   | Production-only global libraries loaded with @require     |
+| externalResources | Production-only resources loaded with @resource           |
+| css.inject        | auto (default), gm, dom or false                          |
 
 Output paths must remain inside outDir. Metadata alignment is internal. Public option objects have named exported types.
 
@@ -62,11 +65,15 @@ Configure only userscript.grant: omit it for production detection and all suppor
 
 ## Dependencies and assets
 
-Global dependencies use `{ kind: 'global', global, urls }`. global is an identifier or dotted path. urls are ordered @require URLs; an empty array allows manual userscript.require. URLs can be strings or async functions receiving `{ name, version, importName, resolveName }`.
+`externalGlobals` maps import names to `GlobalDependency` objects: `{ global, urls }`. global is an identifier or dotted path. urls are ordered @require URLs; an empty array allows manual userscript.require. URLs can be strings or async functions receiving `{ name, version, importName, resolveName }`.
 
-Resource dependencies use `{ kind: 'resource', name?, url, loader? }`. Loaders are inferred from suffixes or specified as `'css' | 'json' | 'raw' | 'url'` or `{ entry: './src/load-resource.ts' }`. A module loader default-exports a browser function receiving ResourceLoaderContext (package fields, resourceName, resourceUrl, dynamic). Dependencies participate in bundling and permission detection. Async results are awaited; dynamic imports resolve a namespace with default.
+`externalResources` maps import names to `ResourceDependency` objects: `{ loader, url, name? }`. The required loader is `'css' | 'json' | 'raw' | 'url'`; it determines how the resource is loaded regardless of its extension or query suffix. For custom processing, import the resource with `raw` or `url` and handle it in application code. Dynamic imports resolve a namespace with a default export and reuse a cached promise.
 
-`npmCdn({ provider?, path? })` returns a callable `DependencyUrlResolver`. The provider defaults to `jsdelivr`; `unpkg` and `jsdelivr-fastly` are also supported. The path defaults to the resolved package file. It does not return a dependency descriptor.
+Both options are top-level fields with independent types; no `type` discriminator is needed. An import name cannot appear in both maps. These settings apply only to production builds; development uses local dependencies. The former `dependencies` option and `Dependency` union type have been removed.
+
+Use `npmCdn.jsdelivr({ global: 'Vue', path: 'dist/vue.global.prod.js' })` in `externalGlobals`, and `npmCdn.jsdelivr({ loader: 'css' })` in `externalResources`. The helper returns the corresponding complete configuration. Its options require exactly one of `global` and `loader`; missing or conflicting choices fail both type checking and runtime validation. `loader` accepts the four built-in names above. `npmCdn` is an object: select a CDN with its `jsdelivr`, `unpkg`, `jsdelivrFastly`, `cdnjs` or `npmmirror` method. All methods accept the same options, without a `provider` field; there is no default call. For cdnjs, `path` refers to a file in its library/version directory, which may differ from the npm package layout; see [CDN configuration](./cdn-and-minification).
+
+Omitting `path` uses Vite's `createIdResolver` during the build, following the current environment's aliases, export conditions and `mainFields`. An explicit `path` is relative to the npm package root and does not require an exported or locally installed file. Submodule imports use the root package name and installed version; aliases use the target npm package's identity. Local application files cannot be mapped to npm CDN URLs. See [CDN resolution](./cdn-and-minification) for details.
 
 `assets: { publicPath: 'https://example.com/releases/v1/' }` emits images, fonts, WASM and Worker module chunks as @resource entries. The directory URL must be absolute HTTP(S), without credentials, query or fragment. Upload assets before distribution. Explicit asset ?inline and ?raw retain their semantics.
 
@@ -95,18 +102,20 @@ const urlWorker = new Worker(new URL('./worker.ts', import.meta.url), {
 });
 ```
 
-Write Worker code as ESM, including static imports, dynamic imports and top-level await. Production builds run it as a Classic Worker with an isolated internal module registry. Dynamic imports retain deferred execution and module caching; cycles and live bindings are linked across chunks. The plugin owns the intermediate Worker format, so `worker.format` does not select the runtime format. Vite's Worker plugins and output naming options remain available.
+Explicit `?worker&inline` imports retain Vite's native Module Worker wrapper when the Vite output has one JavaScript chunk, no remaining module imports and all assets embedded. This path adds no registry or resource bridge. Top-level await and `import.meta` retain native semantics; no extra startup message buffering is provided, so code that installs listeners after asynchronous initialization must coordinate when messages are sent.
 
-| Asset mode         | Worker code                                            | Worker images, fonts and WASM                                     |
-| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------- |
-| `inline` (default) | Entire module graph embedded in the userscript         | Embedded resources                                                |
-| `resource`         | Module chunks emitted as `@resource`, loaded on demand | Emitted as `@resource`, prepared before the Worker entry executes |
+Other Workers use the plugin's adapter. Write their code as ESM, including static imports, dynamic imports and top-level await. Production builds run it as a Classic Worker with an isolated internal module registry. All chunks are read at startup and registered through one local function; registration and asset lookup do not add Worker globals. Dynamic imports retain deferred execution and module caching; cycles and live bindings are linked across chunks. The plugin owns the intermediate Worker format, so `worker.format` does not select the runtime format. Vite's Worker plugins and output naming options remain available.
+
+| Asset mode         | Worker code                                           | Worker images, fonts and WASM                                     |
+| ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `inline` (default) | Entire module graph embedded in the userscript        | Embedded resources                                                |
+| `resource`         | Module chunks emitted as `@resource`, read at startup | Emitted as `@resource`, prepared before the Worker entry executes |
 
 `?worker&inline` always embeds the Worker module graph; its internal assets still follow `assets.publicPath`. A single output script with embedded assets therefore uses the default `inline` mode. In resource mode, upload all emitted chunks and assets alongside the userscript. Worker output names can be customized through `worker.rolldownOptions.output`; converted modules retain Vite's filenames, including directories, hashes and extensions. Default resource output is flat.
 
 The parent userscript reads resource bytes with `GM_getResourceURL` and sends them through a private `MessageChannel` for each Worker. The Worker creates its own Blob URLs, so it does not need access to GM APIs or Blob URLs created in the userscript sandbox. Static resource imports, `?url`, `new URL('./asset', import.meta.url)` and WASM `?init` can use these local URLs. Resource mode requires `GM_getResourceURL`; include that grant when using explicit permissions.
 
-Messages sent immediately after construction are queued until the entry is ready. Initialization failures dispatch a Worker `error` event; later dynamic-import failures reject the import promise. Missing modules/resources do not fall back to network requests. Call `terminate()` when finished to release the Worker and its bridge.
+For Workers using the adapter, messages sent immediately after construction are queued until the entry is ready. Initialization failures dispatch a Worker `error` event; later dynamic-import failures reject the import promise. Missing modules/resources do not fall back to network requests. Call `terminate()` when finished to release the Worker and its bridge.
 
 Production `SharedWorker`, `?worker&url` and nested Workers are currently rejected. The asset bridge does not expose general GM APIs inside Workers. Development continues to use Vite's module server; the module registry is a production implementation. Browser CSP and userscript-manager restrictions still apply to Worker and Blob creation.
 

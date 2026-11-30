@@ -8,7 +8,9 @@ export interface WorkerDefinition {
   registerName: string;
   assetName: string;
   entry: string;
+  /** Inline module sources are JavaScript text. */
   modules: Record<string, WorkerFile>;
+  /** Inline asset sources are Base64-encoded bytes. */
   assets: Record<string, WorkerFile & { mime: string }>;
 }
 interface EncodedGraph extends Omit<WorkerBuildGraph, 'assets'> {

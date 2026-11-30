@@ -1,36 +1,40 @@
-import type { Dependency, PackageContext } from '../config/types.ts';
-import { getModuleRealInfo } from '../utils/pkg.ts';
+import type { GlobalDependency, PackageContext } from '../config/types.ts';
+import type { PackageResolver } from '../utils/pkg.ts';
+import { getNpmCdnPath } from '../npm-cdn.ts';
 
 export function getGlobalBindings(
-  dependencies: Readonly<Record<string, Dependency>>,
+  externalGlobals: Readonly<Record<string, GlobalDependency>>,
 ) {
   return Object.fromEntries(
-    Object.entries(dependencies).flatMap(([name, dependency]) =>
-      dependency.kind === 'global' ? [[name, dependency.global]] : [],
-    ),
+    Object.entries(externalGlobals).map(([name, dependency]) => [
+      name,
+      dependency.global,
+    ]),
   );
 }
 
 export async function collectRequireUrls(
-  dependencies: Readonly<Record<string, Dependency>>,
-  entry: string,
+  externalGlobals: Readonly<Record<string, GlobalDependency>>,
   used: ReadonlySet<string>,
+  resolvePackage: PackageResolver,
 ) {
   const urls: string[] = [];
-  for (const [moduleName, external] of Object.entries(dependencies)) {
-    if (external.kind !== 'global' || !used.has(moduleName)) continue;
-    let pkg: PackageContext | undefined;
-    for (const url of external.urls)
-      urls.push(
-        typeof url === 'string'
-          ? url
-          : await url(
-              (pkg ??= {
-                ...(await getModuleRealInfo(moduleName, entry)),
-                importName: moduleName,
-              }),
-            ),
-      );
+  for (const [moduleName, external] of Object.entries(externalGlobals)) {
+    if (!used.has(moduleName)) continue;
+    const packages = new Map<string | undefined, PackageContext>();
+    for (const url of external.urls) {
+      if (typeof url === 'string') {
+        urls.push(url);
+        continue;
+      }
+      const path = getNpmCdnPath(url);
+      let pkg = packages.get(path);
+      if (!pkg) {
+        pkg = await resolvePackage(moduleName, path);
+        packages.set(path, pkg);
+      }
+      urls.push(await url(pkg));
+    }
   }
   return urls;
 }

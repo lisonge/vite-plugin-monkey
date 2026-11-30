@@ -2,25 +2,17 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
-test('a resource loader is a bundled browser module, including dynamic import semantics', async ({
+test('application code can transform dynamically imported raw resources', async ({
   project,
 }) => {
   await project.write({
-    'node_modules/fixture-data/package.json': JSON.stringify({
-      name: 'fixture-data',
-      version: '1.0.0',
-      main: 'data.bin',
-    }),
-    'node_modules/fixture-data/data.bin': 'not JavaScript',
-    'loader.js': `import { GM_getResourceText } from '$'; export default ({resourceName}) => GM_getResourceText(resourceName).toUpperCase();`,
-    'main.js': `import('fixture-data').then(m=>globalThis.done(m.default));`,
+    'main.js': `import('fixture-data').then(m=>globalThis.done(m.default.toUpperCase()));`,
   });
   const result = await project.buildScript({
-    dependencies: {
+    externalResources: {
       'fixture-data': {
-        kind: 'resource',
         url: 'https://example.test/data.bin',
-        loader: { entry: './loader.js' },
+        loader: 'raw',
       },
     },
   });
@@ -151,30 +143,3 @@ test.for([false, true])(
     );
   },
 );
-
-test('static async resource loader resolves before its importer runs', async ({
-  project,
-}) => {
-  await project.write({
-    'node_modules/fixture-data/package.json': JSON.stringify({
-      name: 'fixture-data',
-      version: '1.0.0',
-      main: 'data.bin',
-    }),
-    'node_modules/fixture-data/data.bin': 'data',
-    'loader.js': 'export default async () => 42;',
-    'main.js': "import value from 'fixture-data'; globalThis.done(value);",
-  });
-  const result = await project.buildScript({
-    dependencies: {
-      'fixture-data': {
-        kind: 'resource',
-        url: 'https://example.test/data',
-        loader: { entry: './loader.js' },
-      },
-    },
-  });
-  const done = Promise.withResolvers<number>();
-  vm.runInNewContext(result.code, { done: done.resolve });
-  assert.equal(await done.promise, 42);
-});

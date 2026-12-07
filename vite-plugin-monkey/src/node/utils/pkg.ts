@@ -116,7 +116,12 @@ export const getModuleRealInfo = async (importName: string, entry: string) => {
     return n;
   })();
   let version: string | undefined = undefined;
-  const nameList = nameNoQuery.split('/');
+  // Only the package root carries the real name and version. A subpath such as
+  // `preact/hooks` can ship a package.json of its own (with another version),
+  // so the lookup must not stop there.
+  const nameList = nameNoQuery
+    .split('/')
+    .slice(0, isScopePkg(nameNoQuery) ? 2 : 1);
   let name = nameNoQuery;
   while (nameList.length > 0) {
     name = nameList.join('/');

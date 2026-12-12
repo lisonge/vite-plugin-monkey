@@ -15,16 +15,18 @@ monkey({ entry: 'main.ts', userscript: () => ({ name: 'Dynamic' }) });
 import monkey from '../../src/node/index.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import type { NativeGlobalsSource } from '../../src/node/index.ts';
-expectTypeOf<NativeGlobalsSource>().toEqualTypeOf<'iframe' | 'core-js-pure'>();
+expectTypeOf<NativeGlobalsSource>().toEqualTypeOf<'iframe' | 'polyfill'>();
 monkey({ entry: 'main.ts', nativeGlobals: ['Map', 'XMLHttpRequest'] });
 monkey({
   entry: 'main.ts',
   nativeGlobals: ['Map'],
-  nativeGlobalsSource: 'core-js-pure',
+  nativeGlobalsSource: 'polyfill',
 });
 // @ts-expect-error nativeGlobals accepts a list of names
 monkey({ entry: 'main.ts', nativeGlobals: 'Map' });
-// @ts-expect-error core-js mutates globals; the supported source is core-js-pure
+// @ts-expect-error use the polyfill source instead of the former package name
+monkey({ entry: 'main.ts', nativeGlobalsSource: 'core-js-pure' });
+// @ts-expect-error package names are invalid sources
 monkey({ entry: 'main.ts', nativeGlobalsSource: 'core-js' });
 import type { GM } from '$';
 import type { Plugin } from 'vite';

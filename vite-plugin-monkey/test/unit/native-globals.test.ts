@@ -8,7 +8,7 @@ import {
 } from '../../src/node/native-globals/inject.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
-import { coreJsEntry } from '../../src/node/native-globals/config.ts';
+import { resolvePolyfill } from '../../src/node/native-globals/polyfill.ts';
 
 test('additional core-js entries export callable globals rather than method namespaces', () => {
   const require = createRequire(import.meta.url);
@@ -31,9 +31,10 @@ test('additional core-js entries export callable globals rather than method name
     'setImmediate',
     'clearImmediate',
   ]) {
-    const entry = coreJsEntry(name);
-    assert.ok(entry, name);
-    assert.equal(typeof require(entry), 'function', name);
+    const polyfill = resolvePolyfill(name);
+    assert.ok(polyfill, name);
+    assert.equal(polyfill.importName, 'default', name);
+    assert.equal(typeof require(polyfill.entry), 'function', name);
   }
   for (const name of [
     'Object',
@@ -46,7 +47,7 @@ test('additional core-js entries export callable globals rather than method name
     'fetch',
     'document',
   ])
-    assert.equal(coreJsEntry(name), undefined, name);
+    assert.equal(resolvePolyfill(name), undefined, name);
 });
 
 function inject(code: string) {
@@ -143,6 +144,7 @@ test.for([
   { nativeGlobals: ['window.Map'] },
   { nativeGlobals: ['class'] },
   { nativeGlobalsSource: 'core-js' },
+  { nativeGlobalsSource: 'core-js-pure' },
 ])(
   'rejects invalid native globals options: %j',
   async (options, { project }) => {

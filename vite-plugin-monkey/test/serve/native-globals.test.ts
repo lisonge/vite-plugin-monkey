@@ -9,7 +9,7 @@ test('core-js-pure includes are merged and deduplicated without changing other o
   const { server, origin } = await project.serve(
     {
       nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest'],
-      nativeGlobalsSource: 'core-js-pure',
+      nativeGlobalsSource: 'polyfill',
     },
     {
       optimizeDeps: {
@@ -47,7 +47,7 @@ test('iframe-only names need no core-js-pure dependency or optimizer entries', a
   await project.write({ 'main.js': 'console.log(new XMLHttpRequest());' });
   const { server, origin } = await project.serve({
     nativeGlobals: ['console', 'XMLHttpRequest', 'Object', 'Array', 'Math'],
-    nativeGlobalsSource: 'core-js-pure',
+    nativeGlobalsSource: 'polyfill',
   });
   assert.equal(server.config.optimizeDeps.include?.length ?? 0, 0);
   const provider = await (
@@ -64,7 +64,7 @@ test.for(['core-js-pure', 'core-js-pure/actual', 'core-js-pure/actual/map'])(
     await project.linkDependencies(['core-js-pure']);
     await assert.rejects(
       project.serve(
-        { nativeGlobals: ['Map'], nativeGlobalsSource: 'core-js-pure' },
+        { nativeGlobals: ['Map'], nativeGlobalsSource: 'polyfill' },
         { optimizeDeps: { exclude: [exclude] } },
       ),
       /optimizeDeps.exclude/,
@@ -79,7 +79,7 @@ test('missing optional core-js-pure gives an installation hint', async ({
   await assert.rejects(
     project.serve({
       nativeGlobals: ['Map'],
-      nativeGlobalsSource: 'core-js-pure',
+      nativeGlobalsSource: 'polyfill',
     }),
     /pnpm add core-js-pure/,
   );

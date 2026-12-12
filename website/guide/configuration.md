@@ -35,7 +35,7 @@ monkey({
 | externalImports   | Build-only static and dynamic import mappings to ESM URLs         |
 | cssInject         | Function or callable JS expression string. Defaults to GM_addStyle with a DOM fallback. |
 | nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
-| nativeGlobalsSource | `'iframe'` (default) or `'core-js-pure'` |
+| nativeGlobalsSource | `'iframe'` (default) or `'polyfill'` |
 
 Output paths must remain inside outDir. Metadata alignment is internal. Public option objects have named exported types.
 
@@ -56,7 +56,7 @@ The default `nativeGlobalsSource: 'iframe'` obtains these values from one shared
 
 In development and production, the plugin injects one named import from a shared virtual module, containing only names with unbound references. Local declarations (including `class Map {}`), imports and parameters retain their scope. Property access such as `window.Map` is unchanged. The plugin does not replace the host page's globals. Development also covers the Vite client and optimized dependencies; production initializes the replacements before its module loader.
 
-For the alternative implementation, install `core-js-pure` in your project:
+With `nativeGlobalsSource: 'polyfill'`, the plugin prefers a compatible implementation for each name and falls back to the shared iframe when no suitable mapping exists. The current implementation uses `core-js-pure`. Install it in your project if any configured name has a mapping.
 
 ```sh
 pnpm add core-js-pure
@@ -66,13 +66,13 @@ pnpm add core-js-pure
 monkey({
   entry: 'src/main.ts',
   nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest', 'fetch'],
-  nativeGlobalsSource: 'core-js-pure',
+  nativeGlobalsSource: 'polyfill',
 });
 ```
 
-The plugin handles CommonJS conversion and merges only the required core-js-pure entries into `optimizeDeps.include`, preserving existing entries and removing duplicates. Conflicting `optimizeDeps.exclude` entries produce an error. The dependency is unnecessary when using iframe or when every configured name comes from iframe; the plugin does not install it automatically.
+In this example, `Map` and `Set` come from `core-js-pure`. The shared iframe supplies `console`, `XMLHttpRequest`, and `fetch`. Globals such as `Object`, `Array`, and `String` also use the iframe because their package entries only export method namespaces. If every name has a mapping, the plugin skips iframe creation. If all names come from the iframe, you can skip installing `core-js-pure`.
 
-The `core-js-pure` source prefers mapped entries that can replace the complete global, including collections, Promise, Symbol, Number, typed arrays, URL, iterators, resource management, AggregateError, SuppressedError, DOMException, parseInt, parseFloat, atob, btoa, timers, and structuredClone. Names without a suitable entry, such as `console`, `XMLHttpRequest`, and `fetch`, come from the same shared iframe instead of producing a configuration error. Entries such as `Object`, `Array`, and `String` export method namespaces rather than complete constructors, so these names also use iframe. Configurations using only core-js-pure entries do not create an iframe.
+If a mapped entry cannot be resolved, the plugin reports an error with installation instructions. It never installs dependencies automatically. The plugin handles CommonJS conversion and merges only the required `core-js-pure` entries into `optimizeDeps.include`, preserving existing entries and removing duplicates. Conflicting `optimizeDeps.exclude` entries produce an error.
 
 core-js-pure is a compatibility implementation and may reuse existing native capabilities; it is not a fresh browser realm. Its own modules and shared development prebundle helpers are excluded from injection to avoid initialization cycles.
 

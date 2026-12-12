@@ -4,7 +4,7 @@ export type Grant = GrantType;
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
 export type CssInject = string | ((css: string) => void);
-export type NativeGlobalsSource = 'iframe' | 'core-js-pure';
+export type NativeGlobalsSource = 'iframe' | 'polyfill';
 export interface PackageContext {
   name: string;
   version: string;
@@ -57,6 +57,6 @@ export interface MonkeyOptions {
   cssInject?: CssInject;
   /** Replace unbound references with imports from a shared native-globals module. */
   nativeGlobals?: string[];
-  /** Defaults to 'iframe'; 'core-js-pure' uses iframe for names without a compatible entry. */
+  /** Defaults to 'iframe'. 'polyfill' falls back to iframe for names without a compatible entry. */
   nativeGlobalsSource?: NativeGlobalsSource;
 }

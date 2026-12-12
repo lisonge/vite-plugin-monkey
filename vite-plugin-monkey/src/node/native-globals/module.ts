@@ -1,5 +1,5 @@
 import type { NativeGlobalsSource } from '../config/types.ts';
-import { coreJsEntry, coreJsExport } from './config.ts';
+import { resolvePolyfill } from './polyfill.ts';
 
 export function nativeGlobalsModule(
   names: readonly string[],
@@ -8,10 +8,10 @@ export function nativeGlobalsModule(
   const exports: string[] = [];
   const iframeNames: string[] = [];
   for (const name of names) {
-    const entry = source === 'core-js-pure' ? coreJsEntry(name) : undefined;
-    if (entry)
+    const polyfill = source === 'polyfill' ? resolvePolyfill(name) : undefined;
+    if (polyfill)
       exports.push(
-        `export { ${coreJsExport(name)} as ${name} } from ${JSON.stringify(entry)};`,
+        `export { ${polyfill.importName} as ${name} } from ${JSON.stringify(polyfill.entry)};`,
       );
     else iframeNames.push(name);
   }

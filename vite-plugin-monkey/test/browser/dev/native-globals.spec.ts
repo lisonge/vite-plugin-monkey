@@ -27,7 +27,7 @@ test('all newly audited exports work through dependency optimization without an 
       'compositeKey',
       'compositeSymbol',
     ],
-    nativeGlobalsSource: 'core-js-pure',
+    nativeGlobalsSource: 'polyfill',
   });
   expect(
     server.config.optimizeDeps.include?.filter(
@@ -49,7 +49,7 @@ test('all newly audited exports work through dependency optimization without an 
   expect(diagnostics.errors).toEqual([]);
 });
 
-for (const source of ['iframe', 'core-js-pure'] as const) {
+for (const source of ['iframe', 'polyfill'] as const) {
   test(`${source} protects the Vite client, optimized dependencies and CSS HMR`, async ({
     project,
     page,
@@ -69,8 +69,7 @@ if (import.meta.hot) import.meta.hot.accept();`,
       }),
       'node_modules/fixture-dependency/index.cjs': `exports.read = () => new Map([['value', 'native globals work']]).get('value');`,
     });
-    if (source === 'core-js-pure')
-      await project.linkDependencies(['core-js-pure']);
+    if (source === 'polyfill') await project.linkDependencies(['core-js-pure']);
     const { origin } = await project.serve(
       { nativeGlobals: ['Map', 'Set', 'Object'], nativeGlobalsSource: source },
       {
@@ -104,7 +103,7 @@ if (import.meta.hot) import.meta.hot.accept();`,
   });
 }
 
-for (const source of ['iframe', 'core-js-pure'] as const) {
+for (const source of ['iframe', 'polyfill'] as const) {
   test(`${source} provides console, XHR and bound Window methods`, async ({
     project,
     page,
@@ -121,8 +120,7 @@ xhr.open('GET', ${JSON.stringify(host + '/xhr')});
 xhr.onload = () => { document.body.dataset.xhr = String(xhr.status); };
 xhr.send();`,
     });
-    if (source === 'core-js-pure')
-      await project.linkDependencies(['core-js-pure']);
+    if (source === 'polyfill') await project.linkDependencies(['core-js-pure']);
     const { origin } = await project.serve({
       nativeGlobals: [
         'Map',

@@ -42,7 +42,7 @@ test('a retained core-js import does not initialize unused iframe globals', asyn
   await project.write({ 'main.js': 'globalThis.result = new Map();' });
   const script = await project.buildScript({
     nativeGlobals: ['Map', 'XMLHttpRequest'],
-    nativeGlobalsSource: 'core-js-pure',
+    nativeGlobalsSource: 'polyfill',
   });
   assert.doesNotMatch(
     script.code,
@@ -60,7 +60,7 @@ test('iframe-only selections bypass the core-js bundle', async ({
   const direct = await project.buildScript(options);
   const fallback = await project.buildScript({
     ...options,
-    nativeGlobalsSource: 'core-js-pure',
+    nativeGlobalsSource: 'polyfill',
   });
   assert.match(direct.code, /XMLHttpRequest/);
   assert.equal(fallback.code, direct.code);

@@ -74,7 +74,7 @@ export async function renderScript(
       nativeGlobals,
     );
     // Imports in user modules refer to nativeName. Bind free references in the
-    // generated loader too, without changing either the page or core-js itself.
+    // generated loader too, without changing the page or the polyfills.
     if (runtimeNames.size || imported.size) {
       const initializer = await buildNativeGlobals(
         nativeGlobals.filter(

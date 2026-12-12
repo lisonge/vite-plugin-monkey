@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 import type { NativeGlobalsSource } from '../config/types.ts';
-import {
-  coreJsEntry,
-  nativeGlobalsId,
-  resolvedNativeGlobalsId,
-} from './config.ts';
+import { nativeGlobalsId, resolvedNativeGlobalsId } from './config.ts';
 import { iframeGlobalsExpression, nativeGlobalsModule } from './module.ts';
+import { resolvePolyfill } from './polyfill.ts';
 
 /** Initialize before the userscript module registry, which itself uses globals. */
 export async function buildNativeGlobals(
@@ -14,7 +11,7 @@ export async function buildNativeGlobals(
   source: NativeGlobalsSource,
   root: string,
 ) {
-  if (source === 'iframe' || !names.some(coreJsEntry))
+  if (source === 'iframe' || !names.some(resolvePolyfill))
     return iframeGlobalsExpression(names);
   const output = await build({
     root,

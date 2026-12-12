@@ -3,10 +3,7 @@ import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from '../support/fixture.ts';
-import {
-  coreJsEntry,
-  coreJsExport,
-} from '../../src/node/native-globals/config.ts';
+import { resolvePolyfill } from '../../src/node/native-globals/polyfill.ts';
 
 const require = createRequire(import.meta.url);
 const root = path.dirname(require.resolve('core-js-pure/package.json'));
@@ -109,7 +106,7 @@ test('public core-js entry families are all accounted for by the audit', () => {
     .map((name) => 'core-js-pure/actual/typed-array/' + name.slice(0, -3))
     .sort();
   assert.deepEqual(
-    globals['typed-array'].map(coreJsEntry).sort(),
+    globals['typed-array'].map((name) => resolvePolyfill(name)?.entry).sort(),
     typedEntries,
   );
   const constructors = readdirSync(path.join(root, 'actual'), {
@@ -137,14 +134,12 @@ test('all audited globals have usable public exports', () => {
   ] as const) {
     for (const names of Object.values(families))
       for (const name of names) {
-        const entry = coreJsEntry(name);
-        assert.ok(entry, name);
+        const polyfill = resolvePolyfill(name);
+        assert.ok(polyfill, name);
+        const { entry, importName } = polyfill;
         assert.ok(entry.startsWith(`core-js-pure/${tier}/`), name);
         const module = require(entry);
-        const value =
-          coreJsExport(name) === 'default'
-            ? module
-            : module[coreJsExport(name)];
+        const value = importName === 'default' ? module : module[importName];
         assert.equal(
           typeof value,
           ['JSON', 'Reflect', 'globalThis', 'self'].includes(name)
@@ -161,7 +156,7 @@ test('JSON and Reflect retain native methods; error exports are constructors', (
     ['JSON', JSON],
     ['Reflect', Reflect],
   ] as const) {
-    const value = require(coreJsEntry(name)!);
+    const value = require(resolvePolyfill(name)!.entry);
     for (const key of Object.getOwnPropertyNames(native))
       assert.equal(
         typeof value[key],
@@ -169,7 +164,7 @@ test('JSON and Reflect retain native methods; error exports are constructors', (
         `${name}.${String(key)}`,
       );
   }
-  const errors = require(coreJsEntry('Error')!);
+  const errors = require(resolvePolyfill('Error')!.entry);
   for (const name of globals.error) {
     const cause = {};
     const error = new errors[name]('message', { cause });
@@ -178,6 +173,6 @@ test('JSON and Reflect retain native methods; error exports are constructors', (
     assert.equal(error.cause, cause);
     assert.ok(error instanceof errors[name]);
   }
-  assert.equal(require(coreJsEntry('globalThis')!), globalThis);
-  assert.equal(require(coreJsEntry('self')!), globalThis);
+  assert.equal(require(resolvePolyfill('globalThis')!.entry), globalThis);
+  assert.equal(require(resolvePolyfill('self')!.entry), globalThis);
 });

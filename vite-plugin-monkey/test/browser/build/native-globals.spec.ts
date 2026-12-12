@@ -28,7 +28,7 @@ test('all newly audited exports survive bundling and minification without an ifr
         'compositeKey',
         'compositeSymbol',
       ],
-      nativeGlobalsSource: 'core-js-pure',
+      nativeGlobalsSource: 'polyfill',
     },
     { build: { minify: true } },
   );
@@ -41,8 +41,8 @@ test('all newly audited exports survive bundling and minification without an ifr
   expect(diagnostics.errors).toEqual([]);
 });
 
-for (const mode of ['iframe', 'core-js-pure', 'mixed'] as const) {
-  const source = mode === 'mixed' ? 'core-js-pure' : mode;
+for (const mode of ['iframe', 'polyfill', 'mixed'] as const) {
+  const source = mode === 'mixed' ? 'polyfill' : mode;
   for (const dynamic of [false, true]) {
     test(`${mode} protects ${dynamic ? 'split' : 'single'} production output on a polluted page`, async ({
       project,
@@ -81,7 +81,7 @@ export const read = () => new Map([['value', new Set([value()]).values().next().
         }),
         'node_modules/fixture-dependency/index.cjs': `exports.value = () => new Map([['value', 'ok']]).get('value');`,
       });
-      if (source === 'core-js-pure')
+      if (source === 'polyfill')
         await project.linkDependencies(['core-js-pure']);
       const script = await project.buildScript(
         {
@@ -121,7 +121,7 @@ export const read = () => new Map([['value', new Set([value()]).values().next().
       await expect(page.locator('body')).toHaveAttribute('data-result', 'ok');
       expect(await page.evaluate(() => window.Map.name)).toBe('LegacyMap');
       expect(await page.locator('iframe').count()).toBe(
-        mode === 'core-js-pure' ? 0 : 1,
+        mode === 'polyfill' ? 0 : 1,
       );
       if (mode === 'mixed') {
         await expect(page.locator('body')).toHaveAttribute('data-fetch', '200');

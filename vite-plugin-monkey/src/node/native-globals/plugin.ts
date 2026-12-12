@@ -1,21 +1,19 @@
-import { createRequire } from 'node:module';
-import path from 'node:path';
 import { normalizePath, type Plugin, type Rolldown } from 'vite';
 import type { PluginFactory } from '../vite/types.ts';
 import type { NormalizedConfig } from '../config/resolved.ts';
 import {
-  coreJsEntry,
   nativeGlobalsBootstrapId,
   nativeGlobalsId,
   resolvedNativeGlobalsId,
 } from './config.ts';
 import { injectNativeGlobals, nativeGlobalsFilter } from './inject.ts';
 import { nativeGlobalsModule } from './module.ts';
+import { polyfillModulePattern, resolvePolyfillEntries } from './polyfill.ts';
 
 function eligible(code: string, id: string, filter: RegExp) {
   return (
     !id.startsWith(resolvedNativeGlobalsId) &&
-    !/\/node_modules\/core-js(?:-pure)?\//.test(normalizePath(id)) &&
+    !polyfillModulePattern.test(normalizePath(id)) &&
     (id.startsWith('\0') || /\.(?:[cm]?[jt]sx?|vue|svelte)(?:$|\?)/.test(id)) &&
     !/[?&]type=style(?:&|$)/.test(id) &&
     // Escaped identifier spellings are resolved by the parser as well.
@@ -61,37 +59,16 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
         if (!config.nativeGlobals.length) return;
         filter = nativeGlobalsFilter(config.nativeGlobals);
         entries =
-          config.nativeGlobalsSource === 'core-js-pure'
-            ? [
-                ...new Set(
-                  config.nativeGlobals.flatMap(
-                    (name) => coreJsEntry(name) ?? [],
-                  ),
-                ),
-              ]
+          config.nativeGlobalsSource === 'polyfill'
+            ? resolvePolyfillEntries(config.nativeGlobals, userConfig.root)
             : [];
-        if (entries.length) {
-          const require = createRequire(
-            path.resolve(userConfig.root ?? '', 'package.json'),
-          );
-          for (const entry of entries) {
-            try {
-              require.resolve(entry);
-            } catch (cause) {
-              throw new Error(
-                `[plugin-monkey] Cannot resolve ${entry} from the project. Install core-js-pure with: pnpm add core-js-pure`,
-                { cause },
-              );
-            }
-          }
-        }
         if (building) return;
         const optimize = (userConfig.optimizeDeps ??= {});
         if (entries.length)
           optimize.include = [
             ...new Set([...(optimize.include ?? []), ...entries]),
           ];
-        // Inject before prebundling so core-js internals stay excluded even when
+        // Inject before prebundling so polyfill internals stay excluded even when
         // the optimizer places them in shared chunks with other dependencies.
         const optimizer: Rolldown.Plugin = {
           name: 'plugin-monkey:native-globals-deps',
@@ -100,8 +77,7 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
           transform: {
             order: 'post',
             handler(code, id) {
-              // Shared core-js helpers must initialize before the provider that
-              // imports their exports, just like core-js's own modules.
+              // Shared helpers must initialize before the polyfills that import them.
               if (entries.length && id === '\0rolldown/runtime.js') return;
               if (!eligible(code, id, filter)) return;
               return injectNativeGlobals(

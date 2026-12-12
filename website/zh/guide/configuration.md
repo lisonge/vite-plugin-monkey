@@ -35,7 +35,7 @@ monkey({
 | externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
 | cssInject         | 函数或可调用的 JS 表达式字符串，默认优先使用 GM_addStyle |
 | nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
-| nativeGlobalsSource | `'iframe'`（默认）或 `'core-js-pure'` |
+| nativeGlobalsSource | `'iframe'`（默认）或 `'polyfill'` |
 
 输出文件名必须位于 outDir 内。注释使用统一内部对齐。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
@@ -56,7 +56,7 @@ monkey({
 
 开发和生产模式都会从共享虚拟模块注入一行具名导入，只包含存在未绑定引用的名字。本地声明（包括 `class Map {}`）、导入和参数保留原有作用域；`window.Map` 等属性访问不会被改写，也不会替换宿主页面的全局对象。开发模式同时处理 Vite client 和预构建依赖；生产模式在模块加载器启动前初始化替换对象。
 
-使用另一种实现时，需要在用户项目中安装 `core-js-pure`：
+设置 `nativeGlobalsSource: 'polyfill'` 后，插件会为每个名称优先选择兼容实现，没有合适映射时回退到共享 iframe。当前的兼容实现由 `core-js-pure` 提供。如果配置的名称中有对应映射，请在项目中安装该包。
 
 ```sh
 pnpm add core-js-pure
@@ -66,13 +66,13 @@ pnpm add core-js-pure
 monkey({
   entry: 'src/main.ts',
   nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest', 'fetch'],
-  nativeGlobalsSource: 'core-js-pure',
+  nativeGlobalsSource: 'polyfill',
 });
 ```
 
-插件负责 CommonJS 转换，并向 `optimizeDeps.include` 追加实际使用的 core-js-pure 入口、保留已有配置并去重。如果 `optimizeDeps.exclude` 排除了所需依赖，会明确报错。iframe 模式以及全部名称都从 iframe 获取时不需要安装这个包，插件也不会自动安装。
+上例中的 `Map` 和 `Set` 来自 `core-js-pure`，`console`、`XMLHttpRequest` 和 `fetch` 来自同一个 iframe。`Object`、`Array`、`String` 等入口只导出方法集合，无法替换完整构造函数，因此也从 iframe 获取。如果所有名称都有映射，插件就不会创建 iframe。如果所有名称都从 iframe 获取，则无需安装 `core-js-pure`。
 
-`core-js-pure` 模式优先使用插件映射的可直接替换入口，包括集合、Promise、Symbol、Number、类型化数组、URL、迭代器、资源管理、AggregateError、SuppressedError、DOMException、parseInt、parseFloat、atob、btoa、定时器、structuredClone 等。没有合适入口的名称（例如 `console`、`XMLHttpRequest`、`fetch`）统一从同一个 iframe 获取，不再因名称不在映射表中报错。`Object`、`Array`、`String` 等入口导出方法集合，不能替换完整构造函数，因此也从 iframe 获取。仅使用 core-js-pure 入口时不会创建 iframe。
+如果名称已有映射但无法解析对应入口，插件会报错并提示安装命令，不会自动安装依赖。插件负责 CommonJS 转换，并向 `optimizeDeps.include` 追加实际使用的 `core-js-pure` 入口、保留已有配置并去重。如果 `optimizeDeps.exclude` 排除了所需依赖，也会报错。
 
 core-js-pure 是兼容实现，可能复用环境已有的原生能力，不等同于新的浏览器执行环境。它及其开发预构建共享辅助代码不参与变量注入，以避免初始化循环。
 

@@ -1,7 +1,7 @@
 export const getSafeIdentifier = (
   prefix: string,
   code: string | ReadonlySet<string>,
-  others?: string[],
+  others?: readonly string[],
   decimalSuffix = false,
 ): string => {
   let n = 0;

@@ -1,10 +1,9 @@
-import type { Plugin, UserConfig } from 'vite';
+import type { PluginFactory } from '../types.ts';
+import type { UserConfig } from 'vite';
 import type { MonkeyContext } from '../../config/context.ts';
 import { assetMarker } from '../../assets/resolve.ts';
 
-export const configFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const configFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   return {
     name: 'plugin-monkey:config',

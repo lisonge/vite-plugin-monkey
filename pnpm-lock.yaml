@@ -194,6 +194,9 @@ catalogs:
     '@vitest/coverage-v8':
       specifier: 5.0.1
       version: 5.0.1
+    core-js-pure:
+      specifier: ^3.51.0
+      version: 3.51.0
     element-plus:
       specifier: ^2.13.7
       version: 2.13.7
@@ -352,6 +355,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.1(vitest@5.0.1)
+      core-js-pure:
+        specifier: 'catalog:'
+        version: 3.51.0
       element-plus:
         specifier: 'catalog:'
         version: 2.13.7(typescript@6.0.2)(vue@3.5.42(typescript@6.0.2))
@@ -2072,6 +2078,9 @@ packages:
   copy-anything@3.0.5:
     resolution: {integrity: sha512-yCEafptTtb4bk7GLEQoM8KVJpxAfdBJYaXyzQEgQQQgYrZiDp8SJmGKlYza6CYjEDNstAdNdKA3UuoULlEbS6w==}
     engines: {node: '>=12.13'}
+
+  core-js-pure@3.51.0:
+    resolution: {integrity: sha512-NE4SFDJ+qzQeqHG2vVSNwopzS6zZNPYJ5kinIqs+OofTqGzOmICgT89E/yvS9XY7rwb3eU1utWXTJ9nVFqv74A==}
 
   cose-base@1.0.3:
     resolution: {integrity: sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg==}
@@ -5182,6 +5191,8 @@ snapshots:
   copy-anything@3.0.5:
     dependencies:
       is-what: 4.1.16
+
+  core-js-pure@3.51.0: {}
 
   cose-base@1.0.3:
     dependencies:

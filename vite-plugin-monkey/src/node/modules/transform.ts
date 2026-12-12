@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
 import { moduleRunnerTransform, parseSync, Visitor, type ESTree } from 'vite';
 import { moduleIdentifiers, moduleNames } from './names.ts';
-import { isNativeImport, staticImportSpecifier } from '../utils/imports.ts';
+import { isNativeImport, staticString } from '../utils/imports.ts';
 
 interface ImportBinding {
   namespace: boolean;
@@ -60,8 +60,7 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
       if (!depth && node.await) asynchronous = true;
     },
     ImportExpression(node) {
-      if (!isNativeImport(staticImportSpecifier(node.source)))
-        needsRegistry = true;
+      if (!isNativeImport(staticString(node.source))) needsRegistry = true;
     },
     MetaProperty(node) {
       if (node.meta.name === 'import')
@@ -223,7 +222,7 @@ export async function transformModule(
       }
       if (!isCall(node, names.helpers.dynamicImport)) return;
       const argument = node.arguments[0];
-      const specifier = staticImportSpecifier(argument);
+      const specifier = staticString(argument);
       if (specifier == null)
         throw new Error(
           `[plugin-monkey] Module output requires a statically known import in ${filename}`,

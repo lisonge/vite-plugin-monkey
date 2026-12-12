@@ -252,6 +252,8 @@ test('resource Workers require permissions while inline Workers permit grant non
   });
   assert.match(script.code, /@grant\s+none/);
   assert.equal(resources(script.code).size, 0);
+  assert.match(script.code, /MessageChannel/);
+  assert.doesNotMatch(script.code, /GM_getResourceURL|AbortController|fetch\(/);
   assert.deepEqual(
     output.map((item) => item.fileName),
     ['worker.user.js'],

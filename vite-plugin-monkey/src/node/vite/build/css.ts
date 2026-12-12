@@ -1,7 +1,7 @@
+import type { PluginFactory } from '../types.ts';
 import MagicString from 'magic-string';
 import fs from 'node:fs/promises';
 import type { Rolldown } from 'vite';
-import type { Plugin } from 'vite';
 import { getProgramImportNodes } from '../../utils/imports.ts';
 import { getSafeIdentifier, getUpperCaseName } from '../../utils/code.ts';
 import type { MonkeyContext } from '../../config/context.ts';
@@ -40,9 +40,7 @@ import { _css } from '${cssModuleId}';
 export default undefined;
 `.trimStart();
 
-export const cssFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const cssFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   const resolveCssImport = async (
     pluginContext: Rolldown.TransformPluginContext,

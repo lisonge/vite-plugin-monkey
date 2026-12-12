@@ -4,12 +4,21 @@ import type { Rolldown } from 'vite';
 import { grantNames, gmIdentifiers } from './names.ts';
 import path from 'node:path';
 
+const identifiers = new Set<string>(
+  grantNames.filter((name) => !name.includes('.')),
+);
+const members = new Set<string>(
+  grantNames.filter((name) => name.includes('.')),
+);
+
 export const collectGrant = (
   context: Rolldown.PluginContext,
   chunks: Rolldown.OutputChunk[],
   injectCssCode: string | undefined,
 ): Set<string> => {
-  const codes = new Map<string, string>();
+  const codes = new Map<string, { filename: string; ast?: ESTree.Program }>();
+  const parse = (code: string) =>
+    context.parse(code, { preserveParens: false });
   const exportedApis = new Map<string, Map<string, string>>();
   const apiNames = new Set<string>([
     'GM',
@@ -17,28 +26,23 @@ export const collectGrant = (
     'unsafeWindow',
     ...gmIdentifiers,
   ]);
-  if (injectCssCode) {
-    codes.set(injectCssCode, '');
-  }
+  if (injectCssCode) codes.set(injectCssCode, { filename: '' });
   for (const chunk of chunks) {
-    {
-      // https://github.com/lisonge/vite-plugin-monkey/issues/166
-      const modules = Object.values(chunk.modules);
-      modules.forEach((m) => {
-        const code = m.code;
-        if (code) {
-          codes.set(code, chunk.fileName ?? '');
-        }
-      });
-    }
-    codes.set(chunk.code, chunk.fileName ?? '');
+    const filename = chunk.fileName;
+    // https://github.com/lisonge/vite-plugin-monkey/issues/166
+    for (const { code } of Object.values(chunk.modules))
+      if (code) codes.set(code, { filename });
+    const ast = parse(chunk.code);
+    codes.set(chunk.code, { filename, ast });
     // Preserve the identity of guarded $ exports when Vite puts them in a separate chunk.
-    const ast = context.parse(chunk.code, { preserveParens: false });
+    const declarations = ast.body.filter(
+      (node) => node.type === 'ExportNamedDeclaration',
+    );
+    if (!declarations.length) continue;
     const { resolve } = createApiResolver(ast);
     const exports = new Map<string, string>();
-    for (const statement of ast.body) {
-      if (statement.type !== 'ExportNamedDeclaration' || statement.source)
-        continue;
+    for (const statement of declarations) {
+      if (statement.source) continue;
       for (const specifier of statement.specifiers) {
         const api = resolve(specifier.local);
         if (api && apiNames.has(api))
@@ -50,26 +54,11 @@ export const collectGrant = (
           );
       }
     }
-    exportedApis.set(chunk.fileName ?? '', exports);
+    exportedApis.set(filename, exports);
   }
-  const unusedMembers = new Set<string>(
-    grantNames.filter((s) => s.includes(`.`)),
-  );
-  const unusedIdentifiers = new Set<string>(
-    grantNames.filter((s) => !s.includes(`.`)),
-  );
   const usedGm = new Set<string>();
-  const matchIdentifier = (name: string): boolean => {
-    if (unusedIdentifiers.has(name)) {
-      usedGm.add(name);
-      unusedIdentifiers.delete(name);
-      return true;
-    }
-    return false;
-  };
-  for (const [code, filename] of codes) {
+  for (const [code, { filename, ast = parse(code) }] of codes) {
     if (!code.trim()) continue;
-    const ast = context.parse(code, { preserveParens: false });
     const { resolve: resolveApi, declarations: ignoredIdentifiers } =
       createApiResolver(ast, (source, name) => {
         const target = source.startsWith('.')
@@ -138,24 +127,23 @@ export const collectGrant = (
             );
           return;
         }
-        if (object === 'userWindow') {
-          if (matchIdentifier(property)) return;
+        if (object === 'userWindow' && identifiers.has(property)) {
+          usedGm.add(property);
+          return;
         }
         const namespace = object === 'userWindow' ? 'window' : object;
         const name = namespace + '.' + property;
-        if (unusedMembers.delete(name)) usedGm.add(name);
+        if (members.has(name)) usedGm.add(name);
       },
       Identifier(node) {
         // only one layer
         if (!ignoredIdentifiers.has(node)) {
           const name = resolveApi(node);
-          if (name) matchIdentifier(name);
+          if (name && identifiers.has(name)) usedGm.add(name);
         }
       },
     }).visit(ast);
-    if (unusedMembers.size == 0 && unusedIdentifiers.size == 0) {
-      break;
-    }
+    if (usedGm.size === grantNames.length) break;
   }
   return usedGm;
 };

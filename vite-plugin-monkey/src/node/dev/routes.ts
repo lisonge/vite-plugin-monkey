@@ -2,7 +2,6 @@ import type { ServerResponse } from 'node:http';
 import type { ViteDevServer } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import type { DevBridge } from './bridge.ts';
-import { safeURL } from './urls.ts';
 import { installationScript, entryScript } from './scripts.ts';
 import {
   urlPrefix,
@@ -42,9 +41,11 @@ export function attachDevRoutes(
           config.server.host !== '0.0.0.0'
             ? config.server.host
             : localHost;
+        const requestedOrigin = url.searchParams.get('origin');
         const origin =
-          safeURL(url.searchParams.get('origin'))?.origin ||
-          `${config.server.https ? 'https' : 'http'}://${req.headers.host ?? `${host}:${config.server.port}`}`;
+          requestedOrigin && URL.canParse(requestedOrigin)
+            ? new URL(requestedOrigin).origin
+            : `${config.server.https ? 'https' : 'http'}://${req.headers.host ?? `${host}:${config.server.port}`}`;
         res.end(installationScript(context, bridge, config.base, origin));
       } else if (url.pathname === entryPath) {
         setScriptHeader(res);

@@ -35,10 +35,49 @@ monkey({
 | externalResources | Production-only resources loaded with @resource                   |
 | externalImports   | Build-only static and dynamic import mappings to ESM URLs         |
 | cssInject         | auto (default), gm, dom or false                                  |
+| nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
+| nativeGlobalsSource | `'iframe'` (default) or `'core-js-pure'` |
 
 Output paths must remain inside outDir. Metadata alignment is internal. Public option objects have named exported types.
 
 Development entry URLs preserve spaces, Unicode and `%` in file paths. Entries outside Vite root use `/@fs/` and remain subject to `server.fs.allow`. Vite's module loader currently does not support `#` in source filenames, even when the URL encodes it as `%23`.
+
+## Native globals
+
+Some host pages replace built-ins such as `Map`, breaking the Vite client or application dependencies. Configure the names that should use separate implementations:
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest'],
+});
+```
+
+The default `nativeGlobalsSource: 'iframe'` obtains these values from one shared hidden same-origin iframe, without a fixed name allowlist. The iframe remains attached so APIs such as XHR keep working. Window methods such as `fetch` are bound to their window; constructors retain their prototypes. Workers use their own globals. Objects belong to a different realm, so cross-realm `instanceof` checks can differ. Names such as `window`, `document`, and `location` refer to the child window's objects; properties absent from that window remain `undefined`.
+
+In development and production, the plugin injects one named import from a shared virtual module, containing only names with unbound references. Local declarations (including `class Map {}`), imports and parameters retain their scope. Property access such as `window.Map` is unchanged. The plugin does not replace the host page's globals. Development also covers the Vite client and optimized dependencies; production initializes the replacements before its module loader.
+
+For the alternative implementation, install `core-js-pure` in your project:
+
+```sh
+pnpm add core-js-pure
+```
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest', 'fetch'],
+  nativeGlobalsSource: 'core-js-pure',
+});
+```
+
+The plugin handles CommonJS conversion and merges only the required core-js-pure entries into `optimizeDeps.include`, preserving existing entries and removing duplicates. Conflicting `optimizeDeps.exclude` entries produce an error. The dependency is unnecessary when using iframe or when every configured name comes from iframe; the plugin does not install it automatically.
+
+The `core-js-pure` source prefers mapped entries that can replace the complete global, including collections, Promise, Symbol, Number, typed arrays, URL, iterators, resource management, AggregateError, SuppressedError, DOMException, parseInt, parseFloat, atob, btoa, timers, and structuredClone. Names without a suitable entry, such as `console`, `XMLHttpRequest`, and `fetch`, come from the same shared iframe instead of producing a configuration error. Entries such as `Object`, `Array`, and `String` export method namespaces rather than complete constructors, so these names also use iframe. Configurations using only core-js-pure entries do not create an iframe.
+
+core-js-pure is a compatibility implementation and may reuse existing native capabilities; it is not a fresh browser realm. Its own modules and shared development prebundle helpers are excluded from injection to avoid initialization cycles.
+
+The public entries of core-js-pure 3.51.0 have been audited, covering 52 mapped names including the named Error constructors, RegExp, JSON, Reflect, globalThis, and self. Explicitly configuring Observable, compositeKey, or compositeSymbol selects its early-proposal `full` entry. See the [entry audit](./native-globals-core-js) for the complete mapping, exclusions, and behavioral differences.
 
 ## Metadata and permissions
 

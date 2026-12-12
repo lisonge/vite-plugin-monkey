@@ -5,6 +5,7 @@ import type {
   CssInject,
   DependencyUrl,
   ImportDependency,
+  NativeGlobalsSource,
 } from './types.ts';
 export interface NormalizedConfig {
   readonly entry: string;
@@ -27,4 +28,6 @@ export interface NormalizedConfig {
     Record<string, DependencyUrl | ImportDependency>
   >;
   readonly cssInject: CssInject;
+  readonly nativeGlobals: readonly string[];
+  readonly nativeGlobalsSource: NativeGlobalsSource;
 }

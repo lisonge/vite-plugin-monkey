@@ -1,3 +1,4 @@
+import { staticString } from '../utils/imports.ts';
 import MagicString from 'magic-string';
 import { Visitor } from 'vite';
 import type { ESTree, Rolldown } from 'vite';
@@ -43,10 +44,7 @@ export function isImportMetaUrl(node: ESTree.Node): boolean {
   if (
     node.type === 'BinaryExpression' &&
     node.operator === '+' &&
-    ((node.left.type === 'Literal' && node.left.value === '') ||
-      (node.left.type === 'TemplateLiteral' &&
-        !node.left.expressions.length &&
-        node.left.quasis[0].value.cooked === ''))
+    staticString(node.left) === ''
   )
     return isImportMetaUrl(node.right);
   return (
@@ -97,12 +95,7 @@ export function rewriteAssetMarkers(
     },
     'NewExpression:exit'(node) {
       const [url, base] = node.arguments;
-      const value =
-        url?.type === 'Literal'
-          ? url.value
-          : url?.type === 'TemplateLiteral' && !url.expressions.length
-            ? url.quasis[0].value.cooked
-            : undefined;
+      const value = staticString(url);
       // Resolved data/blob/resource URLs do not need a module URL as their base.
       if (
         node.callee.type === 'Identifier' &&

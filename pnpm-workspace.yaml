@@ -55,6 +55,7 @@ catalog:
   vue: ^3.5.32
   playwright: ^1.63.0
   eslint-plugin-prettier: ^5.5.7
+  core-js-pure: ^3.51.0
 
 catalogMode: strict
 cleanupUnusedCatalogs: true
@@ -78,6 +79,7 @@ overrides:
 allowBuilds:
   '@parcel/watcher': true
   core-js: true
+  core-js-pure: false
   esbuild: true
   simple-git-hooks: true
 

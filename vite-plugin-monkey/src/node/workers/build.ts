@@ -1,3 +1,4 @@
+import { isOutside } from '../utils/files.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -177,7 +178,7 @@ export function createWorkerBuildPlugin(
     resolveId: {
       order: 'pre',
       handler(source) {
-        if (source === '$' || source === 'vite-plugin-monkey/client') {
+        if (source === '$') {
           throw new Error(
             'GM APIs are not available inside Workers; use postMessage to request application data from the userscript',
           );
@@ -203,27 +204,15 @@ export function createWorkerBuildPlugin(
           const root = await fs.realpath(publicDir);
           for (const filename of publicFiles) {
             const target = path.resolve(root, filename);
-            const relative = path.relative(root, target);
-            if (
-              relative.startsWith('..' + path.sep) ||
-              relative === '..' ||
-              path.isAbsolute(relative)
-            ) {
-              throw new Error(
-                `Worker public asset escapes publicDir: ${filename}`,
-              );
-            }
+            const checkPath = (file: string) => {
+              if (isOutside(path.relative(root, file)))
+                throw new Error(
+                  `Worker public asset escapes publicDir: ${filename}`,
+                );
+            };
+            checkPath(target);
             const resolved = await fs.realpath(target);
-            const realRelative = path.relative(root, resolved);
-            if (
-              realRelative.startsWith('..' + path.sep) ||
-              realRelative === '..' ||
-              path.isAbsolute(realRelative)
-            ) {
-              throw new Error(
-                `Worker public asset escapes publicDir: ${filename}`,
-              );
-            }
+            checkPath(resolved);
             this.addWatchFile(target);
             this.addWatchFile(resolved);
             const source = await fs.readFile(resolved);

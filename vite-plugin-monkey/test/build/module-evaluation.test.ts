@@ -32,6 +32,9 @@ async function compareEvaluation(
   await project.write({
     'package.json': '{"type":"module"}',
     'entry.js': `import './a.js'; import './b.js'; import './independent.js'; emit('entry');`,
+    // Node 26 can resolve a concurrent import of an already evaluating child
+    // before its async dependency rejects. Exercise a second entry sharing it.
+    'concurrent.js': "import './b.js';",
     'a.js': `import { ready } from './shared.js'; ${cycle !== 'none' ? "import './cycle.js';" : ''} emit('a:' + ready);`,
     'b.js':
       cycle === 'external'
@@ -47,7 +50,9 @@ async function compareEvaluation(
         target: 'esnext',
         minify: false,
         rolldownOptions: {
-          input: path.join(project.root, 'entry.js'),
+          input: ['entry.js', 'concurrent.js'].map((file) =>
+            path.join(project.root, file),
+          ),
           preserveEntrySignatures: 'strict',
           output: {
             format: 'es',
@@ -71,7 +76,7 @@ async function compareEvaluation(
   );
   const compiled = await compileModules(chunks, { register: 'register' });
   // A fresh Node process uses native ESM, bypassing Vitest's module runner.
-  // All three modes execute the same emitted chunk graph.
+  // Both modes execute the same emitted chunk graph.
   await project.write({
     'compare.mjs': `
         import vm from 'node:vm';
@@ -89,16 +94,15 @@ async function compareEvaluation(
           if (event === 'shared:start') waiting.resolve();
           if (event === 'independent') independent.resolve();
         };
-        const registry = (${createModuleRegistry.toString()})(mode === 'worker' ? async (id) => {
-          await Promise.resolve();
-          vm.compileFunction(sources[id.slice(2)], ['register'])(registry.register);
-        } : undefined);
-        if (mode === 'inline') Object.values(sources).forEach(code => vm.compileFunction(code, ['register'])(registry.register));
+        const registry = (${createModuleRegistry.toString()})();
+        if (mode !== 'native')
+          for (const code of Object.values(sources))
+            vm.compileFunction(code, ['register'])(registry.register);
         const load = mode === 'native' ? id => import('./native/' + id.slice(2)) : registry.importModule;
         const settle = promise => promise.then(value => ({ value }), error => ({ error }));
         const first = settle(load('./entry.js'));
         await Promise.all([waiting.promise, independent.promise]);
-        const concurrent = settle(load('./b.js'));
+        const concurrent = settle(load('./concurrent.js'));
         await setImmediate();
         const paused = [...events];
         ${failure ? 'gate.reject(failure);' : 'gate.resolve();'}
@@ -114,7 +118,7 @@ async function compareEvaluation(
       `,
   });
   const results = await Promise.all(
-    ['native', 'inline', 'worker'].map(async (mode) => {
+    ['native', 'inline'].map(async (mode) => {
       const { stdout } = await execute(
         process.execPath,
         [path.join(project.root, 'compare.mjs'), mode],
@@ -148,10 +152,5 @@ async function compareEvaluation(
     results[1],
     results[0],
     'inline registry differs from native ESM',
-  );
-  assert.deepEqual(
-    results[2],
-    results[0],
-    'Worker loader differs from native ESM',
   );
 }

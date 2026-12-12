@@ -1,5 +1,5 @@
+import type { PluginFactory } from '../vite/types.ts';
 import MagicString from 'magic-string';
-import type { Plugin } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { validateImportUrl } from '../config/validate.ts';
 import { getNpmCdnPath } from '../npm-cdn.ts';
@@ -7,9 +7,7 @@ import { getProgramImportNodes } from '../utils/imports.ts';
 import { createPackageResolver, type PackageResolver } from '../utils/pkg.ts';
 import { isResourceImport, resourceImportId } from './import-resource-id.ts';
 
-export function externalImportsFactory(
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin {
+export const externalImportsFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   let resolvePackage: PackageResolver;
   const urls = new Map<string, Promise<string>>();
@@ -48,13 +46,14 @@ export function externalImportsFactory(
           const dependency =
             typeof options === 'object' ? options.url : options;
           pending = (async () => {
-            const url =
-              typeof dependency === 'string'
-                ? dependency
-                : await dependency(
-                    await resolvePackage(value, getNpmCdnPath(dependency)),
-                  );
-            validateImportUrl(url);
+            let url: string;
+            if (typeof dependency === 'string') url = dependency;
+            else {
+              url = await dependency(
+                await resolvePackage(value, getNpmCdnPath(dependency)),
+              );
+              validateImportUrl(url);
+            }
             return typeof options === 'object' && options.resource
               ? resourceImportId(value, url)
               : url;
@@ -73,4 +72,4 @@ export function externalImportsFactory(
       };
     },
   };
-}
+};

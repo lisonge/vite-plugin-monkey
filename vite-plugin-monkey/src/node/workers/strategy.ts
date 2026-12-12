@@ -4,10 +4,7 @@ import { isResourceImport } from '../dependencies/import-resource-id.ts';
 
 export type WorkerStrategy =
   | { kind: 'native'; inline: boolean }
-  | {
-      kind: 'registry';
-      reason: 'multiple-chunks' | 'unresolved-import';
-    };
+  | { kind: 'registry' };
 
 /** Decide execution once, independently of inline/resource transport. */
 export function selectWorkerStrategy(
@@ -15,8 +12,7 @@ export function selectWorkerStrategy(
   chunks: Rolldown.OutputChunk[],
   hasAssets: boolean,
 ): WorkerStrategy {
-  if (chunks.length !== 1)
-    return { kind: 'registry', reason: 'multiple-chunks' };
+  if (chunks.length !== 1) return { kind: 'registry' };
   let cached = false;
   let linked = false;
   for (const { node, value } of getProgramImportNodes(
@@ -26,7 +22,7 @@ export function selectWorkerStrategy(
     if (node.type !== 'ImportExpression') linked = true;
     if (isResourceImport(value)) cached = true;
     else if (!/^(?:https?:|data:|blob:)/i.test(value))
-      return { kind: 'registry', reason: 'unresolved-import' };
+      return { kind: 'registry' };
   }
   // Retain the existing startup behavior of Vite's standalone inline wrapper.
   // Entries newly eligible for native ESM still use the startup bridge.

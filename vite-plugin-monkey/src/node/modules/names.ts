@@ -26,7 +26,8 @@ const reservedBindings = new Set(
   ),
 );
 
-function inspectIdentifiers(code: string) {
+export function inspectIdentifiers(code: string) {
+  const ast = parseSync('module.js', code, { sourceType: 'module' }).program;
   const identifiers = new Set<string>();
   const names: string[] = [];
   new Visitor({
@@ -37,8 +38,8 @@ function inspectIdentifiers(code: string) {
     Literal(node) {
       if (typeof node.value === 'string') names.push(node.value);
     },
-  }).visit(parseSync('module.js', code, { sourceType: 'module' }).program);
-  return { source: code + '\n' + names.join('\n'), identifiers };
+  }).visit(ast);
+  return { ast, source: code + '\n' + names.join('\n'), identifiers };
 }
 
 /** Include decoded spellings so escaped identifiers cannot bypass name allocation. */
@@ -49,7 +50,7 @@ export function identifierSource(code: string) {
 /** Vite hardcodes its helper prefix. Temporarily protect user spellings, then
  * rename generated helpers before restoring user code (including public names). */
 export function moduleNames(code: string) {
-  const { source: reserved, identifiers } = inspectIdentifiers(code);
+  const { ast, source: reserved, identifiers } = inspectIdentifiers(code);
   const allocated: string[] = [];
   const allocate = (base: string) => {
     const name = getSafeIdentifier(base, reserved, allocated);
@@ -137,7 +138,7 @@ export function moduleNames(code: string) {
       if (typeof node.value === 'string' && node.value.includes(vitePrefix))
         source.overwrite(node.start, node.end, JSON.stringify(node.value));
     },
-  }).visit(parseSync('module.js', code, { sourceType: 'module' }).program);
+  }).visit(ast);
   return {
     input: source.toString().replaceAll(vitePrefix, placeholder),
     restore: (output: string) =>

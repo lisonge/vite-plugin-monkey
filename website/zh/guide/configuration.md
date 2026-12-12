@@ -35,10 +35,49 @@ monkey({
 | externalResources | 通过 @resource 加载的资源，仅生产生效             |
 | externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
 | cssInject         | auto、gm、dom 或 false；默认 auto                 |
+| nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
+| nativeGlobalsSource | `'iframe'`（默认）或 `'core-js-pure'` |
 
 输出文件名必须位于 outDir 内。注释使用统一内部对齐。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
 开发入口 URL 保留文件路径中的空格、Unicode 和 `%`。Vite root 外的入口使用 `/@fs/`，仍受 `server.fs.allow` 限制。Vite 的模块加载器目前不支持源码文件名中的 `#`，即使 URL 已编码为 `%23` 也无法加载。
+
+## 原生全局对象
+
+一些宿主网站会覆盖 `Map` 等内建对象，导致 Vite client 或应用依赖无法运行。可以配置需要使用独立实现的变量名：
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest'],
+});
+```
+
+默认的 `nativeGlobalsSource: 'iframe'` 从一个共享的隐藏同源 iframe 获取这些值，没有固定名称白名单。iframe 会保留在文档中，以保证 XHR 等 API 可用；`fetch` 等 Window 方法会绑定到所属窗口，构造函数保留原型。Worker 使用自身的全局对象。对象来自不同的执行环境，跨环境的 `instanceof` 判断可能不同。配置 `window`、`document`、`location` 等名称时，得到的是子窗口对应的对象；子窗口不存在的属性仍为 `undefined`。
+
+开发和生产模式都会从共享虚拟模块注入一行具名导入，只包含存在未绑定引用的名字。本地声明（包括 `class Map {}`）、导入和参数保留原有作用域；`window.Map` 等属性访问不会被改写，也不会替换宿主页面的全局对象。开发模式同时处理 Vite client 和预构建依赖；生产模式在模块加载器启动前初始化替换对象。
+
+使用另一种实现时，需要在用户项目中安装 `core-js-pure`：
+
+```sh
+pnpm add core-js-pure
+```
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: ['Map', 'Set', 'console', 'XMLHttpRequest', 'fetch'],
+  nativeGlobalsSource: 'core-js-pure',
+});
+```
+
+插件负责 CommonJS 转换，并向 `optimizeDeps.include` 追加实际使用的 core-js-pure 入口、保留已有配置并去重。如果 `optimizeDeps.exclude` 排除了所需依赖，会明确报错。iframe 模式以及全部名称都从 iframe 获取时不需要安装这个包，插件也不会自动安装。
+
+`core-js-pure` 模式优先使用插件映射的可直接替换入口，包括集合、Promise、Symbol、Number、类型化数组、URL、迭代器、资源管理、AggregateError、SuppressedError、DOMException、parseInt、parseFloat、atob、btoa、定时器、structuredClone 等。没有合适入口的名称（例如 `console`、`XMLHttpRequest`、`fetch`）统一从同一个 iframe 获取，不再因名称不在映射表中报错。`Object`、`Array`、`String` 等入口导出方法集合，不能替换完整构造函数，因此也从 iframe 获取。仅使用 core-js-pure 入口时不会创建 iframe。
+
+core-js-pure 是兼容实现，可能复用环境已有的原生能力，不等同于新的浏览器执行环境。它及其开发预构建共享辅助代码不参与变量注入，以避免初始化循环。
+
+当前已核对 core-js-pure 3.51.0 的公开入口，映射覆盖 52 个名称，包括 Error 系列的具名构造函数、RegExp、JSON、Reflect、globalThis、self。显式配置 Observable、compositeKey、compositeSymbol 时使用对应的 `full` 早期提案入口。完整映射、排除原因和行为差异见 [core-js-pure 入口核对](./native-globals-core-js)。
 
 ## 动态元数据
 

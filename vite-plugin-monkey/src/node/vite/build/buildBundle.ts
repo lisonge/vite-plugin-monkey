@@ -1,4 +1,5 @@
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { PluginFactory } from '../types.ts';
+import type { ResolvedConfig } from 'vite';
 import path from 'node:path';
 import type { MonkeyContext } from '../../config/context.ts';
 import { prepareBuild } from '../../build/prepare.ts';
@@ -6,9 +7,7 @@ import { renderScript } from '../../build/render.ts';
 import { emitUserscript } from '../../build/emit.ts';
 import { getGlobalBindings } from '../../dependencies/global-modules.ts';
 
-export const buildBundleFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const buildBundleFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   let viteConfig: ResolvedConfig;
   return {

@@ -1,7 +1,4 @@
-import {
-  compileModules,
-  chunkModuleId,
-} from '../../src/node/modules/compile.ts';
+import { compileModules } from '../../src/node/modules/compile.ts';
 import { createModuleRegistry } from '../../src/node/modules/runtime.ts';
 import assert from 'node:assert/strict';
 import { build } from 'vite';
@@ -58,35 +55,25 @@ export async function buildModuleWorker(
     new Map(chunks.map((item) => [item.fileName, item.code])),
     { register: 'register' },
   );
-  const sources = Object.fromEntries(
-    Object.entries(compiled).map(([name, code]) => [chunkModuleId(name), code]),
-  );
+  const modules = Object.values(compiled);
   return `
-const createModuleRegistry = ${createModuleRegistry.toString()};
-const loaded = [];
-const sources = ${JSON.stringify(mode === 'blob-chunks' ? sources : {})};
-const registrations = {${
-    mode === 'registry'
-      ? Object.entries(sources)
-          .map(([id, code]) => `${JSON.stringify(id)}: () => { ${code} }`)
-          .join(',')
-      : ''
-  }};
-const registry = createModuleRegistry(async id => {
-  loaded.push(id);
-  if (${JSON.stringify(mode)} === 'registry') { registrations[id](); return; }
-  if (!Object.hasOwn(sources, id)) throw new Error('Unknown Worker module: ' + id);
-  const url = URL.createObjectURL(new Blob([sources[id]], { type: 'text/javascript' }));
-  try { importScripts(url); } finally { URL.revokeObjectURL(url); }
-});
+const registry = (${createModuleRegistry.toString()})();
 const register = registry.register;
+${
+  mode === 'registry'
+    ? modules.join('\n')
+    : `for (const source of ${JSON.stringify(modules)}) {
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    try { importScripts(url); } finally { URL.revokeObjectURL(url); }
+  }`
+}
 const ready = registry.importModule('./entry.js');
 ready.catch(error => self.postMessage({ fatal: String(error.stack || error) }));
 self.addEventListener('message', async ({ data }) => {
   const { id, method, args } = data;
   try {
     const entry = await ready;
-    self.postMessage({ id, value: method === 'loaded' ? [...loaded] : await entry[method](...args) });
+    self.postMessage({ id, value: await entry[method](...args) });
   } catch (error) { self.postMessage({ id, error: String(error.stack || error) }); }
 });`;
 }

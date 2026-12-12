@@ -1,6 +1,6 @@
 import { Visitor, type ESTree } from 'vite';
 import { isResourceImport } from '../dependencies/import-resource-id.ts';
-export const staticImportSpecifier = (source: ESTree.Node | undefined) => {
+export const staticString = (source: ESTree.Node | undefined) => {
   const value =
     source?.type === 'Literal'
       ? source.value
@@ -28,7 +28,7 @@ export const getProgramImportNodes = (
 ): ImportNodeItem[] => {
   const nodes: ImportNodeItem[] = [];
   const collect = (node: ImportNodeItem['node']) => {
-    const value = staticImportSpecifier(node.source);
+    const value = staticString(node.source);
     if (typeof value === 'string' && value) nodes.push({ node, value });
   };
   new Visitor({

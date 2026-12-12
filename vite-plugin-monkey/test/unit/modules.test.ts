@@ -30,21 +30,15 @@ async function bundle(
   entry: string,
   globals: Record<string, unknown> = {},
 ) {
-  const compiled = Object.fromEntries(
-    Object.entries(
-      await compileModules(new Map(Object.entries(sources)), {
-        register: 'register',
-      }),
-    ).map(([name, code]) => [chunkModuleId(name), code]),
-  );
-  const registry = createModuleRegistry(async (id) => {
-    vm.compileFunction(compiled[id], ['register'], { parsingContext: context })(
+  const compiled = await compileModules(new Map(Object.entries(sources)), {
+    register: 'register',
+  });
+  const registry = createModuleRegistry();
+  const context = vm.createContext({ ...globals });
+  for (const code of Object.values(compiled))
+    vm.compileFunction(code, ['register'], { parsingContext: context })(
       registry.register,
     );
-  });
-  const context = vm.createContext({
-    ...globals,
-  });
   return () => registry.importModule(chunkModuleId(entry));
 }
 

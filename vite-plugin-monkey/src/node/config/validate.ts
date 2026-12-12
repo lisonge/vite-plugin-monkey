@@ -1,6 +1,7 @@
 import type { MonkeyOptions, ResourceLoader, Userscript } from './types.ts';
 import { grantNames } from '../permissions/names.ts';
 import { fields } from '../metadata/schema.ts';
+import { validateNativeGlobals } from '../native-globals/config.ts';
 export const keys = (value: unknown, allowed: string[], name: string) => {
   if (value === undefined) return;
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -73,10 +74,13 @@ export function validateShape(input: MonkeyOptions) {
       'externalResources',
       'externalImports',
       'cssInject',
+      'nativeGlobals',
+      'nativeGlobalsSource',
     ],
     'options',
   );
   if (!input) throw new Error('[plugin-monkey] options must be an object');
+  validateNativeGlobals(input);
   const scalar = (value: unknown, type: string, name: string) => {
     if (value !== undefined && typeof value !== type)
       throw new Error('[plugin-monkey] Invalid ' + name);

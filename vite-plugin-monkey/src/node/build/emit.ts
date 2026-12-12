@@ -25,15 +25,6 @@ export function emitUserscript(
         input.chunks,
         input.virtualModules.get(cssModuleId) ?? '',
       );
-  if (
-    config.assetPublicPath &&
-    Object.values(bundle).some(
-      (item) =>
-        item.type === 'asset' &&
-        state.collectResource['asset:' + item.fileName],
-    )
-  )
-    grants.add('GM_getResourceURL');
   for (const grant of state.requiredGrants) grants.add(grant);
   const comment = finalMonkeyOptionToComment(
     { config, state },

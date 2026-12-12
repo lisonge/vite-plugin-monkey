@@ -7,21 +7,17 @@ import {
 import { getProjectPkg } from '../utils/pkg.ts';
 import type { MonkeyOptions } from './types.ts';
 import type { NormalizedConfig } from './resolved.ts';
-function clone<T>(value: T): T {
-  if (value instanceof RegExp) return new RegExp(value) as T;
-  if (Array.isArray(value)) return value.map(clone) as T;
-  if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, clone(v)]),
-    ) as T;
-  return value;
-}
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze);
-    Object.freeze(value);
-  }
-  return value;
+function frozenCopy<T>(value: T): T {
+  if (!value || typeof value !== 'object') return value;
+  const copy =
+    value instanceof RegExp
+      ? new RegExp(value)
+      : Array.isArray(value)
+        ? value.map(frozenCopy)
+        : Object.fromEntries(
+            Object.entries(value).map(([key, item]) => [key, frozenCopy(item)]),
+          );
+  return Object.freeze(copy) as T;
 }
 export async function normalizeConfig(
   input: MonkeyOptions,
@@ -72,19 +68,19 @@ export async function normalizeConfig(
       );
   if (script === meta)
     throw new Error('[plugin-monkey] metaFile must differ from scriptFile');
-  return freeze(
-    clone({
-      entry: path.resolve(root, input.entry),
-      userscript,
-      project,
-      devNamePrefix: input.devNamePrefix ?? '[dev] ',
-      scriptFile: script,
-      metaFile: meta,
-      assetPublicPath: publicPath,
-      externalGlobals: input.externalGlobals ?? {},
-      externalResources,
-      externalImports: input.externalImports ?? {},
-      cssInject: input.cssInject ?? 'auto',
-    }),
-  );
+  return frozenCopy({
+    entry: path.resolve(root, input.entry),
+    userscript,
+    project,
+    devNamePrefix: input.devNamePrefix ?? '[dev] ',
+    scriptFile: script,
+    metaFile: meta,
+    assetPublicPath: publicPath,
+    externalGlobals: input.externalGlobals ?? {},
+    externalResources,
+    externalImports: input.externalImports ?? {},
+    cssInject: input.cssInject ?? 'auto',
+    nativeGlobals: [...new Set(input.nativeGlobals ?? [])],
+    nativeGlobalsSource: input.nativeGlobalsSource ?? 'iframe',
+  });
 }

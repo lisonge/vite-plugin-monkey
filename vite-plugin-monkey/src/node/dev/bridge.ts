@@ -4,7 +4,7 @@ import { normalizePath } from 'vite';
 const simpleHash = (str: string): string => {
   return crypto
     .createHash('md5')
-    .update(str || '')
+    .update(str)
     .digest('base64url')
     .substring(0, 16);
 };

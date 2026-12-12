@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createIdResolver, normalizePath, type Environment } from 'vite';
 import type { PackageContext } from '../config/types.ts';
-import { existFile } from './files.ts';
+import { existFile, isOutside } from './files.ts';
 
 interface RawPackageJson {
   name?: string;
@@ -138,12 +138,7 @@ export function createPackageResolver(environment: Environment, entry: string) {
       }
       if (root) {
         const relative = path.relative(root, filename);
-        if (
-          relative === '..' ||
-          relative.startsWith('..' + path.sep) ||
-          path.isAbsolute(relative)
-        )
-          root = undefined;
+        if (isOutside(relative)) root = undefined;
         else resolveName = normalizePath(relative);
       }
     }

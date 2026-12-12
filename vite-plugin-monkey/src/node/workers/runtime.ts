@@ -2,6 +2,7 @@ import { createModuleRegistry } from '../modules/runtime.ts';
 import { createResourceImporter } from '../runtime/import-resource.ts';
 
 export interface WorkerRuntimeFeatures {
+  resources: boolean;
   registry: boolean;
   imports: boolean;
   nativeImports: boolean;
@@ -10,26 +11,28 @@ export interface WorkerRuntimeFeatures {
 
 // Both sides use a private MessagePort. Application messages stay on Worker.
 export function workerBootstrap(
+  features: WorkerRuntimeFeatures,
   registrySource = createModuleRegistry.toString(),
-  features: WorkerRuntimeFeatures = {
-    registry: true,
-    imports: true,
-    nativeImports: true,
-    assets: true,
-  },
 ): string {
+  const { resources, assets } = features;
   return `function bootstrap() {
 'use strict';
 ${features.registry ? `const createModuleRegistry = ${registrySource};` : ''}
 ${features.imports ? `const createResourceImporter = ${createResourceImporter.toString()};` : ''}
 const queued = [];
 let channel;
-let sequence = 0;
+${
+  assets
+    ? `const assetUrls = new Map();
+const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));`
+    : ''
+}
+${
+  resources
+    ? `let sequence = 0;
 const pending = new Map();
-${features.assets ? 'const assetUrls = new Map();' : ''}
-const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 function read(file) {
-  if (file.source !== undefined) return Promise.resolve(decode(file.source));
+  ${assets ? 'if (file.source !== undefined) return decode(file.source);' : ''}
   return new Promise((resolve, reject) => {
     const id = ++sequence;
     pending.set(id, { resolve, reject });
@@ -38,6 +41,9 @@ function read(file) {
 }
 async function readCode(file) {
   return file.source ?? new TextDecoder().decode(await read(file));
+}`
+    : `${assets ? 'const read = file => decode(file.source);' : ''}
+const readCode = file => file.source;`
 }
 function queue(event) {
   event.stopImmediatePropagation();
@@ -53,11 +59,15 @@ async function initialize(event) {
   const acknowledged = new Promise(resolve => {
     channel.onmessage = ({ data }) => {
       if (data.ready) { resolve(); return; }
-      const task = pending.get(data.id);
+      ${
+        resources
+          ? `const task = pending.get(data.id);
       if (!task) return;
       pending.delete(data.id);
       if ('error' in data) task.reject(new Error(data.error));
-      else task.resolve(data.bytes);
+      else task.resolve(data.bytes);`
+          : ''
+      }
     };
   });
   channel.postMessage({ started: true });
@@ -75,7 +85,7 @@ async function initialize(event) {
       if (!url) throw new Error('Unknown Worker asset: ' + name);
       return url;
     };`
-        : 'const assetUrl = undefined;'
+        : ''
     }
     ${
       features.nativeImports
@@ -91,7 +101,7 @@ async function initialize(event) {
     ${
       features.imports
         ? `const importer = createResourceImporter(name => read({ resource: name })${features.nativeImports ? ', staticUrls' : ''});`
-        : 'const importer = undefined;'
+        : ''
     }
     ${
       features.registry
@@ -116,21 +126,22 @@ async function initialize(event) {
     }`
         : ''
     }
-    const nativePrelude = definition.native && Object.keys(definition.assets).length
-      ? 'const ' + definition.assetName + ' = name => (' + JSON.stringify(Object.fromEntries(${features.assets ? 'assetUrls' : '[]'})) + ')[name];\\n'
-      : '';
-    const url = URL.createObjectURL(new Blob([nativePrelude, source], { type: 'text/javascript' }));
+    ${
+      assets
+        ? `if (definition.native && assetUrls.size)
+      source = 'const ' + definition.assetName + ' = name => (' + JSON.stringify(Object.fromEntries(assetUrls)) + ')[name];\\n' + source;`
+        : ''
+    }
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     try {
-      const { default: run } = await import(url);
-      if (!definition.native) {
       ${
         features.registry
-          ? `
-        run(registry.register, assetUrl, importer);
+          ? `const { default: run } = await import(url);
+      if (registry) {
+        run(registry.register, ${assets ? 'assetUrl' : 'undefined'}${features.imports ? ', importer' : ''});
         await registry.importModule(definition.entry);
-      `
-          : ''
-      }
+      }`
+          : 'await import(url);'
       }
     } finally {
       URL.revokeObjectURL(url);
@@ -156,31 +167,35 @@ async function initialize(event) {
 }
 
 export function workerRuntimeModule(
-  bootstrap = workerBootstrap(),
-  mode: 'module' | 'expression' = 'module',
+  features: WorkerRuntimeFeatures,
+  bootstrap = workerBootstrap(features),
 ): string {
-  const code = `
+  const { resources } = features;
+  return `(function () {
 ${bootstrap}
-${mode === 'module' ? 'export ' : ''}function createWorker(definition, options) {
+function createWorker(definition, options) {
   const url = URL.createObjectURL(new Blob(['(', bootstrap.toString(), ')();'], { type: 'text/javascript' }));
   const channel = new MessageChannel();
   let worker;
   try { worker = new Worker(url, { ...options, type: definition.native ? 'module' : 'classic' }); }
   catch (error) { URL.revokeObjectURL(url); channel.port1.close(); channel.port2.close(); throw error; }
   const terminate = worker.terminate.bind(worker);
-  const controller = new AbortController();
+  ${
+    resources
+      ? `const controller = new AbortController();
   const cache = new Map();
   const files = definition.code ? [definition.code] : Object.values(definition.modules);
-  const allowed = new Set([...files, ...Object.values(definition.assets)].map(file => file.resource).filter(Boolean).concat(definition.imports ?? []));
+  const allowed = new Set([...files, ...Object.values(definition.assets)].map(file => file.resource).filter(Boolean).concat(definition.imports ?? []));`
+      : ''
+  }
   let disposed = false;
   let ready = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
-    controller.abort();
+    ${resources ? 'controller.abort(); cache.clear();' : ''}
     channel.port1.close();
     channel.port2.close();
-    cache.clear();
     URL.revokeObjectURL(url);
   }
   worker.terminate = () => { dispose(); terminate(); };
@@ -194,7 +209,9 @@ ${mode === 'module' ? 'export ' : ''}function createWorker(definition, options) 
       worker.terminate();
       return;
     }
-    try {
+    ${
+      resources
+        ? `try {
       const name = data.resource;
       if (!allowed.has(name)) throw new Error('Unknown Worker resource: ' + name);
       let bytes = cache.get(name);
@@ -213,13 +230,13 @@ ${mode === 'module' ? 'export ' : ''}function createWorker(definition, options) 
       if (!disposed) channel.port1.postMessage({ id: data.id, bytes: copy }, [copy]);
     } catch (error) {
       if (!disposed) channel.port1.postMessage({ id: data.id, error: String(error?.message ?? error) });
+    }`
+        : ''
     }
   };
   worker.postMessage(definition, [channel.port2]);
   return worker;
 }
-`;
-  return mode === 'module'
-    ? code
-    : `(function () { ${code}\nreturn { createWorker }; })()`;
+return { createWorker };
+})()`;
 }

@@ -4,6 +4,7 @@ export type Grant = GrantType;
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
 export type CssInject = 'auto' | 'gm' | 'dom' | false;
+export type NativeGlobalsSource = 'iframe' | 'core-js-pure';
 export interface PackageContext {
   name: string;
   version: string;
@@ -48,4 +49,8 @@ export interface MonkeyOptions {
   externalImports?: Record<string, DependencyUrl | ImportDependency>;
   /** CSS injection mode; defaults to 'auto'. */
   cssInject?: CssInject;
+  /** Replace unbound references with imports from a shared native-globals module. */
+  nativeGlobals?: string[];
+  /** Defaults to 'iframe'; 'core-js-pure' uses iframe for names without a compatible entry. */
+  nativeGlobalsSource?: NativeGlobalsSource;
 }

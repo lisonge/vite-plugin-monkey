@@ -11,7 +11,7 @@ import {
 } from '../runtime/css.ts';
 import { finalizeWorkers } from '../workers/finalize.ts';
 import { workerRuntimeId } from '../workers/graph.ts';
-import { workerBootstrap, workerRuntimeModule } from '../workers/runtime.ts';
+import { workerRuntimeModule } from '../workers/runtime.ts';
 
 const cssModuleEntryId = cssModuleId + '-entry';
 const polyfillId = '\0vite/legacy-polyfills';
@@ -69,11 +69,7 @@ export async function prepareBuild(
     );
   const runtimeGlobals: Record<string, string> = {};
   if (workerFeatures) {
-    const bootstrap = workerBootstrap(undefined, workerFeatures);
-    runtimeGlobals[workerRuntimeId] = workerRuntimeModule(
-      bootstrap,
-      'expression',
-    );
+    runtimeGlobals[workerRuntimeId] = workerRuntimeModule(workerFeatures);
   }
   const cssPrelude = cssCode
     ? `(function () {\n${getCssRuntimeCode(context.config.cssInject)}\n${cssInjection}\n})();\n`

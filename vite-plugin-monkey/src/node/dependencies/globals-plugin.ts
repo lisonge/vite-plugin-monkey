@@ -1,11 +1,10 @@
-import { normalizePath, type Plugin } from 'vite';
+import type { PluginFactory } from '../vite/types.ts';
+import { normalizePath } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { collectRequireUrls } from './global-modules.ts';
 import { createPackageResolver } from '../utils/pkg.ts';
 
-export const externalGlobalsFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const externalGlobalsFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   return {
     name: 'plugin-monkey:externalGlobals',

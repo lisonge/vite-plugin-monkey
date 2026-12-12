@@ -1,7 +1,6 @@
-import type { Plugin } from 'vite';
+import type { PluginFactory } from '../vite/types.ts';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
-import type { MonkeyContext } from '../config/context.ts';
 import { externalImportsFactory } from '../dependencies/imports-plugin.ts';
 import { createWorkerBuildPlugin } from './build.ts';
 import {
@@ -11,9 +10,7 @@ import {
   workerUrlMarker,
 } from './graph.ts';
 
-export function workerFactory(
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin {
+export const workerFactory: PluginFactory = (getContext) => {
   const wrappers = new Set<string>();
   return {
     name: 'plugin-monkey:worker',
@@ -93,4 +90,4 @@ export function workerFactory(
       },
     },
   };
-}
+};

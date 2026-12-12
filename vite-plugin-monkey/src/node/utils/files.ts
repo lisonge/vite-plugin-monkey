@@ -1,5 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+export function isOutside(relative: string) {
+  return (
+    relative === '..' ||
+    relative.startsWith('..' + path.sep) ||
+    path.isAbsolute(relative)
+  );
+}
+
 export const existFile = async (path: string) => {
   try {
     return (await fs.stat(path)).isFile();

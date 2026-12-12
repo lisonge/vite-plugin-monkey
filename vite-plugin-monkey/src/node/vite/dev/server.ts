@@ -1,5 +1,6 @@
+import type { PluginFactory } from '../types.ts';
 import { fileURLToPath } from 'node:url';
-import { normalizePath, type Plugin } from 'vite';
+import { normalizePath } from 'vite';
 import { existFile } from '../../utils/files.ts';
 import {
   createDevBridge,
@@ -14,9 +15,7 @@ import {
 import { attachDevRoutes } from '../../dev/routes.ts';
 import type { MonkeyContext } from '../../config/context.ts';
 
-export const serverFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const serverFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   let bridge: DevBridge;
   return {

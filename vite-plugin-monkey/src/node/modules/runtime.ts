@@ -11,14 +11,13 @@ type Declare = (context: {
 }) => ModuleIterator;
 
 /** Self-contained: shared by userscripts and Workers, with no eval or external loader. */
-export function createModuleRegistry(load?: (id: string) => Promise<void>) {
+export function createModuleRegistry() {
   interface Record {
     namespace: Namespace;
     dependencies: string[];
     native?: () => Promise<Namespace>;
     iterator?: ModuleIterator;
-    linking?: Promise<void>;
-    linked?: boolean;
+    linked?: true | Promise<void>;
     completion?: Promise<Namespace>;
     execution?: Promise<void>;
     state: 'new' | 'executing' | 'done' | 'failed';
@@ -88,26 +87,19 @@ export function createModuleRegistry(load?: (id: string) => Promise<void>) {
         .filter((value) => value !== undefined);
       if (pending.length) return Promise.all(pending).then(() => {});
     };
-    const initialize = () => {
+    if (!module.linked) {
       if (!module.iterator)
         throw new Error('Missing module registration: ' + id);
       const step = module.iterator.next();
       if ('then' in step)
-        return step.then(() => {
+        module.linked = step.then(() => {
           module.linked = true;
         });
-      module.linked = true;
-    };
-    if (!module.linked) {
-      const linking =
-        module.linking ??
-        (module.iterator || !load ? initialize() : load(id).then(initialize));
-      if (linking) {
-        module.linking = linking;
-        return linking.then(dependencies);
-      }
+      else module.linked = true;
     }
-    return dependencies();
+    return module.linked === true
+      ? dependencies()
+      : module.linked.then(dependencies);
   }
   function execute(id: string, ancestors: Set<string>): void | Promise<void> {
     if (ancestors.has(id)) return;

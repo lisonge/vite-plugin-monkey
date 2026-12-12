@@ -6,9 +6,17 @@ import {
   workerRuntimeModule,
 } from '../../src/node/workers/runtime.ts';
 
+const features = {
+  resources: true,
+  assets: true,
+  registry: true,
+  imports: false,
+  nativeImports: false,
+};
+
 // These tests isolate the startup protocol; browser tests load the Blob module.
 const bootstrapWithRegistry = (registrySource: string) =>
-  workerBootstrap(registrySource).replace(
+  workerBootstrap(features, registrySource).replace(
     'await import(url)',
     '({ default() {} })',
   );
@@ -16,16 +24,12 @@ const bootstrapWithRegistry = (registrySource: string) =>
 test.each(['startup', 'resource'])(
   'empty %s errors cross both Worker bridge endpoints',
   async (mode) => {
-    const runtime = workerRuntimeModule(
-      bootstrapWithRegistry(
-        `() => ({ register() {}, importModule() { throw ''; } })`,
-      ),
-    ).replace('export function createWorker', 'function createWorker');
-    const bootstrap = vm.runInNewContext(
-      runtime + '; "(" + bootstrap.toString() + ")();";',
+    const bootstrap = bootstrapWithRegistry(
+      `() => ({ register() {}, importModule() { throw ''; } })`,
     );
+    const runtime = workerRuntimeModule(features, bootstrap);
     const self = Object.assign(new EventTarget(), { close() {} });
-    vm.runInNewContext(bootstrap, {
+    vm.runInNewContext(bootstrap + '; bootstrap();', {
       globalThis: self,
       URL,
       Blob,
@@ -69,7 +73,7 @@ test.each(['startup', 'resource'])(
         this.message = options.message;
       }
     }
-    const createWorker = vm.runInNewContext(runtime + '; createWorker;', {
+    const { createWorker } = vm.runInNewContext(runtime, {
       URL,
       Blob,
       MessageChannel: Channel,
@@ -153,20 +157,14 @@ test.each([null, undefined, ''])(
       terminate() {}
       postMessage() {}
     }
-    const createWorker = vm.runInNewContext(
-      workerRuntimeModule().replace(
-        'export function createWorker',
-        'function createWorker',
-      ) + '; createWorker;',
-      {
-        URL,
-        Blob,
-        MessageChannel: Channel,
-        Worker,
-        AbortController,
-        GM_getResourceURL: () => Promise.reject(error),
-      },
-    );
+    const { createWorker } = vm.runInNewContext(workerRuntimeModule(features), {
+      URL,
+      Blob,
+      MessageChannel: Channel,
+      Worker,
+      AbortController,
+      GM_getResourceURL: () => Promise.reject(error),
+    });
     const worker = createWorker({
       entry: 'entry',
       modules: { entry: { resource: 'entry' } },

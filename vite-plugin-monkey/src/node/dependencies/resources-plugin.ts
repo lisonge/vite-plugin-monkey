@@ -1,6 +1,6 @@
+import type { PluginFactory } from '../vite/types.ts';
 import MagicString from 'magic-string';
 import { lookup } from 'mrmime';
-import type { Plugin } from 'vite';
 import { getProgramImportNodes } from '../utils/imports.ts';
 import { getSafeIdentifier, getUpperCaseName } from '../utils/code.ts';
 import { createPackageResolver, type PackageResolver } from '../utils/pkg.ts';
@@ -19,9 +19,7 @@ import {
   getResNameTuple,
 } from './resource-modules.ts';
 
-export const externalResourceFactory = (
-  getContext: (root?: string) => Promise<MonkeyContext>,
-): Plugin => {
+export const externalResourceFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
   let resolvePackage: PackageResolver;
   // Keep resolved entries across watch builds; emit only dependencies in the current graph.

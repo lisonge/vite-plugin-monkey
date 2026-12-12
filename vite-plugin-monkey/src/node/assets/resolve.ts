@@ -1,3 +1,4 @@
+import { staticString } from '../utils/imports.ts';
 import { lookup } from 'mrmime';
 import type { Rolldown } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
@@ -33,6 +34,7 @@ export function registerAssetResource(
     resourceName,
     url,
   );
+  context.state.requiredGrants.add('GM_getResourceURL');
   return resourceName;
 }
 
@@ -73,13 +75,7 @@ export const replaceAssetMarkers = (
     marker,
     resolve,
     newExpression(node, result) {
-      const first = node.arguments[0];
-      const value =
-        first?.type === 'Literal'
-          ? first.value
-          : first?.type === 'TemplateLiteral' && !first.expressions.length
-            ? first.quasis[0].value.cooked
-            : undefined;
+      const value = staticString(node.arguments[0]);
       if (
         node.callee.type === 'Identifier' &&
         node.callee.name === 'URL' &&

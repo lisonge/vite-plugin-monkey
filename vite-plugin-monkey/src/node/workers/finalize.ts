@@ -10,7 +10,7 @@ import { rewriteResourceImports } from '../dependencies/import-resources.ts';
 import { identifierSource } from '../modules/names.ts';
 import { minifyScript } from '../build/minify.ts';
 import { isImportMetaUrl } from '../assets/markers.ts';
-import { staticImportSpecifier } from '../utils/imports.ts';
+import { staticString } from '../utils/imports.ts';
 import type { WorkerRuntimeFeatures } from './runtime.ts';
 import {
   decodeWorkerGraph,
@@ -33,7 +33,6 @@ export async function finalizeWorkers(
   const definitions = new Map<string, WorkerDefinition>();
   const prepared = new Map<string, Awaited<ReturnType<typeof prepare>>>();
   const emittedModules = new Map<string, string>();
-  let used = false;
   const remember = (graph: WorkerBuildGraph) => {
     graphs.set(graph.entry, graph);
     Object.keys(graph.chunks).forEach((name) => candidates.add(name));
@@ -192,7 +191,7 @@ export async function finalizeWorkers(
         argument.callee.name === 'URL' &&
         argument.arguments.length === 2 &&
         isImportMetaUrl(argument.arguments[1]) &&
-        staticImportSpecifier(argument.arguments[0]) === undefined
+        staticString(argument.arguments[0]) === undefined
       ) {
         // A userscript has no module base. Runtime Worker overrides must be
         // absolute URLs (including blob:); URL still rejects relative values.
@@ -213,7 +212,7 @@ export async function finalizeWorkers(
         node.end,
         `${createName}(${JSON.stringify(await definition(graph, !!inline))}, ${options ? code.slice(options.start, options.end) : 'undefined'})`,
       );
-      changed = used = true;
+      changed = true;
     }
     if (changed) {
       result.prepend(
@@ -244,15 +243,16 @@ export async function finalizeWorkers(
       continue;
     delete bundle[name];
   }
-  if (!used) return;
+  if (!definitions.size) return;
+  const workers = Array.from(definitions.values());
+  const imports = workers.some((value) => value.imports?.length);
   return {
-    registry: [...definitions.values()].some((value) => 'modules' in value),
-    imports: [...definitions.values()].some((value) => value.imports?.length),
-    nativeImports: [...definitions.values()].some(
+    resources: kept.size > 0 || imports,
+    registry: workers.some((value) => 'modules' in value),
+    imports,
+    nativeImports: workers.some(
       (value) => 'native' in value && !!value.imports?.length,
     ),
-    assets: [...definitions.values()].some(
-      (value) => Object.keys(value.assets).length,
-    ),
+    assets: workers.some((value) => Object.keys(value.assets).length),
   };
 }

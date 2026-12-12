@@ -34,7 +34,6 @@ export function registerModuleWorkerTests(mode: WorkerTransport) {
     }) => {
       const worker = await lab.create();
       expect(await worker.call('snapshot')).toMatchObject({ events: [] });
-      expect(await worker.call('loaded')).not.toContain('./lazy.js');
       expect(await worker.call('lazy')).toEqual({
         sameNamespace: true,
         sameAsPrevious: true,
@@ -47,11 +46,6 @@ export function registerModuleWorkerTests(mode: WorkerTransport) {
         value: 12,
         events: ['lazy:execute'],
       });
-      const loaded = await worker.call('loaded');
-      expect(loaded).toEqual(expect.arrayContaining(['./lazy.js']));
-      expect(
-        (loaded as string[]).filter((name) => name === './lazy.js'),
-      ).toHaveLength(1);
       expect(
         lab.requests.filter((url) => url.startsWith('https://monkey.invalid/')),
       ).toEqual([]);
@@ -132,7 +126,6 @@ export function registerModuleWorkerTests(mode: WorkerTransport) {
         cycle: { a: 'A0', b: 'B0', fromA: 'B0', fromB: 'A0' },
         events: [],
       });
-      expect(await b.call('loaded')).not.toContain('./lazy.js');
       await b.call('mutate', 2);
       expect(await a.call('snapshot')).toMatchObject({ count: 7 });
       expect(await b.call('lazy')).toMatchObject({

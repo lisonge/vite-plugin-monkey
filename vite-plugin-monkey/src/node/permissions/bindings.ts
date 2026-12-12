@@ -11,7 +11,7 @@ interface Scope {
 }
 
 /** Collect declarations before resolving references, including hoisted declarations. */
-export function createApiResolver(
+export function createScopes(
   program: ESTree.Program,
   resolveImport?: (source: string, name: string) => string | undefined,
 ) {
@@ -30,7 +30,7 @@ export function createApiResolver(
         scope.bindings.set(identifier.name, binding);
     });
   }
-  function visit(node: ESTree.Node, parent: Scope) {
+  function visit(node: ESTree.Node, parent: Scope, owner?: ESTree.Node) {
     let scope = parent;
     if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration')
       bind(node.id, parent);
@@ -54,7 +54,13 @@ export function createApiResolver(
     ) {
       scope = {
         parent,
-        varScope: isFunction || node.type === 'StaticBlock',
+        varScope:
+          isFunction ||
+          node.type === 'StaticBlock' ||
+          (node.type === 'BlockStatement' &&
+            (owner?.type === 'FunctionDeclaration' ||
+              owner?.type === 'FunctionExpression' ||
+              owner?.type === 'ArrowFunctionExpression')),
         bindings: new Map(),
       };
     }
@@ -96,24 +102,40 @@ export function createApiResolver(
         bind(specifier.local, scope, { name });
       }
     }
-    for (const value of Object.values(node)) {
+    // Case declarations do not bind the switch discriminant.
+    if (node.type === 'SwitchStatement') visit(node.discriminant, parent, node);
+    for (const [key, value] of Object.entries(node)) {
+      if (node.type === 'SwitchStatement' && key === 'discriminant') continue;
       if (Array.isArray(value)) {
         for (const child of value)
           if (child && typeof child === 'object' && 'type' in child)
-            visit(child, scope);
+            visit(child, scope, node);
       } else if (value && typeof value === 'object' && 'type' in value)
-        visit(value as ESTree.Node, scope);
+        visit(value as ESTree.Node, scope, node);
     }
   }
   visit(program, root);
+  function getBinding(node: Extract<ESTree.Node, { type: 'Identifier' }>) {
+    for (let scope = scopes.get(node); scope; scope = scope.parent) {
+      const binding = scope.bindings.get(node.name);
+      if (binding) return binding;
+    }
+  }
+  return { getBinding, declarations };
+}
+
+export function createApiResolver(
+  program: ESTree.Program,
+  resolveImport?: (source: string, name: string) => string | undefined,
+) {
+  const { getBinding, declarations } = createScopes(program, resolveImport);
   function resolve(
     node: ESTree.Node,
     seen = new Set<Binding>(),
   ): string | undefined {
     if (node.type === 'Identifier') {
-      for (let scope = scopes.get(node); scope; scope = scope.parent) {
-        const binding = scope.bindings.get(node.name);
-        if (!binding) continue;
+      const binding = getBinding(node);
+      if (binding) {
         if (seen.has(binding)) return;
         seen.add(binding);
         return (

@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { parseSync } from 'vite';
+import { test } from '../support/fixture.ts';
+import {
+  injectNativeGlobals,
+  nativeGlobalsFilter,
+} from '../../src/node/native-globals/inject.ts';
+import { createContext } from '../../src/node/config/context.ts';
+import type { MonkeyOptions } from '../../src/node/config/types.ts';
+import { coreJsEntry } from '../../src/node/native-globals/config.ts';
+
+test('additional core-js entries export callable globals rather than method namespaces', () => {
+  const require = createRequire(import.meta.url);
+  for (const name of [
+    'AggregateError',
+    'SuppressedError',
+    'DOMException',
+    'Iterator',
+    'AsyncIterator',
+    'DisposableStack',
+    'AsyncDisposableStack',
+    'parseInt',
+    'parseFloat',
+    'atob',
+    'btoa',
+    'escape',
+    'unescape',
+    'setTimeout',
+    'setInterval',
+    'setImmediate',
+    'clearImmediate',
+  ]) {
+    const entry = coreJsEntry(name);
+    assert.ok(entry, name);
+    assert.equal(typeof require(entry), 'function', name);
+  }
+  for (const name of [
+    'Object',
+    'Array',
+    'String',
+    'Date',
+    'Math',
+    'console',
+    'XMLHttpRequest',
+    'fetch',
+    'document',
+  ])
+    assert.equal(coreJsEntry(name), undefined, name);
+});
+
+function inject(code: string) {
+  return injectNativeGlobals(
+    code,
+    parseSync('test.js', code, { sourceType: 'module' }).program,
+    ['Map', 'Set'],
+  );
+}
+
+test('prefilter matches complete names, including dollar signs, and can be reused', () => {
+  const filter = nativeGlobalsFilter(['Map', 'Set', '$custom', 'custom$']);
+  for (const code of ['Map', 'new Set()', '$custom()', 'custom$()', 'Map'])
+    assert.equal(filter.test(code), true, code);
+  for (const code of [
+    'WeakMap',
+    'MapLike',
+    'SetValue',
+    'mySet',
+    '_Map',
+    '$Map',
+    'Map$',
+    'custom()',
+    '$customValue',
+    'custom$value',
+  ])
+    assert.equal(filter.test(code), false, code);
+});
+
+test.for([
+  `class Map {}; new Map();`,
+  `new Map(); const Map = Custom;`,
+  `import { Map } from 'other'; new Map();`,
+  `const { Map } = other; new Map();`,
+  `function Map() {}; new Map();`,
+  `function f(Map) { return new Map(); }`,
+  `try {} catch (Map) { new Map(); }`,
+  `{ class Map {}; new Map(); }`,
+  `function f() { new Map(); if (true) { var Map; } }`,
+  `const text = 'Map'; obj.Map; globalThis.Map; ({ Map: 1 });`,
+  `const x = class Map { method() { return Map; } };`,
+  `class X { Map() {} }; Map: for (;;) { break Map; }`,
+])('does not inject locally bound names or property names: %s', (code) => {
+  assert.equal(inject(code), undefined);
+});
+
+test.for([
+  `new Map();`,
+  `const C = Map;`,
+  `const x = { Map };`,
+  `obj[Map];`,
+  `const { [Map]: value } = obj;`,
+  `const { value = Map } = obj;`,
+  `function f(Map) { return Map; } new Map();`,
+  `{ class Map {}; new Map(); } new Map();`,
+  `const C = class Map {}; new Map();`,
+  `new M\\u0061p();`,
+  `function f(value = Map) { var Map; return value; }`,
+  `switch (Map) { case 1: let Map; break; }`,
+])('injects free references only: %s', (code) => {
+  const result = inject(code)!;
+  assert.ok(result);
+  assert.equal(
+    result.code,
+    'import { Map } from "virtual:monkey-native-globals";\n' + code,
+  );
+  assert.ok(result.map.mappings);
+});
+
+test('combines requested imports in one statement and preserves hashbangs', () => {
+  const code = '#!/usr/bin/env node\nnew Set(); new Map(); new Map();';
+  assert.equal(
+    inject(code)?.code,
+    '#!/usr/bin/env node\nimport { Map, Set } from "virtual:monkey-native-globals";\nnew Set(); new Map(); new Map();',
+  );
+});
+
+test('native globals default to an empty list and iframe; names are deduplicated', async ({
+  project,
+}) => {
+  const empty = await createContext({ entry: 'main.js' }, project.root);
+  assert.deepEqual(empty.config.nativeGlobals, []);
+  assert.equal(empty.config.nativeGlobalsSource, 'iframe');
+  const { config } = await createContext(
+    { entry: 'main.js', nativeGlobals: ['Map', 'Map', 'console'] },
+    project.root,
+  );
+  assert.deepEqual(config.nativeGlobals, ['Map', 'console']);
+});
+
+test.for([
+  { nativeGlobals: 'Map' },
+  { nativeGlobals: [1] },
+  { nativeGlobals: ['window.Map'] },
+  { nativeGlobals: ['class'] },
+  { nativeGlobalsSource: 'core-js' },
+])(
+  'rejects invalid native globals options: %j',
+  async (options, { project }) => {
+    await assert.rejects(
+      createContext(
+        { entry: 'main.js', ...options } as MonkeyOptions,
+        project.root,
+      ),
+      /nativeGlobals/,
+    );
+  },
+);

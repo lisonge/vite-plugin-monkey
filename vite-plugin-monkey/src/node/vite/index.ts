@@ -16,6 +16,7 @@ import { serverFactory } from './dev/server.ts';
 import { styleFactory } from './shared/style.ts';
 import { virtualHtmlFactory } from './dev/virtualHtml.ts';
 import { workerFactory } from '../workers/worker-plugin.ts';
+import { nativeGlobalsFactory } from '../native-globals/plugin.ts';
 
 const developmentFactories: PluginFactory[] = [
   virtualHtmlFactory,
@@ -43,6 +44,7 @@ const factories: PluginFactory[] = [
   removePreloadFactory,
   styleFactory,
   ...buildFactories,
+  nativeGlobalsFactory,
 ];
 
 export default factories;

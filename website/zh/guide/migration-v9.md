@@ -71,7 +71,7 @@ monkey({
 
 devNamePrefix 直接加在原名称前，旧 prefix 的布尔值和函数需转换为最终字符串。
 
-开发服务的内部路径统一使用 `/__user-` 前缀，沙箱桥接键使用 `__user-sandbox-<项目哈希>`。从此前开发版升级后，需要重新安装开发脚本并刷新页面。
+开发服务的内部路径统一使用 `/__monkey-` 前缀，沙箱桥接键使用 `__monkey-sandbox-<项目哈希>`。从此前开发版升级后，需要重新安装开发脚本并刷新页面。
 
 `$` 的公开导出 `monkeyWindow` 更名为 `userWindow`，类型 `MonkeyWindow` 更名为 `UserWindow`，不保留旧别名。请同步修改显式导入和自定义自动导入配置；`gmAutoImportPreset()` 已使用新名称。`userWindow` 仍指向用户脚本沙箱中的窗口，`unsafeWindow` 仍指向宿主页面窗口。
 

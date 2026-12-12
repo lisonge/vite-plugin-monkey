@@ -5,7 +5,7 @@ import type { MonkeyContext } from '../config/context.ts';
 import { createAssetMarker, rewriteAssetMarkers } from './markers.ts';
 import { registerResource } from './resources.ts';
 
-const marker = createAssetMarker('ASSET');
+const marker = createAssetMarker('asset');
 export const assetMarker = marker.encode;
 
 export function registerAssetResource(

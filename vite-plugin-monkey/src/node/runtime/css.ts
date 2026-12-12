@@ -3,7 +3,7 @@ import type { GmAddStyleType } from '../../client/types/addStyle.ts';
 import type { CssInject } from '../config/types.ts';
 
 declare const GM_addStyle: GmAddStyleType | undefined;
-export const cssModuleId = 'virtual:user-css';
+export const cssModuleId = 'virtual:monkey-css';
 
 const defaultCssInject = (css: string) => {
   if (typeof GM_addStyle === 'function') {

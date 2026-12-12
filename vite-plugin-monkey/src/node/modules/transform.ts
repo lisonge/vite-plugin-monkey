@@ -95,8 +95,9 @@ export async function transformModule(
   analysis: ReturnType<typeof analyzeModule>,
   filename = 'userscript.js',
   nativeLinkage = false,
+  importAlias?: (specifier: string) => string | undefined,
 ) {
-  const names = moduleNames(analysis.code);
+  const names = moduleNames(analysis.code, importAlias);
   const transformed = await moduleRunnerTransform(
     names.input,
     { mappings: '' },

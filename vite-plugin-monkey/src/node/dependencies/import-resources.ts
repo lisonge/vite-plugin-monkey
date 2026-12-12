@@ -3,7 +3,11 @@ import { parseSync } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { registerResource } from '../assets/resources.ts';
 import { getProgramImportNodes } from '../utils/imports.ts';
-import { isResourceImport, resourceImportData } from './import-resource-id.ts';
+import {
+  isResourceImport,
+  resourceImportData,
+  resourceImportPrefix,
+} from './import-resource-id.ts';
 
 /** Resolve only resource imports retained in final emitted code (also works in watch). */
 export function rewriteResourceImports(
@@ -16,7 +20,7 @@ export function rewriteResourceImports(
   const resources = new Set<string>();
   const staticImports: Record<string, string> = {};
   let dynamic = false;
-  if (!code.includes('virtual:user-import:'))
+  if (!code.includes(resourceImportPrefix))
     return { code, resources, staticImports, dynamic };
   const result = new MagicString(code);
   for (const { node, value } of getProgramImportNodes(

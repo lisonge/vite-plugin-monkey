@@ -8,6 +8,7 @@ export async function bundleModules(
   sources: ReadonlyMap<string, string>,
   entry: string,
   globals: Readonly<Record<string, string>>,
+  aliases: ReadonlyMap<string, string> = new Map(),
 ) {
   const reserved = [...sources.values(), ...Object.values(globals)]
     .map(identifierSource)
@@ -20,7 +21,9 @@ export async function bundleModules(
     register,
     strict: false,
     externals: new Set(Object.keys(globals)),
+    aliases,
   });
+  const entryId = chunkModuleId(entry);
   const namespace =
     Object.keys(globals).length > 1
       ? getSafeIdentifier(moduleIdentifiers.namespace, reserved, [
@@ -36,10 +39,10 @@ ${namespace ? `const ${namespace} = ${namespaceFactory};` : ''}
 ${Object.entries(globals)
   .map(
     ([id, value]) =>
-      `${registry}.set(${JSON.stringify(id)}, ${namespaceExpression(value, namespace)});`,
+      `${registry}.set(${JSON.stringify(aliases.get(id) ?? id)}, ${namespaceExpression(value, namespace)});`,
   )
   .join('\n')}
 ${Object.values(compiled).join('\n')}
-${registry}.start(${JSON.stringify(chunkModuleId(entry))});
+${registry}.start(${JSON.stringify(aliases.get(entryId) ?? entryId)});
 })();`;
 }

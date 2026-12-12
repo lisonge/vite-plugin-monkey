@@ -33,7 +33,7 @@ test.for([undefined, 'none', [], ['GM_getResourceText']] as const)(
         /@resource\s+import:fixture-lib\s+https:\/\/cdn.jsdelivr.net\/npm\/fixture-lib@1.2.3\/dist\/browser.js/,
       );
       assert.match(script.code, /@grant\s+GM_getResourceText/);
-      assert.doesNotMatch(script.code, /import\(["']virtual:user-import:/);
+      assert.doesNotMatch(script.code, /import\(["']virtual:monkey-import:/);
     }
   },
 );

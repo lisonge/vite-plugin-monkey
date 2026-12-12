@@ -52,7 +52,7 @@ test.each(['wrapper', 'registry'])(
       ['@vue//runtime--__dom__', 'vue_runtime_dom'],
       ['class', 'class1'],
       ['eval', 'eval1'],
-      ['virtual:user-workers', 'workers'],
+      ['virtual:monkey-workers', 'workers'],
     ]) {
       const code = await render(
         mode,

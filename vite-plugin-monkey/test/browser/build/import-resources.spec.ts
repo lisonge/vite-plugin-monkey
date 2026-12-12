@@ -121,7 +121,7 @@ for (const mode of ['dynamic', 'static', 'lazy-static'] as const)
         { build: { minify } },
       );
       expect(script.code.match(/^\/\/ @resource\s/gm)).toHaveLength(1);
-      expect(script.code).not.toContain('virtual:user-import:');
+      expect(script.code).not.toContain('virtual:monkey-import:');
       expect(script.code).toMatch(/@grant\s+GM_getResourceText/);
       const manager = await userscript.runBuilt(script, [script], {
         cachedResources,
@@ -216,7 +216,7 @@ for (const query of ['?worker', '?worker&inline'])
         expect(script.code).not.toContain('createModuleRegistry');
         for (const item of buildOutput(result)) {
           const code = item.type === 'chunk' ? item.code : String(item.source);
-          expect(code).not.toContain('virtual:user-import:');
+          expect(code).not.toContain('virtual:monkey-import:');
         }
         expect(script.code).toMatch(/@grant\s+GM_getResourceURL/);
         const manager = await userscript.runBuilt(script, buildOutput(result), {

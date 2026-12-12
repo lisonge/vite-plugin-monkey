@@ -28,7 +28,7 @@ export interface WorkerBuildGraph {
   assets: Record<string, WorkerBuildAsset>;
 }
 
-const marker = createAssetMarker('WORKER_ASSET');
+const marker = createAssetMarker('worker-asset');
 export const workerAssetMarker = marker.encode;
 
 function rewriteWorkerAssets(

@@ -1,6 +1,7 @@
-const prefix = 'virtual:user-import:';
-export const isResourceImport = (id: string) => id.startsWith(prefix);
+export const resourceImportPrefix = 'virtual:monkey-import:';
+export const isResourceImport = (id: string) =>
+  id.startsWith(resourceImportPrefix);
 export const resourceImportId = (importName: string, url: string) =>
-  prefix + encodeURIComponent(JSON.stringify([importName, url]));
+  resourceImportPrefix + encodeURIComponent(JSON.stringify([importName, url]));
 export const resourceImportData = (id: string): [string, string] =>
-  JSON.parse(decodeURIComponent(id.slice(prefix.length)));
+  JSON.parse(decodeURIComponent(id.slice(resourceImportPrefix.length)));

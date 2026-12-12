@@ -14,7 +14,7 @@ export const urlLoader = (name, type) => {
   );
 };
 `;
-export const loaderModId = 'virtual:user-resources';
+export const loaderModId = 'virtual:monkey-resources';
 export const virtualloaderModId = '\0' + loaderModId;
 
 export const getExportModuleCode = (
@@ -32,8 +32,8 @@ export const getExportModuleCode = (
   ].join(';');
 };
 
-const resPrefix = 'virtual:user-resource:';
-const resDynamicPrefix = 'virtual:user-resource-lazy:';
+const resPrefix = 'virtual:monkey-resource:';
+const resDynamicPrefix = 'virtual:monkey-resource-lazy:';
 export const isRawResId = (id: string): boolean => {
   return id.startsWith(resPrefix) || id.startsWith(resDynamicPrefix);
 };

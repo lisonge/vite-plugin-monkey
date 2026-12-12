@@ -78,7 +78,7 @@ test('external assets retain bytes, metadata and runtime URL semantics', async (
     calls.every((name) => assets.some((a) => 'asset:' + a.fileName === name)),
   );
   assert.match(styles.join(''), /#icon/);
-  assert.doesNotMatch(styles.join(''), /__USER_ASSET/);
+  assert.doesNotMatch(styles.join(''), /__monkey-asset/);
   const values = (
     context as typeof context & {
       result: [string, URL];

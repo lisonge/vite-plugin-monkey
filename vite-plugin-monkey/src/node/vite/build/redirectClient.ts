@@ -3,7 +3,7 @@ import { gmIdentifiers } from '../../permissions/names.ts';
 
 // https://github.com/Tampermonkey/tampermonkey/issues/1567
 const clientSourceId = '$';
-const clientId = '\0' + clientSourceId;
+const clientId = '\0virtual:monkey-client';
 export const redirectClientFactory = (): Plugin => {
   return {
     name: 'plugin-monkey:redirectClient',

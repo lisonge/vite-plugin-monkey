@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-vi.mock('virtual:user-config', () => ({
+vi.mock('virtual:monkey-config', () => ({
   sandboxKey: 'expected-bridge',
   bridgeVersion: 1,
   bridgeProject: 'fixture',
@@ -16,7 +16,7 @@ test('missing sandbox bridge throws instead of using the page window', async () 
   vi.stubGlobal('window', { GM_getValue: () => 'page value' });
 
   await expect(import('../../src/client/window.ts')).rejects.toThrow(
-    '[user] Userscript sandbox bridge not found. Reinstall the development userscript from the running Vite server, then reload this page.',
+    '[monkey] Userscript sandbox bridge not found. Reinstall the development userscript from the running Vite server, then reload this page.',
   );
 });
 

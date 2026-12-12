@@ -19,6 +19,6 @@ export default defineConfig([
     outDir: 'dist/client',
     format: 'esm',
     platform: 'browser',
-    deps: { neverBundle: ['virtual:user-config'] },
+    deps: { neverBundle: ['virtual:monkey-config'] },
   },
 ]);

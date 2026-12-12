@@ -88,8 +88,36 @@ test.for([false, true])(
     assert.match(script.code, /@grant\s+window.close/);
     assert.doesNotMatch(script.code, /@grant\s+GM_deleteValue/);
     assert.doesNotMatch(script.code, /monkey/i);
+    if (preserveModules) {
+      assert.match(script.code, /register\(["']virtual:client["']/);
+      assert.match(script.code, /\bclient\s*=\s*link\(0\)/);
+    } else {
+      assert.ok(script.moduleIds.includes('\0virtual:monkey-client'));
+    }
   },
 );
+
+test('lazy chunks share the GM client without shadowing client or client1', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `globalThis.load = () => Promise.all([import('./one.js'), import('./two.js')]);`,
+    'one.js': `import { GM_getValue } from '$';
+      export const read = (client, client1) => client + client1 + GM_getValue('seed');`,
+    'two.js': `import { GM_getValue } from '$'; export const value = GM_getValue('seed');`,
+  });
+  const script = await project.buildScript();
+  assert.match(script.code, /register\(["']virtual:client["']/);
+  assert.match(script.code, /register\(["']\.\/one-[\w-]+\.js["']/);
+  assert.match(script.code, /\bclient2\s*=\s*link\(0\)/);
+  assert.doesNotMatch(script.code, /monkey[-_]client/);
+  const context = vm.createContext({ GM_getValue: () => 40 });
+  vm.runInContext(script.code, context);
+  const [one, two] = await context.load();
+  assert.equal(one.read(1, 2), 43);
+  assert.equal(two.value, 40);
+});
+
 test.for([false, true])(
   'IIFE top-level await preserves parenthesized calls with minify=%s',
   async (minify, { project }) => {

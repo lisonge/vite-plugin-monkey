@@ -35,7 +35,7 @@ test('all newly audited exports work through dependency optimization without an 
     ),
   ).toHaveLength(1);
   const installer = await (
-    await fetch(origin + '/__user-install.user.js')
+    await fetch(origin + '/__monkey-install.user.js')
   ).text();
   await page.evaluate(
     (code) => new Function('window', code)({ GM: {} }),
@@ -84,7 +84,7 @@ if (import.meta.hot) import.meta.hot.accept();`,
       window.Set = class LegacySet {} as unknown as SetConstructor;
     });
     const installer = await (
-      await fetch(origin + '/dev/__user-install.user.js')
+      await fetch(origin + '/dev/__monkey-install.user.js')
     ).text();
     // Run only on the host: a real manager does not match this HTTP URL against about:blank frames.
     await page.evaluate(
@@ -143,7 +143,7 @@ xhr.send();`,
       };
     });
     const installer = await (
-      await fetch(origin + '/__user-install.user.js')
+      await fetch(origin + '/__monkey-install.user.js')
     ).text();
     await page.evaluate(
       (code) => new Function('window', code)({ GM: {} }),

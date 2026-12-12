@@ -39,7 +39,7 @@ for (const base of ['/', '/dev/']) {
       'dependency.ts': 'export const answer: number = 42;',
     });
     const { origin } = await project.serve({}, { base });
-    const response = await fetch(`${origin}${base}__user-install.user.js`);
+    const response = await fetch(`${origin}${base}__monkey-install.user.js`);
     expect(response.ok).toBe(true);
     await userscript.installDevelopment(await response.text());
     await page.waitForFunction(() => 'result' in globalThis);

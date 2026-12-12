@@ -67,14 +67,14 @@ export async function finalizeWorkers(
             'GM_getResourceURL',
             native
               ? (name) =>
-                  `__USER_WORKER_IMPORT_${Buffer.from(name).toString('hex')}__`
+                  `__monkey-worker-import-${Buffer.from(name).toString('hex')}__`
               : undefined,
           );
           rewritten.resources.forEach((name) => imports.add(name));
           Object.assign(staticImports, rewritten.staticImports);
           let sourceCode = rewritten.code;
           if (native && rewritten.dynamic) {
-            bindings = '__USER_WORKER_BINDINGS__';
+            bindings = '__monkey-worker-bindings__';
             sourceCode = `import { importResource as ${importName} } from ${JSON.stringify(bindings)};\n${sourceCode}`;
           }
           const code = await minifyScript(sourceCode, config, native);
@@ -161,7 +161,7 @@ export async function finalizeWorkers(
   for (const chunk of Object.values(bundle)) {
     if (chunk.type !== 'chunk') continue;
     const code = chunk.code;
-    if (!code.includes('__USER_WORKER_') && !code.includes('import.meta'))
+    if (!code.includes('__monkey-worker-') && !code.includes('import.meta'))
       continue;
     const result = new MagicString(code);
     const createName = getSafeIdentifier(

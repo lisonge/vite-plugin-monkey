@@ -46,7 +46,7 @@ for (const { name, entry, component, dependencies, plugin } of frameworks) {
         server: { watch: {}, hmr: true },
       },
     );
-    const response = await fetch(`${origin}/__user-install.user.js`);
+    const response = await fetch(`${origin}/__monkey-install.user.js`);
     expect(response.ok).toBe(true);
     await userscript.installDevelopment(await response.text());
     await expect(page.getByRole('heading')).toHaveText('Before update');

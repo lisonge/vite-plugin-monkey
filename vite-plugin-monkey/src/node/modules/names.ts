@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
 import { parseSync, Visitor } from 'vite';
-import { getSafeIdentifier } from '../utils/code.ts';
+import { getSafeIdentifier, getUpperCaseName } from '../utils/code.ts';
 import { workerRuntimeId } from '../workers/graph.ts';
+import { nativeGlobalsBootstrapId } from '../native-globals/config.ts';
 import {
   isResourceImport,
   resourceImportData,
 } from '../dependencies/import-resource-id.ts';
+
+export const runtimeAliases: ReadonlyMap<string, string> = new Map([
+  [workerRuntimeId, 'virtual:workers'],
+  [nativeGlobalsBootstrapId, 'virtual:native-globals'],
+]);
 
 const vitePrefix = '__vite_ssr_';
 export const moduleIdentifiers = {
@@ -49,7 +55,10 @@ export function identifierSource(code: string) {
 
 /** Vite hardcodes its helper prefix. Temporarily protect user spellings, then
  * rename generated helpers before restoring user code (including public names). */
-export function moduleNames(code: string) {
+export function moduleNames(
+  code: string,
+  importAlias?: (specifier: string) => string | undefined,
+) {
   const { ast, source: reserved, identifiers } = inspectIdentifiers(code);
   const allocated: string[] = [];
   const allocate = (base: string) => {
@@ -93,11 +102,10 @@ export function moduleNames(code: string) {
       const source = init.argument.arguments[0];
       assert.ok(source.type === 'Literal' && typeof source.value === 'string');
       const specifier = restoreSpecifier(source.value);
+      const alias = importAlias?.(specifier) ?? runtimeAliases.get(specifier);
       const importName = isResourceImport(specifier)
         ? resourceImportData(specifier)[0]
-        : specifier === workerRuntimeId
-          ? 'workers'
-          : specifier;
+        : (getUpperCaseName(alias?.slice('virtual:'.length)) ?? specifier);
       let base =
         importName.replace(/[^a-zA-Z0-9$]+/g, '_').replace(/^_+|_+$/g, '') ||
         '_';
@@ -124,7 +132,7 @@ export function moduleNames(code: string) {
   if (!reserved.includes(vitePrefix))
     return { input: code, restore: rename, helpers };
   const placeholder = getSafeIdentifier(
-    '__user_preserved_',
+    '__monkey_preserved_',
     reserved,
     allocated,
   );

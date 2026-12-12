@@ -5,6 +5,7 @@ import { wrapChunk } from '../modules/wrap.ts';
 import { minifyScript } from './minify.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import { rewriteResourceImports } from '../dependencies/import-resources.ts';
+import { resourceImportPrefix } from '../dependencies/import-resource-id.ts';
 import { createResourceImporter } from '../runtime/import-resource.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 import { identifierSource, inspectIdentifiers } from '../modules/names.ts';
@@ -55,7 +56,7 @@ export async function renderScript(
     only && (await wrapChunk(only.chunk.code, input.cssPrelude, bindings));
   let code =
     wrapped === undefined ? await renderRegistry(input, bindings) : wrapped;
-  if (code.includes('virtual:user-import:')) {
+  if (code.includes(resourceImportPrefix)) {
     const loader = getSafeIdentifier('importResource', identifierSource(code));
     const rewritten = rewriteResourceImports(
       code,

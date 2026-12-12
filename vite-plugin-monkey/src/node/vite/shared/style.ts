@@ -27,7 +27,7 @@ export const styleFactory: PluginFactory = () => {
 
 const styleQuery = '?style';
 
-const cssIdSuffix = '.__user-style';
+const cssIdSuffix = '.__monkey-style';
 
 const getStyleModule = (cssId: string, isServe: boolean): string => {
   const source = JSON.stringify(cssId + '?inline');

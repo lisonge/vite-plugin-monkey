@@ -13,7 +13,7 @@ const context = {
   parse: (code: string) => parseSync('fixture.js', code).program,
 } as Rolldown.PluginContext;
 
-test.for(['ASSET', 'WORKER_ASSET'])(
+test.for(['asset', 'worker-asset'])(
   'preserves strings, interpolation and resource suffixes for %s',
   (kind) => {
     const marker = createAssetMarker(kind);

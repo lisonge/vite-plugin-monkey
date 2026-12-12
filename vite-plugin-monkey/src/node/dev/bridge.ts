@@ -12,7 +12,7 @@ const simpleHash = (str: string): string => {
 export function createDevBridge(entry: string) {
   const bridgeProject = normalizePath(entry);
   return {
-    sandboxKey: `__user-sandbox-${simpleHash(bridgeProject)}`,
+    sandboxKey: `__monkey-sandbox-${simpleHash(bridgeProject)}`,
     bridgeProject,
     bridgeVersion: 1,
   };

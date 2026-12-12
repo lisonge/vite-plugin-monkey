@@ -38,11 +38,11 @@ async function buildWorker(
   );
   const output = buildOutput(result);
   const script = userScript(result);
-  assert.doesNotMatch(script.code, /__USER_WORKER_(?:GRAPH|URL)__/);
+  assert.doesNotMatch(script.code, /__monkey-worker-(?:graph|url)__/);
   for (const item of output) {
     assert.ok(!item.fileName.endsWith('.monkey.js'), item.fileName);
     if (item.type === 'asset') {
-      assert.doesNotMatch(item.source.toString(), /__USER_WORKER_GRAPH__/);
+      assert.doesNotMatch(item.source.toString(), /__monkey-worker-graph__/);
       if (item.fileName.endsWith('.js') || item.fileName.endsWith('.mjs'))
         assert.doesNotMatch(
           item.source.toString(),
@@ -334,7 +334,7 @@ test('Worker publicDir URL and import resources retain bytes and metadata', asyn
   assert.match(workerCode, /assetUrl/);
   assert.doesNotMatch(
     workerCode,
-    /__USER_WORKER_ASSET_START__|__VITE_PUBLIC_ASSET__/,
+    /__monkey-worker-asset-start__|__VITE_PUBLIC_ASSET__/,
   );
 });
 
@@ -562,7 +562,7 @@ test(
     const script = () => {
       const item = output['worker.user.js'];
       assert.ok(item?.type === 'chunk');
-      assert.doesNotMatch(item.code, /__USER_WORKER_(?:GRAPH|URL)__/);
+      assert.doesNotMatch(item.code, /__monkey-worker-(?:graph|url)__/);
       return item.code;
     };
     const assertNative = () => {
@@ -645,7 +645,7 @@ test(
           !asset.fileName.endsWith('.js')
         )
           continue;
-        assert.doesNotMatch(asset.source.toString(), /__USER_WORKER_GRAPH__/);
+        assert.doesNotMatch(asset.source.toString(), /__monkey-worker-graph__/);
         assert.match(asset.source.toString(), /self\.onmessage/);
       }
       return item.code;

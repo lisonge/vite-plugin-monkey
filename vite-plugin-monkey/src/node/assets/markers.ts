@@ -10,8 +10,8 @@ export interface AssetMarker {
 }
 
 export function createAssetMarker(name: string): AssetMarker {
-  const start = '__USER_' + name + '_START__';
-  const end = '__USER_' + name + '_END__';
+  const start = `__monkey-${name}-start__`;
+  const end = `__monkey-${name}-end__`;
   const pattern = new RegExp(start + '(.*?)' + end, 'g');
   return {
     encode: (filename) => start + Buffer.from(filename).toString('hex') + end,

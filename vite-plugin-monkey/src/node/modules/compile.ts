@@ -13,6 +13,7 @@ export const chunkModuleId = (name: string) =>
 interface CompileOptions {
   register: string;
   externals?: ReadonlySet<string>;
+  aliases?: ReadonlyMap<string, string>;
   /** Standalone Worker scripts need a directive; bundled factories inherit it. */
   strict?: boolean;
 }
@@ -20,21 +21,14 @@ interface CompileOptions {
 /** Adapt Vite's emitted chunks to a closed registry with separate linking/execution. */
 export async function compileModules(
   modules: ReadonlyMap<string, string>,
-  { register, externals = new Set(), strict = true }: CompileOptions,
+  { register, externals = new Set(), aliases, strict = true }: CompileOptions,
 ) {
   const output: Record<string, string> = {};
+  const registryId = (id: string) => aliases?.get(id) ?? id;
   for (const [filename, code] of modules) {
-    const transformed = await transformModule(
-      analyzeModule(code, filename),
-      filename,
-      true,
-    );
-    const result = transformed.code;
-    const dependencies: string[] = [];
-    const dependencyCode: string[] = [];
-    const prelude: string[] = [];
     const resolve = (specifier: string) => {
-      if (externals.has(specifier)) return specifier;
+      if (isNativeImport(specifier) || externals.has(specifier))
+        return specifier;
       if (modules.has(specifier)) return chunkModuleId(specifier);
       const target = path.posix.normalize(
         path.posix.join(path.posix.dirname(filename), specifier),
@@ -43,13 +37,23 @@ export async function compileModules(
         throw new Error(`Unresolved module: ${specifier} from ${filename}`);
       return chunkModuleId(target);
     };
+    const transformed = await transformModule(
+      analyzeModule(code, filename),
+      filename,
+      true,
+      (specifier) => aliases?.get(resolve(specifier)),
+    );
+    const result = transformed.code;
+    const dependencies: string[] = [];
+    const dependencyCode: string[] = [];
+    const prelude: string[] = [];
     for (const {
       specifier,
       argument,
       statement,
       bound,
     } of transformed.imports) {
-      const target = isNativeImport(specifier) ? specifier : resolve(specifier);
+      const target = registryId(resolve(specifier));
       let index = dependencies.indexOf(target);
       if (index < 0) {
         index = dependencies.push(target) - 1;
@@ -71,15 +75,15 @@ export async function compileModules(
       result.update(
         argument.start,
         argument.end,
-        JSON.stringify(resolve(specifier)),
+        JSON.stringify(registryId(resolve(specifier))),
       );
     for (const statement of transformed.linking) {
       prelude.push(result.slice(statement.start, statement.end));
       result.remove(statement.start, statement.end);
     }
-    const name = filename;
-    output[name] =
-      `${strict ? '"use strict";\n' : ''}${register}(${JSON.stringify(chunkModuleId(name))}, [${dependencyCode.join(',')}], ${transformed.asynchronous ? 'async ' : ''}function*(${transformed.parameters.length ? `{ ${transformed.parameters.join(', ')} }` : ''}) {
+    const id = registryId(chunkModuleId(filename));
+    output[filename] =
+      `${strict ? '"use strict";\n' : ''}${register}(${JSON.stringify(id)}, [${dependencyCode.join(',')}], ${transformed.asynchronous ? 'async ' : ''}function*(${transformed.parameters.length ? `{ ${transformed.parameters.join(', ')} }` : ''}) {
 ${prelude.join('\n')}
 yield;
 ${result.toString()}

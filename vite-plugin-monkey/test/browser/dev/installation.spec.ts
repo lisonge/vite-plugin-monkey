@@ -9,7 +9,7 @@ for (const iframe of [false, true]) {
   }) => {
     await project.write({ 'main.js': '' });
     const { origin } = await project.serve({}, { base: '/dev/' });
-    const target = new URL('/dev/__user-install.user.js', origin);
+    const target = new URL('/dev/__monkey-install.user.js', origin);
     target.searchParams.set('origin', origin);
     if (iframe) {
       await page.evaluate((origin) => {

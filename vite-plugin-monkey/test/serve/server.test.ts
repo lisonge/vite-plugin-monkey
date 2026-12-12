@@ -10,7 +10,7 @@ test.for(['/', '/dev/'])(
       { userscript: { name: 'Fixture', match: 'https://example.test/*' } },
       { base },
     );
-    const target = new URL(base + '__user-install.user.js', origin);
+    const target = new URL(base + '__monkey-install.user.js', origin);
     target.searchParams.set('origin', origin);
     for (const entry of new Set([
       '/',
@@ -26,7 +26,7 @@ test.for(['/', '/dev/'])(
       assert.equal(await response.text(), '');
     }
     const install = await fetch(
-      `${origin}/__user-install.user.js?origin=${encodeURIComponent(origin)}`,
+      `${origin}/__monkey-install.user.js?origin=${encodeURIComponent(origin)}`,
     );
     assert.equal(install.status, 200);
     assert.match(install.headers.get('content-type')!, /javascript/);
@@ -38,8 +38,12 @@ test.for(['/', '/dev/'])(
     const code = await install.text();
     assert.match(code, /==UserScript==/);
     assert.match(code, /Fixture/);
-    assert.ok(code.includes(`${origin}${base}__user-entry.js`));
-    const entry = await fetch(`${origin}/__user-entry.js`);
+    assert.ok(code.includes(`${origin}${base}__monkey-entry.js`));
+    const key = code.match(/__monkey-sandbox-[\w-]+/)?.[0];
+    assert.ok(key);
+    const config = await fetch(`${origin}${base}@id/virtual:monkey-config`);
+    assert.ok((await config.text()).includes(key));
+    const entry = await fetch(`${origin}/__monkey-entry.js`);
     assert.equal(entry.status, 200);
     assert.match(await entry.text(), /main\.js/);
     const module = await fetch(`${origin}${base}main.js`);
@@ -63,7 +67,7 @@ for (const outsideRoot of [false, true]) {
         { entry: `${outsideRoot ? '../shared' : 'src'}/${file}` },
         { root: path.join(project.root, 'app'), base },
       );
-      const response = await fetch(`${origin}${base}__user-entry.js`);
+      const response = await fetch(`${origin}${base}__monkey-entry.js`);
       assert.equal(response.status, 200);
       const imports = [
         ...(await response.text()).matchAll(
@@ -100,7 +104,7 @@ test('entry bootstrap encodes # as a filename character rather than a URL fragme
     { entry: 'main#entry.ts' },
     { base: '/dev/' },
   );
-  const response = await fetch(origin + '/dev/__user-entry.js');
+  const response = await fetch(origin + '/dev/__monkey-entry.js');
   assert.equal(response.status, 200);
   const code = await response.text();
   const imports = [
@@ -120,9 +124,9 @@ test('client bridge does not mount APIs on the page window', async ({
 }) => {
   await project.write({ 'main.js': '' });
   const { origin } = await project.serve();
-  const response = await fetch(`${origin}/__user-gm.api.js`);
+  const response = await fetch(`${origin}/__monkey-gm.api.js`);
   assert.equal(response.status, 404);
-  const entry = await fetch(`${origin}/__user-entry.js`);
+  const entry = await fetch(`${origin}/__monkey-entry.js`);
   assert.doesNotMatch(await entry.text(), /gm\.api\.js/);
 });
 

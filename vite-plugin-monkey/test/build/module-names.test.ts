@@ -2,6 +2,64 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
+test('dynamic client imports keep a user-supplied virtual:client binding distinct', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import { value } from 'virtual:client';
+      globalThis.read = async () => value + (await import('$')).GM_getValue('seed');`,
+  });
+  const script = await project.buildScript({
+    externalGlobals: {
+      'virtual:client': {
+        global: 'Library',
+        url: 'https://example.test/lib.js',
+      },
+    },
+  });
+  assert.match(script.code, /\.set\("virtual:client",/);
+  assert.match(script.code, /register\d*\("virtual:client1",/);
+  const context = vm.createContext({
+    Library: { value: 2 },
+    GM_getValue: () => 40,
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(await context.read(), 42);
+});
+
+test('CSS, Worker and native global aliases work alongside ordinary chunks', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import styles from './panel.module.css';
+      globalThis.panel = styles.panel;
+      globalThis.openPanel = () => import('./panel.js');`,
+    'panel.module.css': '.panel { color: red }',
+    'panel.js': `import W from './task.js?worker';
+      export const start = () => new W();
+      export const request = XMLHttpRequest;`,
+    'task.js': 'self.onmessage = () => self.postMessage(42);',
+  });
+  const script = await project.buildScript({
+    nativeGlobals: ['XMLHttpRequest'],
+  });
+  assert.match(script.code, /"virtual:css-entry"/);
+  assert.match(script.code, /"virtual:css"/);
+  assert.match(script.code, /"virtual:workers"/);
+  assert.match(script.code, /"virtual:native-globals"/);
+  assert.doesNotMatch(script.code, /virtual:monkey-|virtual_monkey_/);
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_addStyle: (css: string) => styles.push(css),
+    XMLHttpRequest: class {},
+  });
+  vm.runInContext(script.code, context);
+  assert.ok(styles.some((css) => css.includes(context.panel)));
+  const panel = await context.openPanel();
+  assert.equal(panel.request, context.XMLHttpRequest);
+  assert.equal(typeof panel.start, 'function');
+});
+
 test.for(
   [false, true].flatMap((split) =>
     ([false, true, 'terser'] as const).map((minify) => ({ split, minify })),

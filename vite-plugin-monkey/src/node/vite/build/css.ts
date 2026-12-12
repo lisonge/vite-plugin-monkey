@@ -31,7 +31,7 @@ const exlcudeModuleNames = [
   'uno.css',
 ];
 
-const staticCssIdSuffix = '.__user-css';
+const staticCssIdSuffix = '.__monkey-css';
 // https://github.com/lisonge/vite-plugin-monkey/issues/249
 const staticCssTemplate = `
 import {0} from {1};

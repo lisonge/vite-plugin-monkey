@@ -30,7 +30,7 @@ externalResources: {
 
 Use `import coreURL from '@ffmpeg/core?url'` and `import wasmURL from '@ffmpeg/core/wasm?url'` in application code, then call `ffmpeg.load({ coreURL, wasmURL })`. Install `@ffmpeg/core` in the project; CDN URLs use its installed version.
 
-For remote ESM imports, use `externalImports: { vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) }`. Application code can use `import { createApp } from 'vue'` or `const { createApp } = await import('vue')`. Builds use the CDN URL, while development uses the local package. Static imports wait for the remote dependency before executing the importing module; lazy chunks retain deferred loading. No global name is needed. The helper returns a function, not an immediate URL; the plugin supplies package information at build time. Empty options and no-argument calls also return a URL resolver. These resolvers can additionally be used in dependency objects' `url` fields.
+For remote ESM imports, use `externalImports: { vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) } }`. Application code can use `import { createApp } from 'vue'` or `const { createApp } = await import('vue')`. Builds use the CDN URL, while development uses the local package. Static imports wait for the remote dependency before executing the importing module. Lazy chunks retain deferred loading. No global name is needed.
 
 Choose browser-ready ESM for `externalImports`. The helper only generates a URL: it does not convert CommonJS or rewrite bare imports inside remote modules. Browser CORS/CSP restrictions apply. See [configuration](./configuration) for matching behavior.
 

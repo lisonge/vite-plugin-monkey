@@ -4,6 +4,19 @@ import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import { finalMonkeyOptionToComment } from '../../src/node/metadata/index.ts';
 
+test('externalImports rejects bare URLs and resolvers', async ({ project }) => {
+  const url = 'https://example.test/module.js';
+  for (const fixture of [url, () => url]) {
+    await assert.rejects(
+      createContext(
+        { entry: 'main.js', externalImports: { fixture: fixture as never } },
+        project.root,
+      ),
+      /externalImports\.fixture must be an object/,
+    );
+  }
+});
+
 test.for([
   './module.js',
   '//example.test/module.js',
@@ -14,7 +27,10 @@ test.for([
 ])('rejects invalid external import URL %j', async (url, { project }) => {
   await assert.rejects(
     createContext(
-      { entry: 'main.js', externalImports: { fixture: url } } as MonkeyOptions,
+      {
+        entry: 'main.js',
+        externalImports: { fixture: { url } },
+      } as MonkeyOptions,
       project.root,
     ),
     /external import|externalImports/,
@@ -28,7 +44,9 @@ test.for(['externalGlobals', 'externalResources'] as const)(
       createContext(
         {
           entry: 'main.js',
-          externalImports: { fixture: 'https://example.test/module.js' },
+          externalImports: {
+            fixture: { url: 'https://example.test/module.js' },
+          },
           [field]: {
             fixture:
               field === 'externalGlobals'
@@ -499,7 +517,7 @@ test('resource query loaders are inferred without overriding explicit loaders or
   }
 });
 
-test.for(['externalGlobals', 'externalResources'] as const)(
+test.for(['externalGlobals', 'externalResources', 'externalImports'] as const)(
   'external maps reject invalid values: %s',
   async (field, { project }) => {
     for (const value of [null, [], 42, 'invalid']) {

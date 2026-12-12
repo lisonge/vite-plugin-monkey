@@ -42,9 +42,8 @@ export const externalImportsFactory: PluginFactory = (getContext) => {
       for (const { node, value } of imports) {
         let pending = urls.get(value);
         if (!pending) {
-          const options = context.config.externalImports[value];
-          const dependency =
-            typeof options === 'object' ? options.url : options;
+          const { url: dependency, resource } =
+            context.config.externalImports[value];
           pending = (async () => {
             let url: string;
             if (typeof dependency === 'string') url = dependency;
@@ -54,9 +53,7 @@ export const externalImportsFactory: PluginFactory = (getContext) => {
               );
               validateImportUrl(url);
             }
-            return typeof options === 'object' && options.resource
-              ? resourceImportId(value, url)
-              : url;
+            return resource ? resourceImportId(value, url) : url;
           })();
           urls.set(value, pending);
         }

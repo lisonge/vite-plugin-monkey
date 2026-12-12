@@ -110,12 +110,7 @@ for (const cached of [false, true])
               externalImports: Object.fromEntries(
                 ['shared', 'lazy', 'failure'].map((name) => [
                   name,
-                  cached
-                    ? {
-                        url: remote.origin + '/' + name + '.js',
-                        resource: true,
-                      }
-                    : remote.origin + '/' + name + '.js',
+                  { url: remote.origin + '/' + name + '.js', resource: cached },
                 ]),
               ),
             }),

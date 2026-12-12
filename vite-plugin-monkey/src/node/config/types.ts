@@ -46,7 +46,7 @@ export interface MonkeyOptions {
   externalGlobals?: Record<string, GlobalDependency>;
   externalResources?: Record<string, ResourceDependency>;
   /** Build-only mappings for static and dynamic imports to native ESM URLs. */
-  externalImports?: Record<string, DependencyUrl | ImportDependency>;
+  externalImports?: Record<string, ImportDependency>;
   /**
    * Replaces CSS injection in the built userscript. Defaults to GM_addStyle
    * when available, otherwise appends a style element to the document.

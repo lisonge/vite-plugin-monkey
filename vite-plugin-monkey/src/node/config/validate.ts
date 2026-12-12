@@ -112,25 +112,16 @@ export function validateShape(input: MonkeyOptions) {
     typeof value === 'function' ||
     (typeof value === 'string' && value.length > 0);
   for (const [name, value] of Object.entries(input.externalImports ?? {})) {
-    const options =
-      typeof value === 'object' && value !== null ? value : undefined;
-    if (options) {
-      keys(options, ['url', 'resource'], 'externalImports.' + name);
-      scalar(
-        options.resource,
-        'boolean',
-        'externalImports.' + name + '.resource',
-      );
-    }
-    const target = options ? options.url : value;
-    if (!url(target))
+    keys(value, ['url', 'resource'], 'externalImports.' + name);
+    if (!value || !url(value.url))
       throw new Error('[plugin-monkey] Invalid external import ' + name);
+    scalar(value.resource, 'boolean', 'externalImports.' + name + '.resource');
     for (const field of ['externalGlobals', 'externalResources'] as const)
       if (Object.hasOwn(input[field] ?? {}, name))
         throw new Error(
           `[plugin-monkey] Import ${name} cannot appear in both externalImports and ${field}`,
         );
-    if (typeof target === 'string') validateImportUrl(target);
+    if (typeof value.url === 'string') validateImportUrl(value.url);
   }
   for (const [name, value] of Object.entries(input.externalGlobals ?? {})) {
     keys(value, ['global', 'url'], 'externalGlobals.' + name);

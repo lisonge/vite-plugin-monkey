@@ -110,7 +110,9 @@ export default defineConfig(({ command, mode }) => ({
 
 此前 9.x 开发版的默认调用和 `provider` 参数已移除：`npmCdn(options)` 改为选择具体 CDN 方法，如 `npmCdn.jsdelivr({ path })` 或 `npmCdn.unpkg()`。`npmCdn` 是普通对象，不能直接调用。
 
-各个 CDN 方法只接受可选的 `{ path }`，传空对象或无参数调用也返回 URL resolver，可放入 `externalImports` 或依赖的 `url` 字段。新增的 `externalImports` 在构建时将静态导入、重新导出和动态导入映射到远程 ESM。静态依赖就绪后才执行所在模块，动态导入保持按需加载；开发仍使用本地依赖。追加 `@require` 时，将全局依赖的 `url` 配置为数组，见[依赖说明](./notes#mixed-iife-and-umd-at-require)。
+各个 CDN 方法只接受可选的 `{ path }`，传空对象或无参数调用也返回 URL 解析函数。将返回的函数填入依赖对象的 `url` 字段。追加 `@require` 时，将全局依赖的 `url` 配置为数组，见[依赖说明](./notes#mixed-iife-and-umd-at-require)。
+
+`externalImports` 的每一项统一使用 `{ url, resource? }`。从此前开发版升级时，将原来直接填写的 URL 字符串或解析函数移到 `url` 字段，例如 `externalImports: { vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) } }`。构建时，插件将静态导入、重新导出和动态导入映射到远程 ESM。静态依赖就绪后才执行所在模块，动态导入保持按需加载。开发仍使用本地依赖。
 
 省略 CDN 方法参数中的 `path` 时，默认文件改为构建阶段通过 Vite 的 `createIdResolver` 解析，遵循 alias、浏览器导出条件和 `mainFields`，不再使用 Node 入口或回退读取未导出的私有文件。需要 npm 镜像上的私有文件时，显式填写相对于 npm 包根目录的 `path`；cdnjs 的路径相对于其库版本目录。`global` 依赖通常仍需指定 UMD/IIFE 文件路径。
 

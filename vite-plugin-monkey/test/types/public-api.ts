@@ -93,24 +93,31 @@ import type { Dependency } from '../../src/node/index.ts';
 expectTypeOf<Dependency>();
 expectTypeOf<
   NonNullable<MonkeyOptions['externalImports']>[string]
->().toEqualTypeOf<DependencyUrl | ImportDependency>();
+>().toEqualTypeOf<ImportDependency>();
+expectTypeOf<ImportDependency['url']>().toEqualTypeOf<DependencyUrl>();
 monkey({
   entry: 'main.ts',
   externalImports: {
-    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
-    direct: 'https://example.test/module.js',
+    vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) },
+    direct: { url: 'https://example.test/module.js' },
     cached: {
       url: npmCdn.jsdelivr({ path: 'dist/browser.js' }),
       resource: true,
     },
     remote: { url: 'https://example.test/module.js', resource: false },
-    custom: async ({ name, version }) =>
-      `https://example.test/${name}@${version}/index.js`,
+    custom: {
+      url: async ({ name, version }) =>
+        `https://example.test/${name}@${version}/index.js`,
+    },
+    // @ts-expect-error fixed URLs belong in the url field
+    bareUrl: 'https://example.test/module.js',
+    // @ts-expect-error URL resolvers belong in the url field
+    bareResolver: npmCdn.jsdelivr(),
   },
 });
 monkey({
   entry: 'main.ts',
-  // @ts-expect-error native imports take a URL or resolver, not a global dependency
+  // @ts-expect-error native imports do not use global bindings
   externalImports: { vue: { global: 'Vue', url: npmCdn.jsdelivr() } },
 });
 monkey({

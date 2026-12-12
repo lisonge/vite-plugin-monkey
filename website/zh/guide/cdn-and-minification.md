@@ -30,7 +30,7 @@ externalResources: {
 
 业务代码使用 `import coreURL from '@ffmpeg/core?url'` 和 `import wasmURL from '@ffmpeg/core/wasm?url'`，再传给 `ffmpeg.load({ coreURL, wasmURL })`。`@ffmpeg/core` 需要安装在项目中，CDN 地址使用其已安装版本。
 
-远程 ESM 导入可配置 `externalImports: { vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) }`。业务代码可以使用 `import { createApp } from 'vue'` 或 `const { createApp } = await import('vue')`：构建时使用 CDN URL，开发时使用本地包，无需 global。静态导入会等待远程依赖就绪后执行所在模块，懒加载分块仍然延迟加载。helper 返回的是函数，而不是立即生成的 URL；插件会在构建时传入包信息。传空对象或无参数调用也返回 URL 解析函数，这些函数还可用于依赖对象的 `url` 字段。
+远程 ESM 导入可配置 `externalImports: { vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) } }`。业务代码可以使用 `import { createApp } from 'vue'` 或 `const { createApp } = await import('vue')`。构建时使用 CDN URL，开发时使用本地包，无需 global。静态导入会等待远程依赖就绪后执行所在模块，懒加载分块仍然延迟加载。
 
 `externalImports` 应选择浏览器可直接加载的 ESM。helper 仅生成 URL，不转换 CommonJS，也不改写远程模块中的裸包导入；加载受浏览器 CORS/CSP 约束。匹配行为见[配置说明](./configuration)。
 

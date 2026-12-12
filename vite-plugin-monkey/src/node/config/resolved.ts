@@ -2,7 +2,6 @@ import type {
   Userscript,
   GlobalDependency,
   ResourceDependency,
-  DependencyUrl,
   ImportDependency,
   NativeGlobalsSource,
 } from './types.ts';
@@ -23,9 +22,7 @@ export interface NormalizedConfig {
       ResourceDependency & Required<Pick<ResourceDependency, 'loader'>>
     >
   >;
-  readonly externalImports: Readonly<
-    Record<string, DependencyUrl | ImportDependency>
-  >;
+  readonly externalImports: Readonly<Record<string, ImportDependency>>;
   readonly cssInject: string;
   readonly nativeGlobals: readonly string[];
   readonly nativeGlobalsSource: NativeGlobalsSource;

@@ -18,7 +18,9 @@ for (const mode of ['global', 'resource', 'imports'] as const) {
         }
       : mode === 'imports'
         ? {
-            externalImports: { [id]: npmCdn.jsdelivr({ path: cdnPath }) },
+            externalImports: {
+              [id]: { url: npmCdn.jsdelivr({ path: cdnPath }) },
+            },
           }
         : {
             externalResources: {

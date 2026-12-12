@@ -131,13 +131,13 @@ export default defineConfig(({ command, mode }) => ({
 
 `externalResources` 将导入名称映射到 `ResourceDependency` 对象：`{ url, loader?, name? }`。loader 支持 `'css' | 'json' | 'raw' | 'url'`，显式配置优先。省略时，根据导入名中的 `?url` 或 `?raw` 推断；没有这两种查询或同时包含两者时，需要指定 loader，不根据文件扩展名推断加载方式。URL 资源的 MIME 优先根据最终资源 URL 的文件路径推断，再使用解析到的包内路径或导入路径，无法识别时使用 `application/octet-stream`。需要自定义处理时，用 `raw` 或 `url` 导入资源后，在业务代码中处理。动态导入返回含 default 的模块命名空间，并复用缓存的 Promise。
 
-`externalImports` 将导入名称映射到绝对 HTTP(S) URL，或接收 `{ name, version, importName, resolveName }` 的异步 URL 函数。构建时将静态导入、重新导出和动态导入映射到远程 ESM URL。静态依赖加载完成后才执行导入它的模块，并保留实时绑定；仅被懒加载分块使用的依赖不会在脚本启动时请求。动态导入保留原生调用。只匹配字符串字面量及不含表达式的模板字符串。开发模式使用本地依赖。默认由浏览器按需加载，不需要 global，也不添加 `@require`、`@resource` 或额外 GM 权限。本地动态导入仍使用内部模块注册表，Worker 中也支持相同映射。
+`externalImports` 将导入名称映射到 `ImportDependency` 对象，格式为 `{ url, resource? }`。`url` 接受绝对 HTTP(S) URL 或同步、异步解析函数。解析函数接收 `{ name, version, importName, resolveName }`。构建时将静态导入、重新导出和动态导入映射到远程 ESM URL。静态依赖加载完成后才执行导入它的模块，并保留实时绑定；仅被懒加载分块使用的依赖不会在脚本启动时请求。动态导入保留原生调用。只匹配字符串字面量及不含表达式的模板字符串。开发模式使用本地依赖。默认由浏览器按需加载，不需要 global，也不添加 `@require`、`@resource` 或额外 GM 权限。本地动态导入仍使用内部模块注册表，Worker 中也支持相同映射。
 
 ```ts
 monkey({
   entry: 'src/main.ts',
   externalImports: {
-    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
+    vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) },
   },
 });
 // src/main.ts：静态和动态导入均使用配置的 URL
@@ -158,7 +158,7 @@ externalImports: {
 },
 ```
 
-对象形式使用 `{ url, resource? }`，省略 `resource` 或设置为 `false` 时仍直接加载远程 URL。`resource: true` 会生成 `@resource`：管理器在安装/更新时获取文件，运行时从缓存读取并通过 JavaScript Blob 模块执行。动态导入仍延迟执行模块，但文件下载不再延迟到调用时。同一资源在同一运行上下文中复用加载 Promise 和模块实例，未使用的配置不会生成资源声明。
+省略 `resource` 或设置为 `false` 时，浏览器直接加载远程 URL。设置 `resource: true` 后，插件会生成 `@resource`。管理器在安装或更新时获取文件，运行时从缓存读取并通过 JavaScript Blob 模块执行。动态导入仍延迟执行模块，但文件下载不再延迟到调用时。同一资源在同一运行上下文中复用加载 Promise 和模块实例，未使用的配置不会生成资源声明。
 
 主脚本需要 `GM_getResourceText`；Worker 通过现有私有消息通道读取资源字节，需要主脚本的 `GM_getResourceURL`，并在 Worker 内创建模块 Blob。默认自动添加所需权限；显式 `userscript.grant` 必须包含对应权限，`grant: 'none'` 不兼容。开发模式仍使用本地包。
 
@@ -166,7 +166,7 @@ externalImports: {
 
 三者都是顶层字段，同一导入名称不能出现在多组配置中。配置在构建时生效，包括 `build --watch`；开发使用本地依赖。原来的 `dependencies` 配置和 `Dependency` 联合类型已移除。
 
-`npmCdn` 的各个方法只接受可选的 `{ path }`，始终返回 `DependencyUrlResolver`；支持空对象和无参数调用。返回的函数直接放入 `externalImports`，或用在全局依赖、资源依赖的 `url` 字段中。`global` 和 `loader` 配置在依赖对象上，不是 CDN helper 的参数。资源依赖的 `url` 只接受单个值，全局依赖支持单个值或数组。通过 `jsdelivr`、`unpkg`、`jsdelivrFastly`、`cdnjs` 或 `npmmirror` 方法选择 CDN，`npmCdn` 对象本身不可调用。cdnjs 的 `path` 相对于其库版本目录，可能与 npm 包目录不同，见 [CDN 配置](./cdn-and-minification)。
+`npmCdn` 的各个方法只接受可选的 `{ path }`，始终返回 `DependencyUrlResolver`；支持空对象和无参数调用。将返回的函数填入依赖对象的 `url` 字段，在对应的依赖对象上配置 `global`、`loader` 或 `resource`。`externalImports` 和 `externalResources` 的 `url` 只接受单个值，`externalGlobals` 支持单个值或数组。通过 `jsdelivr`、`unpkg`、`jsdelivrFastly`、`cdnjs` 或 `npmmirror` 方法选择 CDN，`npmCdn` 对象本身不可调用。cdnjs 的 `path` 相对于其库版本目录，可能与 npm 包目录不同，见 [CDN 配置](./cdn-and-minification)。
 
 省略 `path` 时，在构建阶段使用 Vite 的 `createIdResolver`，遵循当前环境的 alias、导出条件和 `mainFields`。显式 `path` 相对于 npm 包根目录，无需列在 `exports` 中或安装到本地。导入子模块时仍使用根包名称和已安装版本；alias 使用目标 npm 包的实际名称和版本，本地应用文件不能映射为 npm CDN URL。详见 [CDN 解析](./cdn-and-minification)。
 

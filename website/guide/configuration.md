@@ -123,13 +123,13 @@ The installer is emitted only when a watch build writes files and uses the same 
 
 `externalResources` maps import names to `ResourceDependency` objects: `{ url, loader?, name? }`. The loader is `'css' | 'json' | 'raw' | 'url'`; an explicit value takes precedence. When omitted, it is inferred from `?url` or `?raw` in the import name. Imports with neither query or with both require an explicit loader; file extensions do not determine the loader. URL resource MIME types are inferred from the final resource URL's file path, then the resolved package path or import path, falling back to `application/octet-stream`. For custom processing, import the resource with `raw` or `url` and handle it in application code. Dynamic imports resolve a namespace with a default export and reuse a cached promise.
 
-`externalImports` maps import names to absolute HTTP(S) URLs or async URL functions receiving `{ name, version, importName, resolveName }`. During builds, static imports, re-exports and dynamic imports are mapped to remote ESM URLs. Static dependencies load before their importing module executes, retaining live bindings; dependencies used only by a lazy chunk are not requested at script startup. Dynamic imports stay native. Only string literals and template literals without expressions are matched. Development uses local dependencies. By default, remote modules load on demand through the browser, without a global name, `@require`, `@resource` or extra GM grants. Local dynamic imports still use the internal module registry, and Worker imports support the same mappings.
+`externalImports` maps each import name to an `ImportDependency` object with the shape `{ url, resource? }`. Set `url` to an absolute HTTP(S) URL or a synchronous or asynchronous resolver that receives `{ name, version, importName, resolveName }`. During builds, static imports, re-exports and dynamic imports are mapped to remote ESM URLs. Static dependencies load before their importing module executes, retaining live bindings; dependencies used only by a lazy chunk are not requested at script startup. Dynamic imports stay native. Only string literals and template literals without expressions are matched. Development uses local dependencies. By default, remote modules load on demand through the browser, without a global name, `@require`, `@resource` or extra GM grants. Local dynamic imports still use the internal module registry, and Worker imports support the same mappings.
 
 ```ts
 monkey({
   entry: 'src/main.ts',
   externalImports: {
-    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
+    vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) },
   },
 });
 // src/main.ts: static and dynamic forms both use the configured URL
@@ -150,7 +150,7 @@ externalImports: {
 },
 ```
 
-The object form is `{ url, resource? }`; omitting `resource` or setting it to `false` keeps direct remote imports. With `resource: true`, the plugin emits `@resource`: the manager fetches the file at installation/update, and runtime imports execute the cached source as a JavaScript Blob module. Dynamic imports still defer module execution, but the file download is no longer deferred until the call. A resource shares its loading promise and module instance within each execution context. Unused configurations emit no resource metadata.
+Omit `resource` or set it to `false` to import directly from the remote URL. With `resource: true`, the plugin emits `@resource`. The manager fetches the file during installation or updates, and runtime imports execute the cached source as a JavaScript Blob module. Dynamic imports still defer module execution, but the file download is no longer deferred until the call. A resource shares its loading promise and module instance within each execution context. Unused configurations emit no resource metadata.
 
 Main scripts require `GM_getResourceText`. Workers read bytes over the existing private resource channel, requiring `GM_getResourceURL` in the parent, and create the module Blob inside the Worker. Required grants are detected automatically; explicit `userscript.grant` lists must include them, and `grant: 'none'` is incompatible. Development still uses local packages.
 
@@ -158,7 +158,7 @@ This mode does not fetch or rewrite remote module contents during builds. Use se
 
 All three options are top-level fields; an import name cannot appear in more than one map. These settings apply to builds, including `build --watch`; development uses local dependencies. The former `dependencies` option and `Dependency` union type have been removed.
 
-Each `npmCdn` method accepts only optional `{ path }` options and always returns a `DependencyUrlResolver`. Empty options and no-argument calls are supported. Use the resolver directly in `externalImports` or in a global/resource dependency's `url` field. Configure `global` and `loader` on the dependency object, not the CDN helper. Resources accept one URL; globals accept one or an array. Select a CDN through `jsdelivr`, `unpkg`, `jsdelivrFastly`, `cdnjs` or `npmmirror`; the `npmCdn` object itself is not callable. For cdnjs, `path` refers to a file in its library/version directory, which may differ from the npm package layout; see [CDN configuration](./cdn-and-minification).
+Each `npmCdn` method accepts only optional `{ path }` options and always returns a `DependencyUrlResolver`. Empty options and no-argument calls are supported. Set the dependency object's `url` field to the resolver. Configure `global`, `loader` or `resource` on the corresponding dependency object. Imports and resources accept one URL. Globals accept one or an array. Select a CDN through `jsdelivr`, `unpkg`, `jsdelivrFastly`, `cdnjs` or `npmmirror`; the `npmCdn` object itself is not callable. For cdnjs, `path` refers to a file in its library/version directory, which may differ from the npm package layout; see [CDN configuration](./cdn-and-minification).
 
 Omitting `path` uses Vite's `createIdResolver` during the build, following the current environment's aliases, export conditions and `mainFields`. An explicit `path` is relative to the npm package root and does not require an exported or locally installed file. Submodule imports use the root package name and installed version; aliases use the target npm package's identity. Local application files cannot be mapped to npm CDN URLs. See [CDN resolution](./cdn-and-minification) for details.
 

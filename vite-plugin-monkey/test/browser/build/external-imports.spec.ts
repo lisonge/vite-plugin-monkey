@@ -64,8 +64,8 @@ for (const lazy of [false, true])
       const script = await project.buildScript(
         {
           externalImports: {
-            'remote-module': remote.origin + '/module.js',
-            'remote-effect': remote.origin + '/effect.js',
+            'remote-module': { url: remote.origin + '/module.js' },
+            'remote-effect': { url: remote.origin + '/effect.js' },
           },
         },
         { build: { minify } },
@@ -107,7 +107,7 @@ test('remote named, namespace and star re-exports stay lazy and live', async ({
       export * as ns from 'remote-module'; export * from 'remote-module'; export const local = 9;`,
   });
   const script = await project.buildScript({
-    externalImports: { 'remote-module': remote.origin + '/module.js' },
+    externalImports: { 'remote-module': { url: remote.origin + '/module.js' } },
   });
   await userscript.runBuilt(script, [script]);
   expect(remote.requests).toEqual([]);
@@ -139,7 +139,7 @@ test('failed static remote dependencies reject lazy imports before their body ru
     'consumer.js': `import 'failure'; globalThis.executed = true;`,
   });
   const script = await project.buildScript({
-    externalImports: { failure: remote.origin + '/failure.js' },
+    externalImports: { failure: { url: remote.origin + '/failure.js' } },
   });
   await userscript.runBuilt(script, [script]);
   expect(remote.requests).toEqual([]);
@@ -174,8 +174,8 @@ for (const split of [false, true])
             'fixture-global': { global: 'Fixture', url: [] },
           },
           externalImports: {
-            'remote-module': remote.origin + '/module.js',
-            failure: remote.origin + '/failure.js',
+            'remote-module': { url: remote.origin + '/module.js' },
+            failure: { url: remote.origin + '/failure.js' },
           },
         },
         { build: { minify } },
@@ -224,7 +224,7 @@ test('top-level await waits for a mapped native module', async ({
     'main.js': `const { answer } = await import('remote-module'); globalThis.answer = answer;`,
   });
   const script = await project.buildScript({
-    externalImports: { 'remote-module': remote.origin + '/module.js' },
+    externalImports: { 'remote-module': { url: remote.origin + '/module.js' } },
   });
   await userscript.runBuilt(script, [script]);
   await expect.poll(() => page.evaluate('globalThis.answer')).toBe(42);
@@ -258,7 +258,7 @@ for (const query of ['?worker', '?worker&inline'])
             monkey({
               entry: 'main.js',
               externalImports: {
-                'remote-module': remote.origin + '/module.js',
+                'remote-module': { url: remote.origin + '/module.js' },
               },
               assetPublicPath: resource
                 ? 'https://example.test/assets/'

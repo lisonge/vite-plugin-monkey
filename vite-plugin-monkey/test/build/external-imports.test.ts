@@ -93,15 +93,19 @@ test.for([false, true, 'terser'] as const)(
     const script = await project.buildScript(
       {
         externalImports: {
-          'fixture-lib': async (context) => {
-            assert.equal(context.name, 'fixture-lib');
-            assert.equal(context.version, '1.2.3');
-            assert.equal(context.resolveName, 'index.js');
-            calls++;
-            return url;
+          'fixture-lib': {
+            url: async (context) => {
+              assert.equal(context.name, 'fixture-lib');
+              assert.equal(context.version, '1.2.3');
+              assert.equal(context.resolveName, 'index.js');
+              calls++;
+              return url;
+            },
           },
-          unused: () => {
-            throw new Error('unused resolver');
+          unused: {
+            url: () => {
+              throw new Error('unused resolver');
+            },
           },
         },
       },
@@ -132,7 +136,9 @@ test('remote-only imports use the direct wrapper and need no installed package o
     'main.js': `globalThis.load = () => import('not-installed');`,
   });
   const script = await project.buildScript({
-    externalImports: { 'not-installed': 'https://example.test/module.js' },
+    externalImports: {
+      'not-installed': { url: 'https://example.test/module.js' },
+    },
   });
   assert.match(
     script.code,
@@ -155,7 +161,7 @@ test('static-only imports resolve native URLs in an async direct wrapper', async
   });
   const script = await project.buildScript({
     externalImports: {
-      'fixture-lib': () => 'https://example.test/static.js',
+      'fixture-lib': { url: () => 'https://example.test/static.js' },
     },
   });
   assert.match(script.code, /async function/);
@@ -177,7 +183,7 @@ test('URL resolver results must be absolute HTTP(S) URLs', async ({
   });
   await assert.rejects(
     project.buildScript({
-      externalImports: { 'fixture-lib': () => './relative.js' },
+      externalImports: { 'fixture-lib': { url: () => './relative.js' } },
     }),
     /absolute HTTP\(S\) URLs/,
   );

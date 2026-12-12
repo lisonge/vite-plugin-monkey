@@ -56,6 +56,9 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
     AwaitExpression() {
       if (!depth) asynchronous = true;
     },
+    VariableDeclaration(node) {
+      if (!depth && node.kind === 'await using') asynchronous = true;
+    },
     ForOfStatement(node) {
       if (!depth && node.await) asynchronous = true;
     },

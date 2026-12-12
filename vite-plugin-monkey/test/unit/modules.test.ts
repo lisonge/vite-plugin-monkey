@@ -402,6 +402,22 @@ test('module registry preserves top-level for-await across static dependencies',
   assert.equal((await run()).total, 42);
 });
 
+test('module registry waits for top-level await using before running the importer', async () => {
+  const events: string[] = [];
+  const run = await bundle(
+    {
+      'entry.js': `import './dep.js'; events.push('entry');`,
+      'dep.js': `await using resource = {
+        async [Symbol.asyncDispose]() { await 0; events.push('disposed'); }
+      };`,
+    },
+    'entry.js',
+    { events },
+  );
+  await run();
+  assert.deepEqual(events, ['disposed', 'entry']);
+});
+
 test('compiler reports unresolved and computed imports', async () => {
   await assert.rejects(
     compileModules(new Map([['entry.js', `import('./missing.js');`]]), {

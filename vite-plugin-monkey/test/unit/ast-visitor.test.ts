@@ -133,6 +133,27 @@ test('wrapper preserves nested awaits and top-level for-await', async () => {
   await vm.runInContext(code!, sandbox);
   assert.deepEqual(Array.from(sandbox.result), [1, 2, 3, 4, 5]);
 });
+test('wrapper awaits disposal in a top-level block', async () => {
+  const code = await wrapChunk(`
+    {
+      await using resource = {
+        async [Symbol.asyncDispose]() { await 0; events.push('disposed'); }
+      };
+      events.push('body');
+    }
+    events.push('after');
+  `);
+  const events: string[] = [];
+  await vm.runInNewContext(code!, { events });
+  assert.deepEqual(events, ['body', 'disposed', 'after']);
+});
+test('plain using and nested await using keep the wrapper synchronous', async () => {
+  const code = await wrapChunk(`
+    using resource = null;
+    async function nested() { await using local = null; }
+  `);
+  assert.equal(vm.runInNewContext(code!), undefined);
+});
 test.each([
   '(async () => 42)()',
   '(Promise.resolve({ value: 41 })).then(({ value }) => value + 1)',

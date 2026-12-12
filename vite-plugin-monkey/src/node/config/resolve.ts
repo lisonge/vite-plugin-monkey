@@ -5,6 +5,7 @@ import {
   validateUserscript,
 } from './validate.ts';
 import { getProjectPkg } from '../utils/pkg.ts';
+import { resolveCssInject } from '../runtime/css.ts';
 import type { MonkeyOptions } from './types.ts';
 import type { NormalizedConfig } from './resolved.ts';
 function frozenCopy<T>(value: T): T {
@@ -24,6 +25,7 @@ export async function normalizeConfig(
   root: string,
 ): Promise<NormalizedConfig> {
   validateShape(input);
+  const cssInject = resolveCssInject(input.cssInject);
   const externalResources = Object.fromEntries(
     Object.entries(input.externalResources ?? {}).map(([name, value]) => [
       name,
@@ -79,7 +81,7 @@ export async function normalizeConfig(
     externalGlobals: input.externalGlobals ?? {},
     externalResources,
     externalImports: input.externalImports ?? {},
-    cssInject: input.cssInject ?? 'auto',
+    cssInject,
     nativeGlobals: [...new Set(input.nativeGlobals ?? [])],
     nativeGlobalsSource: input.nativeGlobalsSource ?? 'iframe',
   });

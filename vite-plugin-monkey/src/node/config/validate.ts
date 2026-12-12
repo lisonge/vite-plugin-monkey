@@ -96,11 +96,6 @@ export function validateShape(input: MonkeyOptions) {
   )
     throw new Error('[plugin-monkey] Invalid metaFile');
   scalar(input.assetPublicPath, 'string', 'assetPublicPath');
-  if (
-    input.cssInject !== undefined &&
-    !['auto', 'gm', 'dom', false].includes(input.cssInject)
-  )
-    throw new Error('[plugin-monkey] Invalid cssInject');
   for (const field of [
     'externalGlobals',
     'externalResources',

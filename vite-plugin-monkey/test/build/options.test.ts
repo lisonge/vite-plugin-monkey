@@ -29,21 +29,99 @@ test('application code can transform dynamically imported raw resources', async 
   assert.match(result.code, /@grant\s+GM_getResourceText/);
 });
 
-test.for(['dom', false] as const)(
-  'CSS injection %s does not require GM_addStyle',
-  async (inject, { project }) => {
-    await project.write({
-      'main.js': `import './style.css'; globalThis.loaded=true;`,
-      'style.css': 'body { color: red; }',
-    });
-    const result = await project.buildScript({
-      userscript: { grant: 'none' },
-      cssInject: inject,
-    });
-    assert.match(result.code, /@grant\s+none/);
-    assert.doesNotMatch(result.code, /GM_addStyle/);
-  },
-);
+test('custom CSS injection replaces the default and deduplicates lazy imports', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import './style.css'; console.log('entry'); import('./style.css'); import('./lazy.css');`,
+    'style.css': '.base { color: red; }',
+    'lazy.css': '.lazy { color: blue; }',
+  });
+  const result = await project.buildScript({
+    userscript: { grant: 'none' },
+    cssInject: (css) => console.log(css),
+  });
+  assert.match(result.code, /@grant\s+none/);
+  assert.doesNotMatch(result.code, /GM_addStyle/);
+  const events: string[] = [];
+  vm.runInNewContext(result.code, {
+    console: { log: (text: string) => events.push(text) },
+  });
+  assert.equal(events.length, 3);
+  assert.match(events[0], /\.base/);
+  assert.equal(events[1], 'entry');
+  assert.match(events[2], /\.lazy/);
+});
+
+test('cssInject function expressions handle CSS Modules and external styles', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import styles from './panel.module.css'; import 'theme'; globalThis.name = styles.panel;`,
+    'panel.module.css': '.panel { color: red; }',
+  });
+  const result = await project.buildScript({
+    externalResources: {
+      theme: { url: 'https://example.test/theme.css', loader: 'css' },
+    },
+    cssInject: function (css) {
+      console.log(css);
+    },
+  });
+  assert.doesNotMatch(result.code, /GM_addStyle/);
+  const styles: string[] = [];
+  const context = vm.createContext({
+    console: { log: (css: string) => styles.push(css) },
+    GM_getResourceText: () => '.theme {}',
+  });
+  vm.runInContext(result.code, context);
+  assert.equal(styles.length, 2);
+  assert.ok(styles.some((css) => css.includes('.' + context.name)));
+  assert.ok(styles.includes('.theme {}'));
+});
+
+test('CSS injection expressions run in the userscript and contribute grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import './style.css';`,
+    'style.css': 'body { color: red; }',
+  });
+  const prefix = '/* "custom" */';
+  const result = await project.buildScript({
+    cssInject: `css => GM_addStyle(${JSON.stringify(prefix)} + css)`,
+  });
+  assert.match(result.code, /@grant\s+GM_addStyle/);
+  const styles: string[] = [];
+  vm.runInNewContext(result.code, {
+    GM_addStyle: (css: string) => styles.push(css),
+  });
+  assert.equal(styles.length, 1);
+  assert.ok(styles[0].startsWith(prefix));
+  assert.match(styles[0], /body/);
+});
+
+test('default CSS injection falls back to the DOM without GM_addStyle', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import './style.css';`,
+    'style.css': 'body { color: red; }',
+  });
+  const result = await project.buildScript();
+  const styles: string[] = [];
+  vm.runInNewContext(result.code, {
+    document: {
+      createElement: (tag: string) => {
+        assert.equal(tag, 'style');
+        return { append: (css: string) => styles.push(css) };
+      },
+      documentElement: { appendChild: (style: unknown) => style },
+    },
+  });
+  assert.equal(styles.length, 1);
+  assert.match(styles[0], /body/);
+});
 
 test('none rejects APIs discovered in production', async ({ project }) => {
   await project.write({

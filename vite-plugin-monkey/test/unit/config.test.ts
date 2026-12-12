@@ -62,7 +62,7 @@ test('configuration is cloned and frozen while build state is instance-local', a
   assert.equal(first.config.assetPublicPath, undefined);
   assert.equal(first.config.devNamePrefix, '[dev] ');
   assert.equal(first.config.metaFile, undefined);
-  assert.equal(first.config.cssInject, 'auto');
+  assert.match(first.config.cssInject, /GM_addStyle/);
   assert.equal(Object.isFrozen(first.config.userscript.name), true);
   assert.equal(
     Object.isFrozen(
@@ -96,14 +96,14 @@ test('flat options preserve output naming, disabled metadata and development pre
         scriptFile: 'nested/test.user.js',
         metaFile,
         devNamePrefix: '',
-        cssInject: false,
+        cssInject: '() => {}',
         userscript: { name: 'Example' },
       },
       project.root,
     );
     assert.equal(context.config.scriptFile, 'nested/test.user.js');
     assert.equal(context.config.metaFile, expected);
-    assert.equal(context.config.cssInject, false);
+    assert.equal(context.config.cssInject, '() => {}');
     assert.match(
       finalMonkeyOptionToComment(context, new Set(), 'serve'),
       /@name\s+Example\n/,
@@ -135,8 +135,6 @@ test.for([
   { metaFile: '../outside.meta.js' },
   { metaFile: '' },
   { metaFile: 1 },
-  { cssInject: 'invalid' },
-  { cssInject: null },
   { scriptFile: 'same.js', metaFile: 'same.js' },
 ])('flat options reject invalid values: %j', async (options, { project }) => {
   await assert.rejects(
@@ -144,6 +142,49 @@ test.for([
       { entry: 'main.js', ...options } as unknown as MonkeyOptions,
       project.root,
     ),
+  );
+});
+
+test('rejects cssInject method shorthand during configuration', async ({
+  project,
+}) => {
+  for (const options of [
+    {
+      cssInject(css: string) {
+        console.log(css);
+      },
+    },
+    {
+      async cssInject(css: string) {
+        console.log(css);
+      },
+    },
+  ]) {
+    await assert.rejects(
+      createContext({ entry: 'main.js', ...options }, project.root),
+      /Invalid cssInject.*[Mm]ethod shorthand.*cssInject: \(css\) =>/,
+    );
+  }
+});
+
+test.for([
+  'auto',
+  'gm',
+  'dom',
+  false,
+  null,
+  '',
+  'css => {',
+  'const inject = css => {}',
+  '42',
+  '{}',
+])('rejects invalid cssInject %j', async (cssInject, { project }) => {
+  await assert.rejects(
+    createContext(
+      { entry: 'main.js', cssInject } as MonkeyOptions,
+      project.root,
+    ),
+    /Invalid cssInject/,
   );
 });
 

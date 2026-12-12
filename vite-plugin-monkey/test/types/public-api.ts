@@ -35,6 +35,7 @@ import {
   gmAutoImportPreset,
 } from '../../src/node/index.ts';
 import type {
+  CssInject,
   GlobalDependency,
   ResourceDependency,
   ResourceLoader,
@@ -223,12 +224,18 @@ monkey({ entry: 'main.ts', assets: {} });
 monkey({ entry: 'main.ts', output: { script: 'test.user.js' } });
 // @ts-expect-error CSS configuration is now flat
 monkey({ entry: 'main.ts', css: { inject: 'dom' } });
+expectTypeOf<CssInject>().toEqualTypeOf<string | ((css: string) => void)>();
+monkey({ entry: 'main.ts', cssInject: 'css => console.log(css)' });
+// @ts-expect-error cssInject no longer accepts boolean modes
+monkey({ entry: 'main.ts', cssInject: false });
 monkey({
   entry: 'main.ts',
   scriptFile: 'test.user.js',
   metaFile: true,
   devNamePrefix: '',
-  cssInject: false,
+  cssInject: (css) => {
+    expectTypeOf(css).toEqualTypeOf<string>();
+  },
   assetPublicPath: 'https://example.test/',
 });
 // @ts-expect-error use Vite server.open

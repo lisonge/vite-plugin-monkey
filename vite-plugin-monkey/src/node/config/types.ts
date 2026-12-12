@@ -3,7 +3,7 @@ import type { GrantType } from '../permissions/names.ts';
 export type Grant = GrantType;
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
-export type CssInject = 'auto' | 'gm' | 'dom' | false;
+export type CssInject = string | ((css: string) => void);
 export type NativeGlobalsSource = 'iframe' | 'core-js-pure';
 export interface PackageContext {
   name: string;
@@ -47,7 +47,13 @@ export interface MonkeyOptions {
   externalResources?: Record<string, ResourceDependency>;
   /** Build-only mappings for static and dynamic imports to native ESM URLs. */
   externalImports?: Record<string, DependencyUrl | ImportDependency>;
-  /** CSS injection mode; defaults to 'auto'. */
+  /**
+   * Replaces CSS injection in the built userscript. Defaults to GM_addStyle
+   * when available, otherwise appends a style element to the document.
+   * Supply an arrow function, a function expression or a callable JavaScript
+   * expression string. Object method shorthand is unsupported.
+   * Functions are serialized and cannot capture configuration variables.
+   */
   cssInject?: CssInject;
   /** Replace unbound references with imports from a shared native-globals module. */
   nativeGlobals?: string[];

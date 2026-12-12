@@ -18,7 +18,7 @@
 | build.assetsBaseUrl                       | assetPublicPath: 'https://…/'                                            |
 | build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, url }`                             |
 | build.externalResource                    | 顶层 externalResources，值为 `{ loader, url, name? }`                    |
-| build.cssSideEffects                      | cssInject: auto / gm / dom / false                                       |
+| build.cssSideEffects                      | cssInject，接受函数或可调用的 JavaScript 表达式字符串                    |
 | generate                                  | 外层 defineConfig 中计算 userscript 对象                                 |
 | align / format.align                      | 删除，内部统一排版                                                       |
 | styleImport                               | 删除，?style 始终可用                                                    |
@@ -37,7 +37,7 @@
 | `assets.publicPath` | `assetPublicPath` |
 | `css.inject`        | `cssInject`       |
 
-默认值和行为不变，旧分组按未知参数报错。公开的 `DevOptions`、`OutputOptions`、`AssetsOptions`、`CssOptions` 类型已移除；需要字段类型时使用 `MonkeyOptions` 的索引类型，CSS 注入模式也可使用 `CssInject`。
+旧分组按未知参数报错。公开的 `DevOptions`、`OutputOptions`、`AssetsOptions`、`CssOptions` 类型已移除。需要字段类型时使用 `MonkeyOptions` 的索引类型，CSS 注入函数或表达式也可使用 `CssInject`。
 
 ```ts
 import monkey, { npmCdn } from 'vite-plugin-monkey';
@@ -47,7 +47,6 @@ monkey({
   devNamePrefix: '',
   scriptFile: 'example.user.js',
   metaFile: true,
-  cssInject: 'auto',
   externalGlobals: {
     vue: {
       global: 'Vue',
@@ -115,7 +114,16 @@ export default defineConfig(({ command, mode }) => ({
 
 省略 CDN 方法参数中的 `path` 时，默认文件改为构建阶段通过 Vite 的 `createIdResolver` 解析，遵循 alias、浏览器导出条件和 `mainFields`，不再使用 Node 入口或回退读取未导出的私有文件。需要 npm 镜像上的私有文件时，显式填写相对于 npm 包根目录的 `path`；cdnjs 的路径相对于其库版本目录。`global` 依赖通常仍需指定 UMD/IIFE 文件路径。
 
-assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联。cssInject 不接受函数或代码文本。自定义注入用 ?inline；?style 导出创建函数，调用后返回独立元素，需手动插入。
+assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联。
+
+将 8.x 的 `build.cssSideEffects` 移到顶层 `cssInject`。可以沿用箭头函数、`function` 表达式或可调用的表达式字符串。使用方法简写时，需改为 `cssInject: (css) => { … }`。函数会序列化到用户脚本中，不能捕获配置文件中的变量。此前 9.x 开发版的四个模式值已移除。
+
+| 旧值 | 新写法 |
+| --- | --- |
+| `'auto'` | 省略 `cssInject`，默认优先使用 `GM_addStyle`，不可用时通过 DOM 注入 |
+| `'gm'` | `cssInject: 'GM_addStyle'` |
+| `'dom'` | 使用[配置参考](./configuration#css-与运行时)中的 DOM 注入函数 |
+| `false` | `cssInject: () => {}` |
 
 ## Worker 构建
 
@@ -147,7 +155,7 @@ assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联�
 
 ## 不再支持
 
-插件 server/build 分组、函数式输出文件名、format、align、styleImport、clientAlias、mountGmApi、字符串式 generate、自定义 CSS 注入代码、旧 CDN 元组、资源 loader 函数均已移除。bundled dev 不支持，开发使用普通 Vite 模块服务。
+插件 server/build 分组、函数式输出文件名、format、align、styleImport、clientAlias、mountGmApi、字符串式 generate、旧 CDN 元组、资源 loader 函数均已移除。bundled dev 不支持，开发使用普通 Vite 模块服务。
 
 此前 9.x 开发中的 grants、externals、styles、hooks、output.fileName、output.metaFile、output.assets、output.metadata.align 和 dev.open 也已删除，见[配置参考](./configuration)。桥接协议已更新，升级后重新安装开发脚本；缺失、版本或项目不匹配会报错，不回退到宿主页面。
 

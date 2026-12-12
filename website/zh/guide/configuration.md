@@ -19,7 +19,6 @@ monkey({
   externalResources: {
     'normalize.css': { loader: 'css', url: npmCdn.jsdelivr() },
   },
-  cssInject: 'auto',
 });
 ```
 
@@ -34,7 +33,7 @@ monkey({
 | externalGlobals   | 通过 @require 加载的全局库，仅生产生效            |
 | externalResources | 通过 @resource 加载的资源，仅生产生效             |
 | externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
-| cssInject         | auto、gm、dom 或 false；默认 auto                 |
+| cssInject         | 函数或可调用的 JS 表达式字符串，默认优先使用 GM_addStyle |
 | nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
 | nativeGlobalsSource | `'iframe'`（默认）或 `'core-js-pure'` |
 
@@ -232,7 +231,32 @@ const urlWorker = new Worker(new URL('./worker.ts', import.meta.url), {
 
 ## CSS 与运行时
 
-cssInject 的 auto 优先 GM_addStyle，缺失时用 DOM；gm 强制 GM_addStyle；dom 创建 style；false 关闭自动注入。?style 默认导出创建函数，调用 createStyle() 得到独立 HTMLStyleElement，由调用方插入。开发时工厂创建的元素共享 HMR 更新；原生 cloneNode() 副本不跟随更新。自定义注入使用 ?inline 文本。
+生产构建默认优先使用 `GM_addStyle`，运行时该 API 不可用时将 `<style>` 插入 `document.head` 或 `document.documentElement`。设置 `cssInject` 会替换默认行为，适用于普通 CSS 导入、CSS Modules 和 `loader: 'css'` 的外部资源。开发时仍由 Vite 处理普通 CSS 导入。
+
+`cssInject` 接收 CSS 文本。请使用箭头函数或 `function` 表达式。方法简写 `cssInject(css) { … }` 会在解析配置时报错。插件将函数源码写入用户脚本，在浏览器中调用，因此函数不能引用配置文件中的局部变量或导入的依赖。以下示例只使用 DOM 注入样式，无需 `GM_addStyle` 权限。
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  cssInject: (css) => {
+    const style = document.createElement('style');
+    style.textContent = css;
+    (document.head || document.documentElement).append(style);
+  },
+});
+```
+
+如需在构建时传入配置值，可以用 `JSON.stringify` 将值嵌入字符串。字符串必须是可调用的 JavaScript 表达式。
+
+```ts
+const layer = 'my-script';
+monkey({
+  entry: 'src/main.ts',
+  cssInject: `css => GM_addStyle(${JSON.stringify('@layer ' + layer + ' {')} + css + '}')`,
+});
+```
+
+单独处理某个文件时，`?inline` 导出 CSS 文本，`?style` 导出创建函数。每次调用 `createStyle()` 都得到独立的 `HTMLStyleElement`，由调用方插入。两种导入均不受 `cssInject` 控制。开发时工厂创建的元素共享 HMR 更新，原生 `cloneNode()` 副本不跟随更新。
 
 GM API 从 `$` 导入；类型声明、管理器差异和自动导入预设见 [GM API](./gm-api)。开发仅使用普通 Vite 模块服务，不支持 bundled dev。桥接缺失、版本或项目不匹配直接报错，不回退到页面 window。
 

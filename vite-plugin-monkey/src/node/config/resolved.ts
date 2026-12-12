@@ -2,7 +2,6 @@ import type {
   Userscript,
   GlobalDependency,
   ResourceDependency,
-  CssInject,
   DependencyUrl,
   ImportDependency,
   NativeGlobalsSource,
@@ -27,7 +26,7 @@ export interface NormalizedConfig {
   readonly externalImports: Readonly<
     Record<string, DependencyUrl | ImportDependency>
   >;
-  readonly cssInject: CssInject;
+  readonly cssInject: string;
   readonly nativeGlobals: readonly string[];
   readonly nativeGlobalsSource: NativeGlobalsSource;
 }

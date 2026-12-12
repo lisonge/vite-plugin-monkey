@@ -19,7 +19,6 @@ monkey({
   externalResources: {
     'normalize.css': { loader: 'css', url: npmCdn.jsdelivr() },
   },
-  cssInject: 'auto',
 });
 ```
 
@@ -34,7 +33,7 @@ monkey({
 | externalGlobals   | Production-only global libraries loaded with @require             |
 | externalResources | Production-only resources loaded with @resource                   |
 | externalImports   | Build-only static and dynamic import mappings to ESM URLs         |
-| cssInject         | auto (default), gm, dom or false                                  |
+| cssInject         | Function or callable JS expression string. Defaults to GM_addStyle with a DOM fallback. |
 | nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
 | nativeGlobalsSource | `'iframe'` (default) or `'core-js-pure'` |
 
@@ -224,7 +223,32 @@ Production `SharedWorker`, `?worker&url` and nested Workers are currently reject
 
 ## CSS and runtime
 
-cssInject auto prefers GM_addStyle and falls back to DOM; gm requires GM_addStyle, dom creates a style element, false disables injection. ?style exports a factory: call createStyle() to obtain a new HTMLStyleElement for manual insertion. During development, factory-created elements share HMR updates; native cloneNode() copies do not. Use ?inline for custom injection.
+Production builds use `GM_addStyle` by default. If it is unavailable at runtime, the userscript appends a `<style>` element to `document.head` or `document.documentElement`. Set `cssInject` to replace this behavior for regular CSS imports, CSS Modules and external resources with `loader: 'css'`. Vite still handles regular CSS imports during development.
+
+`cssInject` receives the CSS text. Use an arrow function or a `function` expression. Method shorthand such as `cssInject(css) { … }` raises a configuration error. The plugin embeds the function source in the userscript, which runs in the browser. The function cannot capture local variables or imports from the configuration file. This example uses the DOM and requires no `GM_addStyle` grant.
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  cssInject: (css) => {
+    const style = document.createElement('style');
+    style.textContent = css;
+    (document.head || document.documentElement).append(style);
+  },
+});
+```
+
+To include a build-time value, embed it with `JSON.stringify` in a string containing a callable JavaScript expression.
+
+```ts
+const layer = 'my-script';
+monkey({
+  entry: 'src/main.ts',
+  cssInject: `css => GM_addStyle(${JSON.stringify('@layer ' + layer + ' {')} + css + '}')`,
+});
+```
+
+For manual injection, `?inline` exports CSS text and `?style` exports a factory that returns a new `HTMLStyleElement` each time you call `createStyle()`. Both bypass `cssInject`. During development, factory-created elements share HMR updates. Native `cloneNode()` copies do not.
 
 Import APIs from `$`; declarations, manager-specific types and auto-import presets are covered in [GM API](./gm-api). Development uses Vite's regular module server; bundled dev is unsupported. Missing bridges and protocol/project mismatches throw errors without falling back to the page window.
 

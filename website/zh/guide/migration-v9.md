@@ -43,7 +43,7 @@
 import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
-  userscript: { name: 'Example', match: ['https://songe.li/*'] },
+  userscript: { name: 'Example', match: ['https://www.google.com/*'] },
   devNamePrefix: '',
   scriptFile: 'example.user.js',
   metaFile: true,
@@ -101,7 +101,7 @@ export default defineConfig(({ command, mode }) => ({
       entry: 'src/main.ts',
       userscript: {
         description: command === 'serve' ? 'Development' : mode,
-        match: ['https://songe.li/*'],
+        match: ['https://www.google.com/*'],
       },
     }),
   ],

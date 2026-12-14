@@ -34,9 +34,8 @@ the update appears without duplicate panels. A build alone does not verify HMR.
 ## Production scripts
 
 `pnpm build:playground` type-checks the TypeScript entry/config files and builds
-all four projects. Vue SFC compilation is checked by the Vite build; this is not
-a separate Vue template type-checking setup. CI runs these builds, plus the lab
-and Vue external variants, as integration smoke checks for the manual examples.
+all four projects. Vite compiles Vue single-file components during the build.
+Run the lab and Vue external builds separately using the commands below.
 
 For the lab, run `pnpm --filter @playground/lab build`, then
 `pnpm --filter @playground/lab preview`. Install

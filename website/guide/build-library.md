@@ -30,4 +30,4 @@ Load `vite-plugin-monkey/client` in your TypeScript `types` configuration for th
 
 Consumers install the library and import it normally. Their vite-plugin-monkey instance resolves `$`: development reads APIs through the userscript sandbox bridge, while production generates a virtual module referencing the manager's GM globals. The library does not bundle the development client.
 
-For a separate IIFE distributed through `@require`, provide your own entry or adapter that reads GM globals. The old `vite-plugin-monkey/dist/native` entry is no longer provided. Such an artifact must contain no unresolved `$` imports, and its required grants must be configured in the consuming userscript.
+For a separate IIFE distributed through `@require`, provide your own entry or adapter that reads GM globals. Such an artifact must contain no unresolved `$` imports, and its required grants must be configured in the consuming userscript.

@@ -161,10 +161,10 @@ logs and generated scripts accompany failures. Install Chromium with
 `pnpm exec playwright install chromium`; installed Edge can be selected with
 `PLAYWRIGHT_CHANNEL=msedge`.
 
-The playgrounds provide manual framework and userscript-manager examples. Each
-has a `dev` script, and CI builds them as smoke checks. Browser tests use their
-own source fixtures. Template configurations migrate with the API;
-`create-monkey/template-*` has no added tests.
+The playgrounds provide manual framework and userscript-manager examples.
+Run `pnpm build:playground` to build all four. Browser tests use their own
+source fixtures. The script `create-monkey/scripts/update.ps1` updates template
+dependencies and builds generated projects against a local plugin package.
 
 The browser harness simulates a userscript manager's sandbox; it is not a replacement
 for checking manager-specific restrictions in Tampermonkey or Violentmonkey.

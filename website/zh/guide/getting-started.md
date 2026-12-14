@@ -51,7 +51,7 @@ pnpm add -D vite-plugin-monkey
 # yarn add -D vite-plugin-monkey
 ```
 
-注意：vite-plugin-monkey 必须是插件列表的最后一项
+将 `monkey()` 放在会修改输出 chunk 的插件之后。详见[与其他插件一起使用](./notes#work-with-other-plugins)。
 
 ```mermaid
 graph LR;

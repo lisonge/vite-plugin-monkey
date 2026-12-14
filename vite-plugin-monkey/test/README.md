@@ -161,18 +161,16 @@ IDs and embed all module bytes in the initial payload; only the production
 resource tests exercise retrieval through GM resources. The prototypes do not
 establish correctness for every cyclic graph containing top-level await.
 
-## Playground and CI
+## Manual examples and template checks
 
-`playground/` contains manual examples for installation, framework interaction
-and real userscript-manager verification. CI builds them as integration smoke
-checks; automated browser regression inputs live under `test/fixtures/`.
-`create-monkey/template-*` has no added tests.
+Run `pnpm build:playground` to build all four [playgrounds](../../playground/README.md).
+Automated browser tests use projects from `test/fixtures/`. The browser harness
+simulates a userscript manager. Checking manager-specific restrictions and
+page CSP still requires an installed extension.
 
-The browser harness simulates a manager's sandbox. Tampermonkey/Violentmonkey
-restrictions and page CSP still require checks with an installed extension.
+The PowerShell script `create-monkey/scripts/update.ps1` updates template dependencies,
+generates all 16 variants in a temporary directory and builds them with the
+locally packed plugin. It also runs each template's optional `check` script.
 
-CI runs Node tests, type checks and playground builds on Linux and Windows.
-Linux also runs development and production browser suites in separate steps and
-uploads failure reports, traces, screenshots and attachments. Publishing depends
-on this workflow. Node coverage is informational and describes plugin source,
-not generated code executed inside a VM or browser.
+Node coverage describes plugin source and excludes generated code executed
+inside a VM or browser.

@@ -51,7 +51,7 @@ pnpm add -D vite-plugin-monkey
 # yarn add -D vite-plugin-monkey
 ```
 
-note: vite-plugin-monkey must be the `last item` of plugin list
+Place `monkey()` after plugins that modify output chunks. See [Working with other plugins](./notes#work-with-other-plugins).
 
 ```mermaid
 graph LR;

@@ -26,7 +26,7 @@ TypeScript 项目在 `tsconfig.json` 中设置 `"types": ["vite/client", "vite-p
 GM_setValue('count', GM_getValue('count', 0) + 1);
 ```
 
-插件只处理没有本地绑定的标识符。同名变量、函数参数和已有导入保持原样。`window.GM_getValue` 等属性访问不会被改写，从 `server.mountGmApi` 迁移时请改用 `GM_getValue`。可同时启用 `nativeGlobals`，但不能在其中重复指定这些名称。
+插件只处理没有本地绑定的标识符。同名变量、函数参数和已有导入保持原样。`window.GM_getValue` 等属性访问不会被改写，直接使用 `GM_getValue` 才会触发自动导入。可同时启用 `nativeGlobals`，但不能在其中重复指定这些名称。
 
 ## 使用 unplugin-auto-import
 

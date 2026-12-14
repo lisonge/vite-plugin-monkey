@@ -9,8 +9,6 @@ GM_setValue('count', value + 1);
 
 The `$` module works in development and production. `userWindow` refers to the userscript sandbox; `unsafeWindow` refers to the host page. Load its declaration with `"types": ["vite/client", "vite-plugin-monkey/client"]` in `tsconfig.json`. The plugin resolves imports from `$`. `vite-plugin-monkey/client` is only a type declaration entry, not a runtime module. GM APIs are not mounted onto the page window.
 
-In 9.x, `userWindow` replaces `monkeyWindow`, and the `UserWindow` type replaces `MonkeyWindow`. The old names are no longer exported. Update explicit imports and custom auto-import configurations; `gmAutoImportPreset()` already uses the new name.
-
 Omit [`userscript.grant`](./configuration#grants) for automatic detection in builds and all supported grants in development. For dynamic calls such as `GM[key]`, add missing grants with `grant: (grants) => [...grants, 'GM.getValue']` or supply a complete array. The string `'none'` emits `@grant none`. An empty array emits no `@grant` entries.
 
 ## Built-in auto-imports {#auto-import}
@@ -28,7 +26,7 @@ For TypeScript, set `"types": ["vite/client", "vite-plugin-monkey/global"]` in `
 GM_setValue('count', GM_getValue('count', 0) + 1);
 ```
 
-Only unbound identifiers trigger imports. Local variables, parameters, existing imports and property accesses are left alone. When migrating from `server.mountGmApi`, change `window.GM_getValue` to `GM_getValue`. You can enable `nativeGlobals` alongside this option as long as the names do not overlap.
+Only unbound identifiers trigger imports. Local variables, parameters, existing imports and property accesses are left alone. Use `GM_getValue` directly to trigger an import. You can enable `nativeGlobals` alongside this option as long as the names do not overlap.
 
 ## Using unplugin-auto-import
 

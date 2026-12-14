@@ -30,11 +30,11 @@ directly.
 GM declaration checks load the single `vite-plugin-monkey/client` entry and
 verify the complete `$` API. Manager-specific method and return-value checks
 use named types such as `TampermonkeyGM`, `ViolentmonkeyGM` and `GreasemonkeyGM`
-from that same module. Auto-import presets still filter runtime names by manager.
+from that same module. The auto-import preset covers all runtime exports.
 The client and global declaration checks run in separate TypeScript projects,
 both with `strict: true` and `skipLibCheck: false`. `types/tsconfig.json` checks
 the unified client entry and named manager types; `types/tsconfig.global.json`
-also checks `global.d.ts`, including its globals and `Window` augmentation.
+checks that `global.d.ts` exposes bare names without declaring `$` or extending `Window`.
 
 ## Test layers
 

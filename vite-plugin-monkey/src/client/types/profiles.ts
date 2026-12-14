@@ -10,7 +10,6 @@ import type { GmAddStyleType } from './addStyle.ts';
 import type { GmAddElementType } from './addElement.ts';
 import type { GmType } from './gm.ts';
 import type { UserWindow } from './_context.ts';
-import type { ExcludedLegacyApi } from '../../shared/manager-capabilities.ts';
 import type {
   TampermonkeyInfo,
   ViolentmonkeyInfo,
@@ -82,7 +81,14 @@ export type TampermonkeyWindow = Omit<UserWindow, 'GM' | 'GM_info'> & {
 };
 export type ViolentmonkeyWindow = Omit<
   UserWindow,
-  'GM' | 'GM_info' | ExcludedLegacyApi<'violentmonkey'>
+  | 'GM'
+  | 'GM_info'
+  | 'GM_audio'
+  | 'GM_log'
+  | 'GM_webRequest'
+  | 'GM_getTab'
+  | 'GM_getTabs'
+  | 'GM_saveTab'
 > & { GM: ViolentmonkeyGM; GM_info: ViolentmonkeyInfo };
 export type GreasemonkeyWindow = Omit<CommonWindow, 'GM'> & {
   GM: GreasemonkeyGM;

@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 import { parseSync } from 'vite';
 import { test } from '../support/fixture.ts';
 import {
-  injectNativeGlobals,
-  nativeGlobalsFilter,
+  injectGlobals,
+  globalsFilter,
 } from '../../src/node/native-globals/inject.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
@@ -51,15 +51,15 @@ test('additional core-js entries export callable globals rather than method name
 });
 
 function inject(code: string) {
-  return injectNativeGlobals(
+  return injectGlobals(
     code,
     parseSync('test.js', code, { sourceType: 'module' }).program,
-    ['Map', 'Set'],
+    [{ from: 'virtual:monkey-native-globals', imports: ['Map', 'Set'] }],
   );
 }
 
 test('prefilter matches complete names, including dollar signs, and can be reused', () => {
-  const filter = nativeGlobalsFilter(['Map', 'Set', '$custom', 'custom$']);
+  const filter = globalsFilter(['Map', 'Set', '$custom', 'custom$']);
   for (const code of ['Map', 'new Set()', '$custom()', 'custom$()', 'Map'])
     assert.equal(filter.test(code), true, code);
   for (const code of [
@@ -143,6 +143,7 @@ test.for([
   { nativeGlobals: [1] },
   { nativeGlobals: ['window.Map'] },
   { nativeGlobals: ['class'] },
+  { nativeGlobals: ['GM_getValue'], autoImportGmApi: true },
   { nativeGlobalsSource: 'core-js' },
   { nativeGlobalsSource: 'core-js-pure' },
 ])(

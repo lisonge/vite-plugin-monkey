@@ -35,6 +35,7 @@ monkey({
 | externalResources | Production-only resources loaded with @resource                   |
 | externalImports   | Build-only static and dynamic import mappings to ESM URLs         |
 | cssInject         | Function or callable JS expression string. Defaults to GM_addStyle with a DOM fallback. |
+| autoImportGmApi | [Automatically import GM APIs from `$`](./gm-api#auto-import). Defaults to `false`. |
 | nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
 | nativeGlobalsSource | `'iframe'` (default) or `'polyfill'` |
 

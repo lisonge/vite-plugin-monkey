@@ -1,28 +1,13 @@
-import { gmIdentifiers } from './permissions/names.ts';
-import {
-  supportsManagerExport,
-  type ManagerProfile,
-} from '../shared/manager-capabilities.ts';
-
-export interface GmAutoImportOptions {
-  manager?: ManagerProfile;
-}
+import { gmApiNames } from './permissions/names.ts';
 
 export interface GmAutoImportPreset {
   from: '$';
   imports: string[];
 }
 
-export function gmAutoImportPreset({
-  manager = 'common',
-}: GmAutoImportOptions = {}): GmAutoImportPreset {
+export function gmAutoImportPreset(): GmAutoImportPreset {
   return {
     from: '$',
-    imports: [
-      'GM',
-      'unsafeWindow',
-      'userWindow',
-      ...gmIdentifiers.filter((name) => supportsManagerExport(manager, name)),
-    ],
+    imports: [...gmApiNames],
   };
 }

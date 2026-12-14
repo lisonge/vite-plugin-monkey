@@ -67,11 +67,12 @@ mapping live in `website/guide/configuration.md` and its Chinese translation.
   routes; `vite/dev/server.ts` registers them and resolves the development client.
 - `vite/shared/` contains preview and explicit `?style` element imports.
 - `src/client/` provides the development runtime for the `$` module.
-  `client.d.ts` is the single declaration entry for the complete `$` API,
-  including synchronous `GM_*` exports. Named `TampermonkeyGM`, `ViolentmonkeyGM`
+  `client.d.ts` declares the complete `$` API, including synchronous `GM_*` exports.
+  The standalone `global.d.ts` declares the same runtime names for `autoImportGmApi`
+  without loading the `$` module. Named `TampermonkeyGM`, `ViolentmonkeyGM`
   and `GreasemonkeyGM` interfaces, with their corresponding info and window
-  types, describe manager differences. Runtime auto-import presets still filter
-  names per manager; `$` is resolved by the plugin.
+  types, describe manager differences. The built-in auto-imports and
+  `gmAutoImportPreset()` share the full list of runtime exports from `$`.
   Development accesses the manager's sandbox through a versioned project-specific document bridge;
   production uses direct GM globals. It never mounts APIs onto the page window.
 
@@ -137,8 +138,8 @@ cached promise.
 
 `pnpm test` runs Vitest unit, production-build, server and website tests.
 `pnpm test:types` checks the public API. Separate declaration projects check the
-unified client entry and named manager types, and the global declarations with
-their `Window` augmentation. Both use `strict: true` and `skipLibCheck: false`
+unified client entry, named manager types and global variables. They also check
+that `Window` stays unchanged. Both use `strict: true` and `skipLibCheck: false`
 against generated declarations. `pnpm test:browser` uses Playwright Test
 in two independent processes: development runs with `NODE_ENV=development`, and
 production runs with `NODE_ENV=production`. The suites can also run separately

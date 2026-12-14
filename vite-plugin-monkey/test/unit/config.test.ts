@@ -353,6 +353,7 @@ test('rejects expression globals, invalid resource mode and obsolete nested opti
       },
     },
     { assets: { mode: 'resource' } },
+    { autoImportGmApi: 'true' },
     { dev: { mountGmApi: true } },
   ])
     await assert.rejects(

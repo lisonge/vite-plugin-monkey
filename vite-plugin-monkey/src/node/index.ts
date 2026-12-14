@@ -9,11 +9,7 @@ import type { MonkeyContext } from './config/context.ts';
 export type * from './types.ts';
 export { npmCdn, type NpmCdnOptions } from './npm-cdn.ts';
 export { scriptDataUrl } from './script-data-url.ts';
-export {
-  gmAutoImportPreset,
-  type GmAutoImportOptions,
-  type GmAutoImportPreset,
-} from './auto-import.ts';
+export { gmAutoImportPreset, type GmAutoImportPreset } from './auto-import.ts';
 
 export default (pluginOption: MonkeyOptions): Plugin[] => {
   let context: Promise<MonkeyContext> | undefined;

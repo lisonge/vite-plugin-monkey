@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { npmCdn, gmAutoImportPreset } from '../../src/node/index.ts';
 import type { NpmCdnOptions } from '../../src/node/index.ts';
 import { registerResource } from '../../src/node/assets/resources.ts';
+import { gmIdentifiers } from '../../src/node/permissions/names.ts';
 import { createWorkerRequests } from '../fixtures/shared/worker-requests.ts';
 
 test('CDN helpers always return URL resolvers', async () => {
@@ -38,23 +39,14 @@ test.each([
   );
 });
 
-test('auto-import presets are independent and select manager capabilities', () => {
-  const common = gmAutoImportPreset();
-  expect(common).toEqual({
+test('each auto-import preset includes all GM APIs in an independent list', () => {
+  const preset = gmAutoImportPreset();
+  expect(preset).toEqual({
     from: '$',
-    imports: ['GM', 'unsafeWindow', 'userWindow'],
+    imports: ['GM', 'unsafeWindow', 'userWindow', ...gmIdentifiers],
   });
-  common.imports.push('changed');
-  expect(gmAutoImportPreset().imports).not.toContain('changed');
-  expect(gmAutoImportPreset({ manager: 'tampermonkey' }).imports).toContain(
-    'GM_getTabs',
-  );
-  expect(
-    gmAutoImportPreset({ manager: 'violentmonkey' }).imports,
-  ).not.toContain('GM_getTabs');
-  expect(gmAutoImportPreset({ manager: 'greasemonkey' }).imports).toEqual(
-    gmAutoImportPreset().imports,
-  );
+  preset.imports.length = 0;
+  expect(gmAutoImportPreset().imports).toContain('GM_getTabs');
 });
 
 test.each(['__proto__', 'constructor', 'toString'])(

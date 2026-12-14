@@ -35,6 +35,9 @@ import monkey from '../../src/node/index.ts';
 import type { Grant, MonkeyOptions } from '../../src/node/index.ts';
 import type { NativeGlobalsSource } from '../../src/node/index.ts';
 expectTypeOf<NativeGlobalsSource>().toEqualTypeOf<'iframe' | 'polyfill'>();
+monkey({ entry: 'main.ts', autoImportGmApi: true });
+// @ts-expect-error autoImportGmApi accepts a boolean
+monkey({ entry: 'main.ts', autoImportGmApi: ['GM_getValue'] });
 monkey({ entry: 'main.ts', nativeGlobals: ['Map', 'XMLHttpRequest'] });
 monkey({
   entry: 'main.ts',
@@ -175,6 +178,7 @@ monkey({
 });
 // @ts-expect-error a resolver requires the complete package context
 npmCdn.jsdelivr()({ name: 'vue' });
+expectTypeOf<Parameters<typeof gmAutoImportPreset>>().toEqualTypeOf<[]>();
 expectTypeOf(gmAutoImportPreset()).toEqualTypeOf<GmAutoImportPreset>();
 expectTypeOf(gmAutoImportPreset()).toExtend<InlinePreset>();
 scriptDataUrl((value: number) => value + 1, 2);

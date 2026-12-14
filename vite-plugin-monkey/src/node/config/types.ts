@@ -73,6 +73,8 @@ export interface MonkeyOptions {
    * Functions are serialized and cannot capture configuration variables.
    */
   cssInject?: CssInject;
+  /** Import unbound GM APIs, userWindow and unsafeWindow from '$'. Defaults to false. */
+  autoImportGmApi?: boolean;
   /** Replace unbound references with imports from a shared native-globals module. */
   nativeGlobals?: string[];
   /** Defaults to 'iframe'. 'polyfill' falls back to iframe for names without a compatible entry. */

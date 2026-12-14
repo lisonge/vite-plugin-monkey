@@ -29,6 +29,19 @@ export const gmIdentifiers = [
   'GM_audio',
 ] as const;
 
+export const gmApiNames = [
+  'GM',
+  'unsafeWindow',
+  'userWindow',
+  ...gmIdentifiers,
+];
+
+// Keep namespace identity across Rolldown's CommonJS conversion and renaming.
+export const gmNamespaceKeys = new Map([
+  ['GM', 'vite-plugin-monkey:GM'],
+  ['userWindow', 'vite-plugin-monkey:userWindow'],
+]);
+
 const gmMembers = [
   'GM.addElement',
   'GM.addStyle',

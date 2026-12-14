@@ -35,6 +35,7 @@ monkey({
 | externalResources | 通过 @resource 加载的资源，仅生产生效             |
 | externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
 | cssInject         | 函数或可调用的 JS 表达式字符串，默认优先使用 GM_addStyle |
+| autoImportGmApi | [自动从 `$` 导入 GM API](./gm-api#auto-import)，默认 `false` |
 | nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
 | nativeGlobalsSource | `'iframe'`（默认）或 `'polyfill'` |
 

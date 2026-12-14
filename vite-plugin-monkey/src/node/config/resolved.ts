@@ -26,6 +26,7 @@ export interface NormalizedConfig {
   >;
   readonly externalImports: Readonly<Record<string, ImportDependency>>;
   readonly cssInject: string;
+  readonly autoImportGmApi: boolean;
   readonly nativeGlobals: readonly string[];
   readonly nativeGlobalsSource: NativeGlobalsSource;
 }

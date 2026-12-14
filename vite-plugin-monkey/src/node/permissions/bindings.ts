@@ -1,4 +1,5 @@
 import type { ESTree } from 'vite';
+import { gmNamespaceKeys } from './names.ts';
 
 interface Binding {
   name?: string;
@@ -76,14 +77,22 @@ export function createScopes(
       let target = scope;
       if (node.kind === 'var')
         while (!target.varScope && target.parent) target = target.parent;
-      node.declarations.forEach((declaration) =>
+      for (const declaration of node.declarations) {
         bind(
           declaration.id,
           target,
           { value: declaration.init ?? undefined },
           node.kind === 'var' && !declaration.init,
-        ),
-      );
+        );
+        if (declaration.id.type !== 'ObjectPattern') continue;
+        for (const property of declaration.id.properties) {
+          if (property.type !== 'Property' || property.key.type !== 'Literal')
+            continue;
+          for (const [name, key] of gmNamespaceKeys)
+            if (property.key.value === key)
+              bind(property.value, target, { name });
+        }
+      }
     }
     if (node.type === 'ImportDeclaration') {
       for (const specifier of node.specifiers) {

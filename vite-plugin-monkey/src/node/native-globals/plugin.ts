@@ -6,12 +6,20 @@ import {
   nativeGlobalsId,
   resolvedNativeGlobalsId,
 } from './config.ts';
-import { injectNativeGlobals, nativeGlobalsFilter } from './inject.ts';
+import {
+  globalStatements,
+  globalsFilter,
+  injectGlobals,
+  type GlobalSource,
+} from './inject.ts';
+import { gmApiNames } from '../permissions/names.ts';
+import { clientId } from '../vite/build/redirectClient.ts';
 import { nativeGlobalsModule } from './module.ts';
 import { polyfillModulePattern, resolvePolyfillEntries } from './polyfill.ts';
 
 function eligible(code: string, id: string, filter: RegExp) {
   return (
+    id !== clientId &&
     !id.startsWith(resolvedNativeGlobalsId) &&
     !polyfillModulePattern.test(normalizePath(id)) &&
     (id.startsWith('\0') || /\.(?:[cm]?[jt]sx?|vue|svelte)(?:$|\?)/.test(id)) &&
@@ -37,6 +45,7 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
   let config: NormalizedConfig;
   let entries: string[] = [];
   let building = false;
+  let sources: GlobalSource[];
   let filter: RegExp;
   const resolveBundled = (id: string) => {
     if (id === nativeGlobalsBootstrapId)
@@ -46,7 +55,7 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
   const loadFacade = (id: string) => {
     if (!id.startsWith(resolvedNativeGlobalsId + '?')) return;
     const names = id.slice(resolvedNativeGlobalsId.length + 1).split(',');
-    return `export { ${config.nativeGlobals.filter((name) => names.includes(name)).join(', ')} } from ${JSON.stringify(nativeGlobalsBootstrapId)};`;
+    return globalStatements(sources, new Set(names), 'export');
   };
   return {
     name: 'plugin-monkey:native-globals',
@@ -56,8 +65,16 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
       async handler(userConfig, environment) {
         config = (await getContext(userConfig.root)).config;
         building = environment.command === 'build';
-        if (!config.nativeGlobals.length) return;
-        filter = nativeGlobalsFilter(config.nativeGlobals);
+        sources = [];
+        if (config.nativeGlobals.length)
+          sources.push({
+            from: nativeGlobalsBootstrapId,
+            imports: config.nativeGlobals,
+          });
+        if (config.autoImportGmApi)
+          sources.push({ from: '$', imports: gmApiNames });
+        if (!sources.length) return;
+        filter = globalsFilter(sources.flatMap((source) => source.imports));
         entries =
           config.nativeGlobalsSource === 'polyfill'
             ? resolvePolyfillEntries(config.nativeGlobals, userConfig.root)
@@ -80,11 +97,10 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
               // Shared helpers must initialize before the polyfills that import them.
               if (entries.length && id === '\0rolldown/runtime.js') return;
               if (!eligible(code, id, filter)) return;
-              return injectNativeGlobals(
+              return injectGlobals(
                 code,
                 this.parse(code),
-                config.nativeGlobals,
-                nativeGlobalsBootstrapId,
+                sources,
                 id !== '\0rolldown/runtime.js',
               );
             },
@@ -99,32 +115,34 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
         checkExcluded(entries, resolved.optimizeDeps.exclude);
     },
     resolveId(id) {
-      if (building) return resolveBundled(id);
-      if (id === nativeGlobalsId || id === nativeGlobalsBootstrapId)
+      if (
+        !building &&
+        (id === nativeGlobalsId || id === nativeGlobalsBootstrapId)
+      )
         return resolvedNativeGlobalsId;
+      return resolveBundled(id);
     },
     load(id) {
-      if (building) return loadFacade(id);
-      if (id === resolvedNativeGlobalsId)
+      if (!building && id === resolvedNativeGlobalsId)
         return nativeGlobalsModule(
           config.nativeGlobals,
           config.nativeGlobalsSource,
         );
+      return loadFacade(id);
     },
     transform(code, id, options) {
       if (
         options?.ssr ||
-        !config.nativeGlobals.length ||
+        !sources.length ||
         ('depsOptimizer' in this.environment &&
           this.environment.depsOptimizer?.isOptimizedDepFile(id)) ||
         !eligible(code, id, filter)
       )
         return;
-      return injectNativeGlobals(
+      return injectGlobals(
         code,
         this.parse(code),
-        config.nativeGlobals,
-        building ? nativeGlobalsBootstrapId : nativeGlobalsId,
+        sources,
         /\.cjs(?:$|\?)/.test(id) || undefined,
       );
     },

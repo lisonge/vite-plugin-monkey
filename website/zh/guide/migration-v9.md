@@ -23,7 +23,7 @@
 | align / format.align                      | 默认自动对齐，自定义排版时返回完整注释字符串                              |
 | styleImport                               | 删除，?style 始终可用                                                    |
 | clientAlias                               | 删除，运行时统一使用 $                                                   |
-| server.mountGmApi                         | 删除，不向页面 window 挂载 GM API                                        |
+| server.mountGmApi                         | 删除。直接使用 GM API 可启用顶层 [`autoImportGmApi: true`](./gm-api#auto-import)，页面 `window` 不会挂载 API |
 
 ## 新配置
 
@@ -168,7 +168,9 @@ assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联�
 
 ## GM 类型入口
 
-运行时从 `$` 导入。统一使用 `vite-plugin-monkey/client` 加载全量 API 声明，包括 `GM`、同步 `GM_*` 导出、`userWindow` 和 `unsafeWindow`：
+使用 [`autoImportGmApi: true`](./gm-api#auto-import) 直接访问全局变量时，将类型入口从 `vite-plugin-monkey/client` 换成 `vite-plugin-monkey/global`。同时加载两者会产生重复的补全建议。
+
+显式从 `$` 导入时，使用 `vite-plugin-monkey/client` 加载全量 API 声明，包括 `GM`、同步 `GM_*` 导出、`userWindow` 和 `unsafeWindow`：
 
 ```json
 {
@@ -180,7 +182,7 @@ assetPublicPath 是托管完整输出目录的绝对 HTTP(S) URL，默认内联�
 
 该入口仅提供类型，不可运行时导入。此前使用管理器专用声明路径的项目也改为上述统一入口。管理器差异通过从 `$` 导入的 `TampermonkeyGM`、`ViolentmonkeyGM`、`GreasemonkeyGM` 及对应的 `*Info`、`*Window` 具名类型表达。`GM.info` 通过 `scriptHandler` 区分管理器，专属字段不再混为可选字段。插件不补齐管理器缺失的 API。
 
-`gmAutoImportPreset()` 默认只导入共有运行时绑定；传入 `{ manager: 'tampermonkey' }`、`{ manager: 'violentmonkey' }` 或 `{ manager: 'greasemonkey' }` 筛选名称。每次调用返回独立 preset，均使用 `$` 和统一声明入口。它不检测运行环境，也不改变类型声明。
+`gmAutoImportPreset()` 现在无需参数，覆盖 `$` 的全部运行时导出。此前使用管理器专用预设或传入 `manager` 的项目，统一改用 `gmAutoImportPreset()`。
 
 ## 不再支持
 
@@ -197,7 +199,7 @@ resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目
 | MonkeyOption                         | MonkeyOptions                                                  |
 | util.dataUrl(code / fn, ...args)     | scriptDataUrl(code / fn, ...args)                              |
 | util.unimportPreset                  | gmAutoImportPreset()                                           |
-| util.unimportPresets.tampermonkey 等 | gmAutoImportPreset({ manager: 'tampermonkey' }) 等             |
+| util.unimportPresets.tampermonkey 等 | gmAutoImportPreset()                                           |
 | cdn.jsdelivr(global, path)           | { global, url: npmCdn.jsdelivr({ path }) }                     |
 | cdn.unpkg(global, path)              | { global, url: npmCdn.unpkg({ path }) }                        |
 | cdn.jsdelivrFastly(global, path)     | { global, url: npmCdn.jsdelivrFastly({ path }) }               |
@@ -205,7 +207,7 @@ resource 模式默认使用 `[name]-[hash][extname]` 将资源平铺到输出目
 | cdn.npmmirror(global, path)          | { global, url: npmCdn.npmmirror({ path }) }                    |
 | URLResolver（开发版）                | DependencyUrl（字符串或函数）；DependencyUrlResolver（仅函数） |
 
-这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。新增配置类型为 NpmCdnOptions、GmAutoImportOptions 和返回值 GmAutoImportPreset。NpmCdnOptions 仅包含可选的 path 字段。
+这些 helper 均从 vite-plugin-monkey 根入口具名导入；旧 util、cdn 和类型别名不再导出。默认导出仍是 monkey。NpmCdnOptions 仅包含可选的 path 字段。`gmAutoImportPreset()` 的返回值类型为 GmAutoImportPreset。
 
 scriptDataUrl 返回 JavaScript Data URL。函数重载会序列化函数和参数，函数不能捕获配置文件中的闭包变量；所需数据必须显式作为参数传入。
 

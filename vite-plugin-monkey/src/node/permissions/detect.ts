@@ -1,7 +1,7 @@
 import { createApiResolver, visitPatternIdentifiers } from './bindings.ts';
 import { Visitor, type ESTree } from 'vite';
 import type { Rolldown } from 'vite';
-import { grantNames, gmIdentifiers } from './names.ts';
+import { grantNames, gmApiNames } from './names.ts';
 import path from 'node:path';
 
 const identifiers = new Set<string>(
@@ -21,12 +21,7 @@ export const collectGrant = (
   const parse = (code: string) =>
     context.parse(code, { preserveParens: false });
   const exportedApis = new Map<string, Map<string, string>>();
-  const apiNames = new Set<string>([
-    'GM',
-    'userWindow',
-    'unsafeWindow',
-    ...gmIdentifiers,
-  ]);
+  const apiNames = new Set(gmApiNames);
   if (injectCssCode) codes.set(injectCssCode, { filename: '' });
   for (const chunk of chunks) {
     const filename = chunk.fileName;

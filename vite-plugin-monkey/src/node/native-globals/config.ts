@@ -1,5 +1,6 @@
 import { parseSync } from 'vite';
 import type { MonkeyOptions } from '../config/types.ts';
+import { gmApiNames } from '../permissions/names.ts';
 
 export const nativeGlobalsId = 'virtual:monkey-native-globals';
 export const resolvedNativeGlobalsId = '\0' + nativeGlobalsId;
@@ -17,6 +18,10 @@ export function validateNativeGlobals(input: MonkeyOptions) {
   if (!Array.isArray(input.nativeGlobals))
     throw new Error('[plugin-monkey] nativeGlobals must be a string array');
   for (const name of input.nativeGlobals) {
+    if (input.autoImportGmApi && gmApiNames.includes(name))
+      throw new Error(
+        `[plugin-monkey] ${name} cannot be provided by both nativeGlobals and autoImportGmApi`,
+      );
     if (
       typeof name !== 'string' ||
       !/^[A-Za-z_$][\w$]*$/.test(name) ||

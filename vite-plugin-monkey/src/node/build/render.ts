@@ -11,7 +11,7 @@ import { getSafeIdentifier } from '../utils/code.ts';
 import { identifierSource, inspectIdentifiers } from '../modules/names.ts';
 import { nativeGlobalsBootstrapId } from '../native-globals/config.ts';
 import { buildNativeGlobals } from '../native-globals/build.ts';
-import { referencedNativeGlobals } from '../native-globals/inject.ts';
+import { referencedGlobals } from '../native-globals/inject.ts';
 
 export async function renderScript(
   input: PreparedBuild,
@@ -69,7 +69,7 @@ export async function renderScript(
     }
   }
   if (nativeGlobals.length) {
-    const runtimeNames = referencedNativeGlobals(
+    const runtimeNames = referencedGlobals(
       parseSync('userscript.js', code, { sourceType: 'module' }).program,
       nativeGlobals,
     );

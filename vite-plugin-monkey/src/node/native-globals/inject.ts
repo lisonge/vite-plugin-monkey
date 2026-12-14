@@ -1,9 +1,10 @@
 import MagicString from 'magic-string';
 import { Visitor, type ESTree } from 'vite';
 import { createScopes } from '../permissions/bindings.ts';
-import { nativeGlobalsId, nativeGlobalsBootstrapId } from './config.ts';
+import { gmNamespaceKeys } from '../permissions/names.ts';
+import { nativeGlobalsId } from './config.ts';
 
-export function nativeGlobalsFilter(names: readonly string[]) {
+export function globalsFilter(names: readonly string[]) {
   const alternatives = names
     .map((name) => name.replace(/\$/g, '\\$'))
     .join('|');
@@ -11,18 +12,19 @@ export function nativeGlobalsFilter(names: readonly string[]) {
   return new RegExp(`(?:^|[^\\w$])(?:${alternatives})(?![\\w$])`);
 }
 
-export function referencedNativeGlobals(
+export function referencedGlobals(
   ast: ESTree.Program,
   names: readonly string[],
 ) {
   const { getBinding, declarations: ignored } = createScopes(ast);
+  const candidates = new Set(names);
   const used = new Set<string>();
   const ignoreKey = (node: { computed: boolean; key: ESTree.Node }) => {
     if (!node.computed) ignored.add(node.key);
   };
   new Visitor({
     Identifier(node) {
-      if (names.includes(node.name) && !ignored.has(node) && !getBinding(node))
+      if (candidates.has(node.name) && !ignored.has(node) && !getBinding(node))
         used.add(node.name);
     },
     MemberExpression(node) {
@@ -62,33 +64,65 @@ export function referencedNativeGlobals(
   return used;
 }
 
-export function injectNativeGlobals(
+export interface GlobalSource {
+  from: string;
+  imports: readonly string[];
+}
+
+export function globalStatements(
+  sources: GlobalSource[],
+  used: Set<string>,
+  kind: 'import' | 'export' | 'require',
+) {
+  let code = '';
+  const properties: string[] = [];
+  const imports: string[] = [];
+  for (const source of sources) {
+    const names = source.imports.filter((name) => used.has(name));
+    if (!names.length) continue;
+    const specifiers = names.map((name) => {
+      const key = source.from === '$' && gmNamespaceKeys.get(name);
+      if (!key || kind === 'import') return name;
+      return kind === 'export' ? `${name} as "${key}"` : `"${key}": ${name}`;
+    });
+    if (kind === 'require') {
+      imports.push(...names);
+      properties.push(...specifiers);
+    } else {
+      code += `${kind} { ${specifiers.join(', ')} } from ${JSON.stringify(source.from)};\n`;
+    }
+  }
+  // require() retains the entire namespace. Re-export only this module's names.
+  if (properties.length) {
+    const source = nativeGlobalsId + '?' + imports.join(',');
+    return `const { ${properties.join(', ')} } = require(${JSON.stringify(source)});\n`;
+  }
+  return code;
+}
+
+export function injectGlobals(
   code: string,
   ast: ESTree.Program,
-  names: readonly string[],
-  source = nativeGlobalsId,
+  sources: GlobalSource[],
   commonjs?: boolean,
 ) {
+  const names = sources.flatMap((source) => source.imports);
   const detectCommonJs =
     commonjs === undefined &&
     !ast.body.some((node) => /^(Import|Export)/.test(node.type));
-  const used = referencedNativeGlobals(
+  const used = referencedGlobals(
     ast,
     detectCommonJs ? [...names, 'module', 'exports'] : names,
   );
-  const imports = names.filter((name) => used.has(name));
-  if (!imports.length) return;
   commonjs ??= detectCommonJs && (used.has('module') || used.has('exports'));
-  // require() retains the entire namespace. Re-export only this module's names.
-  if (commonjs && source === nativeGlobalsBootstrapId)
-    source = nativeGlobalsId + '?' + imports.join(',');
+  const prefix = globalStatements(
+    sources,
+    used,
+    commonjs ? 'require' : 'import',
+  );
+  if (!prefix) return;
   const result = new MagicString(code);
   const start = code.startsWith('#!') ? code.indexOf('\n') + 1 : 0;
-  result.appendLeft(
-    start,
-    commonjs
-      ? `const { ${imports.join(', ')} } = require(${JSON.stringify(source)});\n`
-      : `import { ${imports.join(', ')} } from ${JSON.stringify(source)};\n`,
-  );
+  result.appendLeft(start, prefix);
   return { code: result.toString(), map: result.generateMap({ hires: true }) };
 }

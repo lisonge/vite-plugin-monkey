@@ -74,6 +74,7 @@ export function validateShape(input: MonkeyOptions) {
       'externalResources',
       'externalImports',
       'cssInject',
+      'autoImportGmApi',
       'nativeGlobals',
       'nativeGlobalsSource',
     ],
@@ -86,6 +87,7 @@ export function validateShape(input: MonkeyOptions) {
       throw new Error('[plugin-monkey] Invalid ' + name);
   };
   scalar(input.transformMetadata, 'function', 'transformMetadata');
+  scalar(input.autoImportGmApi, 'boolean', 'autoImportGmApi');
   scalar(input.devNamePrefix, 'string', 'devNamePrefix');
   scalar(input.scriptFile, 'string', 'scriptFile');
   if (input.scriptFile === '')

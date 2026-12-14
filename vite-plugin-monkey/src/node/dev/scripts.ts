@@ -10,6 +10,10 @@ import { parserHtmlScriptResult } from './html.ts';
 import { entryPath, pullPath } from './paths.ts';
 import type { DevBridge } from './bridge.ts';
 
+export function installationMetadata(context: MonkeyContext) {
+  return renderMetadata(context, resolveGrants(context, 'serve'), 'serve');
+}
+
 export async function installationScript(
   context: MonkeyContext,
   bridge: DevBridge,
@@ -17,7 +21,7 @@ export async function installationScript(
   origin: string,
 ) {
   return [
-    await renderMetadata(context, resolveGrants(context, 'serve'), 'serve'),
+    await installationMetadata(context),
     stringifyFunction(
       serverInjectFn,
       new URL(base + entryPath.slice(1), origin).href,

@@ -13,7 +13,10 @@ import {
   localHost,
 } from '../../dev/paths.ts';
 import { attachDevRoutes } from '../../dev/routes.ts';
+import { installationMetadata } from '../../dev/scripts.ts';
 import type { MonkeyContext } from '../../config/context.ts';
+
+const metadataKey = Symbol.for('vite-plugin-monkey:dev-metadata');
 
 export const serverFactory: PluginFactory = (getContext) => {
   let context: MonkeyContext;
@@ -49,8 +52,24 @@ export const serverFactory: PluginFactory = (getContext) => {
         };
       },
     },
-    configureServer(server) {
+    async configureServer(server) {
       attachDevRoutes(server, context, bridge);
+      if (!server.httpServer) return;
+      const metadata = server.config.server.open
+        ? await installationMetadata(context)
+        : undefined;
+      // Vite reuses the server object across config reloads once it starts
+      // listening. Vite handles the initial open itself.
+      server.httpServer.once('listening', () => {
+        const previous = Reflect.get(server, metadataKey);
+        Reflect.set(server, metadataKey, metadata);
+        if (
+          metadata !== undefined &&
+          previous !== undefined &&
+          previous !== metadata
+        )
+          server.openBrowser();
+      });
     },
   };
 };

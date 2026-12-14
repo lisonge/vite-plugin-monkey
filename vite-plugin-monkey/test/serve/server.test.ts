@@ -187,3 +187,50 @@ test.for([undefined, false, true, '/install'])(
     assert.equal(server.config.server.open, open ?? false);
   },
 );
+
+test.for([true, '/dev/?install', false])(
+  'reopens only when the rendered development metadata changes with server.open=%s',
+  async (open, { project }) => {
+    await project.write({ 'main.js': '' });
+    const userscript = { name: 'Fixture', match: 'https://example.test/*' };
+    let version = '1';
+    const opened: (boolean | string)[] = [];
+    const { server } = await project.serve(
+      {
+        userscript,
+        async transformMetadata({ entries }) {
+          return [
+            ...entries.filter(([key]) => key !== 'name'),
+            ['version', version],
+          ];
+        },
+      },
+      {
+        base: '/dev/',
+        server: { open },
+        plugins: [
+          {
+            name: 'record-browser-opens',
+            configureServer(server) {
+              server.openBrowser = () => {
+                assert.ok(server.resolvedUrls);
+                opened.push(server.config.server.open);
+              };
+            },
+          },
+        ],
+      },
+    );
+    assert.deepEqual(opened, open ? [open] : []);
+    userscript.name = 'Filtered out';
+    await server.restart();
+    assert.deepEqual(opened, open ? [open] : []);
+    userscript.match = 'https://other.test/*';
+    await server.restart();
+    assert.deepEqual(opened, open ? [open, open] : []);
+    version = '2';
+    await server.restart();
+    await server.restart();
+    assert.deepEqual(opened, open ? [open, open, open] : []);
+  },
+);

@@ -324,6 +324,8 @@ Import APIs from `$`; declarations, manager-specific types and auto-import prese
 
 Use Vite `server.open` to open the development installation page automatically, for example `defineConfig({ server: { open: true }, plugins: [monkey({ entry: "src/main.ts" })] })`.
 
-Use `preview.open` to open the production installation page. The plugin does not reopen the browser when metadata changes; reinstall the development script when its metadata needs updating.
+With `server.open` enabled, the plugin compares the rendered development metadata before and after a Vite config restart. It reopens the installation page only if the final userscript header changed. Confirm the installation in your userscript manager. If `server.open` is a string, Vite reopens that address.
+
+The comparison runs the `userscript.grant` and `transformMetadata` callbacks in addition to their usual calls when serving the installer. Ordinary source HMR skips this check. Use `preview.open` to open the production installation page.
 
 During development, local CSS `url()` resources are embedded as Data URLs after Vite compiles CSS. Both PostCSS and Lightning CSS are supported, including CSS Modules, `?inline` and `?style`. The plugin preserves your PostCSS configuration and does not set `server.origin`; CSS resources do not require separate requests to a fixed development port. Resource changes participate in HMR. Production assets still follow `assetPublicPath`.

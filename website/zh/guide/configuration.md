@@ -326,6 +326,8 @@ GM API 从 `$` 导入；类型声明、管理器差异和自动导入预设见 [
 
 自动打开开发安装页面使用 Vite 的 `server.open`，例如 `defineConfig({ server: { open: true }, plugins: [monkey({ entry: "src/main.ts" })] })`。
 
-生产预览安装页面通过 `preview.open` 自动打开。插件不会在元数据变化后重新打开浏览器；需要更新开发脚本的元数据时，请重新安装。
+启用 `server.open` 后，Vite 因配置修改而重启时，插件会比较前后两次生成的开发脚本元数据。只有最终的脚本头发生变化时，才会重新打开安装页，仍需在脚本管理器中确认安装。若 `server.open` 是字符串，重新打开的地址沿用该设置。
+
+比较时会额外执行 `userscript.grant` 和 `transformMetadata` 回调。普通源码热更新不会触发比较。生产预览安装页面通过 `preview.open` 自动打开。
 
 开发时，插件在 Vite 编译 CSS 后将本地 `url()` 资源内联为 Data URL，支持 PostCSS、Lightning CSS、CSS Modules、`?inline` 和 `?style`。保留用户的 PostCSS 配置，不设置 `server.origin`，CSS 资源无需向固定开发端口另发请求。资源文件变更参与 HMR；生产资源仍遵循 `assetPublicPath`。

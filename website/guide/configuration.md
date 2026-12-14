@@ -29,7 +29,7 @@ monkey({
 | transformMetadata | Edit metadata entries or return a complete comment per output     |
 | devNamePrefix     | '[dev] ' by default; empty string disables it                     |
 | scriptFile        | Package name plus .user.js; scoped names use hyphens              |
-| metaFile          | Omitted/false, true for inferred .meta.js, or a filename          |
+| metaFile          | Optional metadata file. Accepts a boolean, filename or callback   |
 | assetPublicPath   | Omit assetPublicPath to inline; set assetPublicPath for resources |
 | externalGlobals   | Production-only global libraries loaded with @require             |
 | externalResources | Production-only resources loaded with @resource                   |
@@ -41,6 +41,24 @@ monkey({
 Output paths must remain inside outDir. Public option objects have named exported types.
 
 Development entry URLs preserve spaces, Unicode and `%` in file paths. Entries outside Vite root use `/@fs/` and remain subject to `server.fs.allow`. Vite's module loader currently does not support `#` in source filenames, even when the URL encodes it as `%23`.
+
+## Metadata filename
+
+Omit `metaFile` or set it to `false` to skip the separate metadata file. Set it to `true` to derive a `.meta.js` filename, or pass a string to specify a fixed filename.
+
+To customize the name, pass a synchronous callback with the signature `(scriptFile: string) => string`. It receives the full script filename relative to `outDir`, including any subdirectories and the extension. The plugin calls it once when resolving the configuration and reuses the result for watch rebuilds.
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  scriptFile: 'scripts/example.user.js',
+  metaFile: (file) => file.replace(/\.user\.js$/, '.update.js'),
+});
+```
+
+This writes `scripts/example.user.js` and `scripts/example.update.js`. If you omit `scriptFile` and the package name is `@foo/bar`, the callback receives `foo-bar.user.js` and returns `foo-bar.update.js`.
+
+Return a non-empty filename relative to `outDir`. It must stay inside `outDir` and differ from `scriptFile`.
 
 ## Native globals
 

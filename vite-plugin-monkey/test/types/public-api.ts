@@ -293,6 +293,15 @@ monkey({
   },
   assetPublicPath: 'https://example.test/',
 });
+monkey({
+  entry: 'main.ts',
+  metaFile: (file) => {
+    expectTypeOf(file).toEqualTypeOf<string>();
+    return `meta/${file}`;
+  },
+});
+// @ts-expect-error metaFile callbacks must return a string synchronously
+monkey({ entry: 'main.ts', metaFile: async (file) => file });
 // @ts-expect-error use Vite server.open
 monkey({ entry: 'main.ts', dev: { install: { open: true } } });
 // @ts-expect-error publicPath alone selects resource mode

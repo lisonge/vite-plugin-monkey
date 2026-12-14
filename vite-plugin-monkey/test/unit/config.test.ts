@@ -107,6 +107,7 @@ test('flat options preserve output naming, disabled metadata and development pre
     [false, undefined],
     [true, 'nested/test.meta.js'],
     ['metadata.js', 'metadata.js'],
+    [(file: string) => `meta/${file}`, 'meta/nested/test.user.js'],
   ] as const) {
     const context = await createContext(
       {
@@ -145,6 +146,34 @@ test('flat options preserve output naming, disabled metadata and development pre
   );
 });
 
+test('metaFile receives the script filename inferred from the package name', async ({
+  project,
+}) => {
+  await project.write({ 'package.json': '{"name":"@foo/bar"}' });
+  const { config } = await createContext(
+    {
+      entry: 'main.js',
+      metaFile: (file) => file.replace(/\.user\.js$/, '.update.js'),
+    },
+    project.root,
+  );
+  assert.equal(config.scriptFile, 'foo-bar.user.js');
+  assert.equal(config.metaFile, 'foo-bar.update.js');
+});
+
+test.for(['', false, undefined, 42])(
+  'rejects invalid metaFile callback result %j',
+  async (result, { project }) => {
+    await assert.rejects(
+      createContext(
+        { entry: 'main.js', metaFile: () => result as never },
+        project.root,
+      ),
+      /metaFile must return a non-empty string/,
+    );
+  },
+);
+
 test.for([
   { devNamePrefix: true },
   { transformMetadata: 'invalid' },
@@ -155,6 +184,8 @@ test.for([
   { metaFile: '' },
   { metaFile: 1 },
   { scriptFile: 'same.js', metaFile: 'same.js' },
+  { metaFile: () => '../outside.meta.js' },
+  { metaFile: (file: string) => file },
 ])('flat options reject invalid values: %j', async (options, { project }) => {
   await assert.rejects(
     createContext(

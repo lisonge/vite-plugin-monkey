@@ -15,13 +15,17 @@ test('each watch build resolves grants once before per-output transforms', async
       "import { GM_getValue } from '$'; globalThis.answer = GM_getValue('key');",
   });
   let calls = 0;
+  let metaFileCalls = 0;
   const watcher = await project.build({
     build: { watch: {}, write: true },
     plugins: [
       monkey({
         entry: 'main.js',
         scriptFile: 'test.user.js',
-        metaFile: true,
+        metaFile(file) {
+          metaFileCalls++;
+          return file.replace('.user.js', '.meta.js');
+        },
         userscript: {
           grant(grants) {
             calls++;
@@ -60,6 +64,7 @@ test('each watch build resolves grants once before per-output transforms', async
   });
   await rebuilt;
   assert.equal(calls, 2);
+  assert.equal(metaFileCalls, 1);
   await check('GM_setValue');
 });
 

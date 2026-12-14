@@ -29,7 +29,7 @@ monkey({
 | transformMetadata | 按输出目标修改元数据条目或返回完整注释            |
 | devNamePrefix     | 默认 '[dev] '；空字符串禁用前缀                   |
 | scriptFile        | 包名加 .user.js；作用域包名的 / 转为 -            |
-| metaFile          | 默认不生成；true 推导 .meta.js，字符串指定文件名  |
+| metaFile          | 默认不生成独立元数据文件，支持布尔值、文件名或回调 |
 | assetPublicPath   | 省略 assetPublicPath 时内联；设置后使用 @resource |
 | externalGlobals   | 通过 @require 加载的全局库，仅生产生效            |
 | externalResources | 通过 @resource 加载的资源，仅生产生效             |
@@ -41,6 +41,24 @@ monkey({
 输出文件名必须位于 outDir 内。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
 开发入口 URL 保留文件路径中的空格、Unicode 和 `%`。Vite root 外的入口使用 `/@fs/`，仍受 `server.fs.allow` 限制。Vite 的模块加载器目前不支持源码文件名中的 `#`，即使 URL 已编码为 `%23` 也无法加载。
+
+## 元数据文件名
+
+省略 `metaFile` 或设为 `false` 时，插件不生成独立的元数据文件。设为 `true` 时，插件自动推导 `.meta.js` 文件名。传入字符串可直接指定文件名。
+
+也可以传入同步回调 `(scriptFile: string) => string` 来自定义文件名。回调接收相对于 `outDir` 的完整脚本文件名，包含子目录和扩展名。插件每次解析配置时调用一次回调，watch 模式下重新构建会复用返回值。
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  scriptFile: 'scripts/example.user.js',
+  metaFile: (file) => file.replace(/\.user\.js$/, '.update.js'),
+});
+```
+
+上例生成 `scripts/example.user.js` 和 `scripts/example.update.js`。如果省略 `scriptFile` 且包名为 `@foo/bar`，回调会收到 `foo-bar.user.js`，并返回 `foo-bar.update.js`。
+
+回调必须返回非空字符串，表示相对于 `outDir` 的文件名。输出路径必须位于 `outDir` 内，且不能与 `scriptFile` 相同。
 
 ## 原生全局对象
 

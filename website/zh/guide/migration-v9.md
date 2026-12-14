@@ -14,7 +14,7 @@
 | server.open                               | Vite 的 server.open（插件外），默认 false                                |
 | server.prefix                             | devNamePrefix，字符串前缀，空字符串禁用                                  |
 | build.fileName                            | scriptFile，仅字符串                                                     |
-| build.metaFileName                        | metaFile，布尔值或字符串                                                 |
+| build.metaFileName                        | [metaFile](./configuration#元数据文件名)，布尔值、字符串或同步回调 `(scriptFile: string) => string` |
 | build.assetsBaseUrl                       | assetPublicPath: 'https://…/'                                            |
 | build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, url }`                             |
 | build.externalResource                    | 顶层 externalResources，值为 `{ loader, url, name? }`                    |

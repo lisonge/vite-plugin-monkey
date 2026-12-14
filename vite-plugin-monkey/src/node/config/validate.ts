@@ -93,6 +93,7 @@ export function validateShape(input: MonkeyOptions) {
   if (
     input.metaFile !== undefined &&
     typeof input.metaFile !== 'boolean' &&
+    typeof input.metaFile !== 'function' &&
     (typeof input.metaFile !== 'string' || !input.metaFile)
   )
     throw new Error('[plugin-monkey] Invalid metaFile');

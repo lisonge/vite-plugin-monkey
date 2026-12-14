@@ -20,6 +20,20 @@ function frozenCopy<T>(value: T): T {
           );
   return Object.freeze(copy) as T;
 }
+function resolveMetaFile(
+  metaFile: MonkeyOptions['metaFile'],
+  scriptFile: string,
+): string | undefined {
+  if (metaFile === undefined || metaFile === false) return undefined;
+  if (metaFile === true)
+    return scriptFile.replace(/(?:\.user)?\.js$/, '') + '.meta.js';
+  if (typeof metaFile === 'string') return metaFile;
+
+  const result = metaFile(scriptFile);
+  if (typeof result !== 'string' || !result)
+    throw new Error('[plugin-monkey] metaFile must return a non-empty string');
+  return result;
+}
 export async function normalizeConfig(
   input: MonkeyOptions,
   root: string,
@@ -57,12 +71,7 @@ export async function normalizeConfig(
     input.scriptFile ??
     (project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'user') +
       '.user.js';
-  const meta =
-    input.metaFile === true
-      ? script.replace(/(?:\.user)?\.js$/, '') + '.meta.js'
-      : typeof input.metaFile === 'string'
-        ? input.metaFile
-        : undefined;
+  const meta = resolveMetaFile(input.metaFile, script);
   for (const file of [script, meta])
     if (file && (path.isAbsolute(file) || file.split(/[\\/]/).includes('..')))
       throw new Error(

@@ -52,8 +52,13 @@ export interface MonkeyOptions {
   devNamePrefix?: string;
   /** Output filename relative to outDir; defaults to the package name + '.user.js'. */
   scriptFile?: string;
-  /** Emit metadata: true derives a .meta.js filename, a string sets it explicitly. */
-  metaFile?: boolean | string;
+  /**
+   * Omit or set to false to skip the metadata file. Set to true to derive a
+   * .meta.js filename, or provide a fixed filename or a synchronous callback.
+   * The callback receives the resolved scriptFile relative to outDir and
+   * must return a non-empty filename relative to outDir.
+   */
+  metaFile?: boolean | string | ((scriptFile: string) => string);
   /** Absolute HTTP(S) asset directory for @resource output; omitted means inline. */
   assetPublicPath?: string;
   externalGlobals?: Record<string, GlobalDependency>;

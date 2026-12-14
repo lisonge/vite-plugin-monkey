@@ -37,6 +37,21 @@ test('script and meta share metadata from the userscript object', async ({
   assert.match(comment, /@name\s+Fixture/);
 });
 
+test('emits metadata at the path returned by metaFile', async ({ project }) => {
+  await project.write({ 'main.js': 'globalThis.loaded = true;' });
+  const script = await project.buildScript({
+    scriptFile: 'nested/example.user.js',
+    metaFile: (file) => `meta/${file.replace(/\.user\.js$/, '.update.js')}`,
+  });
+  assert.deepEqual([...project.artifacts.keys()].sort(), [
+    'meta/nested/example.update.js',
+    'nested/example.user.js',
+  ]);
+  const meta = project.artifacts.get('meta/nested/example.update.js');
+  assert.ok(meta);
+  assert.equal(meta.toString(), script.code.split('\n\n')[0]);
+});
+
 test('transforms independent build and meta entries after collecting grants', async ({
   project,
 }) => {

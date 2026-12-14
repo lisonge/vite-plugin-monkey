@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import prompts from 'prompts';
+import reactSwc from './react-swc.json' with { type: 'json' };
 
 // Avoids autoconversion to number of the project name by defining that the args
 // non associated with an option ( _ ) needs to be parsed as a string. See #4606
@@ -26,7 +27,6 @@ type FrameworkVariant = {
   name: string;
   display: string;
   color: ColorFunc;
-  customCommand?: string;
 };
 
 const FRAMEWORKS: Framework[] = [
@@ -161,13 +161,7 @@ const FRAMEWORKS: Framework[] = [
   },
 ];
 
-const TEMPLATES = FRAMEWORKS.map(
-  (f) => (f.variants && f.variants.map((v) => v.name)) || [f.name],
-).reduce((a, b) => a.concat(b), []);
-
-const renameFiles: Record<string, string | undefined> = {
-  _gitignore: '.gitignore',
-};
+const TEMPLATES = FRAMEWORKS.flatMap((f) => f.variants.map((v) => v.name));
 
 const defaultTargetDir = 'vite-project';
 
@@ -242,8 +236,7 @@ async function init() {
           }),
         },
         {
-          type: (framework: Framework) =>
-            framework && framework.variants ? 'select' : null,
+          type: (framework: Framework) => (framework ? 'select' : null),
           name: 'variant',
           message: reset('Select a variant:'),
           choices: (framework: Framework) =>
@@ -270,7 +263,7 @@ async function init() {
   }
 
   // user choice associated with prompts
-  const { framework, overwrite, packageName, variant } = result;
+  const { overwrite, packageName, variant } = result;
 
   const root = path.join(cwd, targetDir);
 
@@ -281,15 +274,10 @@ async function init() {
   }
 
   // determine template
-  let template: string = variant || framework?.name || argTemplate;
-  let isReactSwc = false;
-  if (template.includes('-swc')) {
-    isReactSwc = true;
-    template = template.replace('-swc', '');
-  }
+  const selected = variant || argTemplate!;
+  const template = selected.replace('-swc', '');
 
-  const pkgInfo = pkgFromUserAgent(process.env.npm_config_user_agent);
-  const pkgManager = pkgInfo ? pkgInfo.name : 'npm';
+  const pkgManager = process.env.npm_config_user_agent?.split('/')[0] || 'npm';
 
   console.log(`\nScaffolding project in ${root}...`);
 
@@ -299,31 +287,42 @@ async function init() {
     `template-${template}`,
   );
 
-  const write = (file: string, content?: string) => {
-    const targetPath = path.join(root, renameFiles[file] ?? file);
-    if (content) {
-      fs.writeFileSync(targetPath, content);
-    } else {
-      copy(path.join(templateDir, file), targetPath);
-    }
-  };
-
-  const files = fs.readdirSync(templateDir);
-  for (const file of files.filter((f) => f !== 'package.json')) {
-    write(file);
-  }
+  const skip = new Set([
+    'package.json',
+    'dist',
+    'node_modules',
+    'pnpm-lock.yaml',
+    'package-lock.json',
+  ]);
 
   const pkg = JSON.parse(
-    fs.readFileSync(path.join(templateDir, `package.json`), 'utf-8'),
+    fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'),
   );
-
   pkg.name = packageName || getProjectName();
-
-  write('package.json', JSON.stringify(pkg, null, 2));
-
-  if (isReactSwc) {
-    setupReactSwc(root, template.endsWith('-ts'));
+  if (selected !== template) {
+    delete pkg.devDependencies['@vitejs/plugin-react'];
+    Object.assign(pkg.devDependencies, reactSwc.devDependencies);
+    const filename = template.endsWith('-ts')
+      ? 'vite.config.ts'
+      : 'vite.config.js';
+    skip.add(filename);
+    const config = fs.readFileSync(path.join(templateDir, filename), 'utf8');
+    fs.writeFileSync(
+      path.join(root, filename),
+      config.replace('@vitejs/plugin-react', '@vitejs/plugin-react-swc'),
+    );
   }
+  for (const file of fs.readdirSync(templateDir)) {
+    if (skip.has(file)) continue;
+    const target = file === '_gitignore' ? '.gitignore' : file;
+    fs.cpSync(path.join(templateDir, file), path.join(root, target), {
+      recursive: true,
+    });
+  }
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify(pkg, null, 2) + '\n',
+  );
 
   console.log(`\nDone. Now run:\n`);
   if (root !== cwd) {
@@ -346,15 +345,6 @@ function formatTargetDir(targetDir: string | undefined) {
   return targetDir?.trim().replace(/\/+$/g, '');
 }
 
-function copy(src: string, dest: string) {
-  const stat = fs.statSync(src);
-  if (stat.isDirectory()) {
-    copyDir(src, dest);
-  } else {
-    fs.copyFileSync(src, dest);
-  }
-}
-
 function isValidPackageName(projectName: string) {
   return /^(?:@[a-z\d\-*~][a-z\d\-*._~]*\/)?[a-z\d\-~][a-z\d\-._~]*$/.test(
     projectName,
@@ -368,15 +358,6 @@ function toValidPackageName(projectName: string) {
     .replace(/\s+/g, '-')
     .replace(/^[._]/, '')
     .replace(/[^a-z\d\-~]+/g, '-');
-}
-
-function copyDir(srcDir: string, destDir: string) {
-  fs.mkdirSync(destDir, { recursive: true });
-  for (const file of fs.readdirSync(srcDir)) {
-    const srcFile = path.resolve(srcDir, file);
-    const destFile = path.resolve(destDir, file);
-    copy(srcFile, destFile);
-  }
 }
 
 function isEmpty(path: string) {
@@ -394,39 +375,6 @@ function emptyDir(dir: string) {
     }
     fs.rmSync(path.resolve(dir, file), { recursive: true, force: true });
   }
-}
-
-function pkgFromUserAgent(userAgent: string | undefined) {
-  if (!userAgent) return undefined;
-  const pkgSpec = userAgent.split(' ')[0];
-  const pkgSpecArr = pkgSpec.split('/');
-  return {
-    name: pkgSpecArr[0],
-    version: pkgSpecArr[1],
-  };
-}
-
-function setupReactSwc(root: string, isTs: boolean) {
-  editFile(path.resolve(root, 'package.json'), (content) => {
-    return content.replace(
-      /"@vitejs\/plugin-react": ".+?"/,
-      `"@vitejs/plugin-react-swc": "^3.0.0"`,
-    );
-  });
-  editFile(
-    path.resolve(root, `vite.config.${isTs ? 'ts' : 'js'}`),
-    (content) => {
-      return content.replace(
-        '@vitejs/plugin-react',
-        '@vitejs/plugin-react-swc',
-      );
-    },
-  );
-}
-
-function editFile(file: string, callback: (content: string) => string) {
-  const content = fs.readFileSync(file, 'utf-8');
-  fs.writeFileSync(file, callback(content), 'utf-8');
 }
 
 init().catch((e) => {

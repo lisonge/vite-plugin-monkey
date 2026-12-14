@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
-import monkey, { npmCdn } from 'vite-plugin-monkey';
+import monkey from 'vite-plugin-monkey';
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
@@ -10,13 +10,7 @@ export default defineConfig({
       userscript: {
         icon: 'https://vitejs.dev/logo.svg',
         namespace: 'npm/vite-plugin-monkey',
-        match: ['https://songe.li/*'],
-      },
-      externalGlobals: {
-        preact: {
-          global: 'preact',
-          url: npmCdn.jsdelivr({ path: 'dist/preact.min.js' }),
-        },
+        match: ['https://www.google.com/*'],
       },
     }),
   ],

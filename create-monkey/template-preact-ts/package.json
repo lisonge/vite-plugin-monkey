@@ -5,16 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "preact": "^10.29.1"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
-    "@preact/preset-vite": "^2.10.5",
-    "typescript": "^6.0.3",
-    "vite": "^8.3.0",
+    "@preact/preset-vite": "^2.10.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "vite-plugin-monkey": "^9.0.0-alpha.0"
   }
 }

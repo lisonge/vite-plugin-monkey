@@ -1,11 +1,7 @@
-# Vue 3 + TypeScript + Vite
+# Vue userscript with TypeScript
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Run `npm install` and `npm run dev`. Open the local URL printed by Vite and install the development script in your userscript manager.
 
-## Recommended IDE Setup
+Visit <https://www.google.com/> to try the script. Edit `src/App.vue` to see changes. To target another site, update `userscript.match` in `vite.config.ts` and reinstall the development script.
 
-- [VS Code](https://code.visualstudio.com/) + [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Type Support For `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
+Run `npm run build` to check types with `vue-tsc` and generate the installable `.user.js` file in `dist/`.

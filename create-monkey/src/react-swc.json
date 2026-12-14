@@ -1,0 +1,5 @@
+{
+  "devDependencies": {
+    "@vitejs/plugin-react-swc": "^4.3.3"
+  }
+}

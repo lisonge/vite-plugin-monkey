@@ -25,7 +25,15 @@
   },
   "files": [
     "dist",
-    "template-*"
+    "template-*/src/**",
+    "template-*/.vscode/extensions.json",
+    "template-*/_gitignore",
+    "template-*/README.md",
+    "template-*/package.json",
+    "template-*/tsconfig*.json",
+    "template-*/jsconfig.json",
+    "template-*/vite.config.*",
+    "template-*/svelte.config.js"
   ],
   "scripts": {
     "prebuild": "tsc",

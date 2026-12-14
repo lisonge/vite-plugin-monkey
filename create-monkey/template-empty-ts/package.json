@@ -9,8 +9,8 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "typescript": "^6.0.3",
-    "vite": "^8.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "vite-plugin-monkey": "^9.0.0-alpha.0"
   }
 }

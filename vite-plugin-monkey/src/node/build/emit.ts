@@ -2,12 +2,12 @@ import type { Rolldown } from 'vite';
 import { pathToFileURL } from 'node:url';
 import type { NormalizedConfig } from '../config/resolved.ts';
 import type { BuildState } from './state.ts';
-import { finalMonkeyOptionToComment } from '../metadata/index.ts';
+import { renderMetadata } from '../metadata/index.ts';
 import { collectGrant } from '../permissions/detect.ts';
 import type { PreparedBuild } from './prepare.ts';
 import { cssModuleId } from '../runtime/css.ts';
 
-export function emitUserscript(
+export async function emitUserscript(
   plugin: Rolldown.PluginContext,
   config: NormalizedConfig,
   state: Readonly<BuildState>,
@@ -26,11 +26,8 @@ export function emitUserscript(
         input.virtualModules.get(cssModuleId) ?? '',
       );
   for (const grant of state.requiredGrants) grants.add(grant);
-  const comment = finalMonkeyOptionToComment(
-    { config, state },
-    grants,
-    'build',
-  );
+  const context = { config, state };
+  const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
   if (input.firstEntryChunk) {
     input.firstEntryChunk.fileName = config.scriptFile;
@@ -45,7 +42,9 @@ export function emitUserscript(
     plugin.emitFile({
       type: 'asset',
       fileName: config.metaFile,
-      source: comment,
+      source: config.transformMetadata
+        ? await renderMetadata(context, grants, 'meta')
+        : comment,
     });
   if (localScriptPath) {
     const fileName =
@@ -58,9 +57,9 @@ export function emitUserscript(
       type: 'asset',
       fileName,
       source:
-        finalMonkeyOptionToComment({ config, state }, grants, 'build', [
+        (await renderMetadata(context, grants, 'local', [
           ['require', pathToFileURL(localScriptPath).href],
-        ]) + '\n',
+        ])) + '\n',
     });
   }
 }

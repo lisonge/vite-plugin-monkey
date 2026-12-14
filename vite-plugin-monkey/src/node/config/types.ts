@@ -3,6 +3,16 @@ import type { GrantType } from '../permissions/names.ts';
 export type Grant = GrantType;
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
+/** A metadata key without @, followed by zero or more unpadded values. */
+export type MetadataEntry = [key: string, ...values: string[]];
+export interface MetadataContext {
+  target: 'serve' | 'build' | 'meta' | 'local';
+  /** Sorted entries for this output, including collected dependencies and grants. */
+  entries: MetadataEntry[];
+}
+export type TransformMetadata = (
+  context: MetadataContext,
+) => Awaitable<MetadataEntry[] | string>;
 export type CssInject = string | ((css: string) => void);
 export type NativeGlobalsSource = 'iframe' | 'polyfill';
 export interface PackageContext {
@@ -35,6 +45,8 @@ export interface ResourceDependency {
 export interface MonkeyOptions {
   entry: string;
   userscript?: Userscript;
+  /** Return entries in output order for automatic formatting, or the full comment string. */
+  transformMetadata?: TransformMetadata;
   /** Development-only name prefix; defaults to '[dev] '. Use '' to disable. */
   devNamePrefix?: string;
   /** Output filename relative to outDir; defaults to the package name + '.user.js'. */

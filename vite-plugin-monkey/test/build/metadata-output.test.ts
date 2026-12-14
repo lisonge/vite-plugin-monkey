@@ -36,3 +36,50 @@ test('script and meta share metadata from the userscript object', async ({
   assert.equal(meta.source.toString(), comment);
   assert.match(comment, /@name\s+Fixture/);
 });
+
+test('transforms independent build and meta entries after collecting grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js':
+      "import { GM_getValue } from '$'; globalThis.answer = GM_getValue('answer');",
+  });
+  const targets: string[] = [];
+  const custom =
+    '// ==UserScript==\n// @name Original\n// ==/UserScript==\n// custom';
+  const script = await project.buildScript({
+    userscript: { name: 'Original' },
+    metaFile: 'custom.meta.js',
+    async transformMetadata({ target, entries }) {
+      targets.push(target);
+      assert.deepEqual(entries[0], ['name', 'Original']);
+      assert.ok(
+        entries.some(
+          ([key, value]) => key === 'grant' && value === 'GM_getValue',
+        ),
+      );
+      if (target === 'meta') return custom;
+      entries[0][1] = 'Modified';
+      return [['noframes'], ...entries, ['custom', 'hello']];
+    },
+  });
+  assert.deepEqual(targets, ['build', 'meta']);
+  assert.match(
+    script.code,
+    /^\/\/ ==UserScript==\n\/\/ @noframes\n\/\/ @name +Modified\n/,
+  );
+  assert.match(script.code, /\/\/ @custom +hello\n\/\/ ==\/UserScript==\n\n/);
+  assert.equal(project.artifacts.get('custom.meta.js')?.toString(), custom);
+});
+
+test('propagates metadata transform errors', async ({ project }) => {
+  await project.write({ 'main.js': 'globalThis.loaded = true;' });
+  await assert.rejects(
+    project.buildScript({
+      async transformMetadata() {
+        throw new Error('metadata failed');
+      },
+    }),
+    /metadata failed/,
+  );
+});

@@ -65,6 +65,14 @@ test(
         monkey({
           entry: 'main.js',
           scriptFile: 'test.user.js',
+          transformMetadata({ target, entries }) {
+            if (target !== 'local') return entries;
+            const last = entries.at(-1);
+            assert.equal(last?.[0], 'require');
+            assert.match(last![1], /^file:/);
+            const resources = entries.filter(([key]) => key === 'resource');
+            return [['count', String(resources.length)], ...entries];
+          },
           externalGlobals: {
             'remote-library': {
               global: 'RemoteLibrary',
@@ -98,6 +106,8 @@ test(
     await nextBuild(watcher);
     checkDependencies(await script());
     checkDependencies(await installer());
+    assert.match(await installer(), /@count +1/);
+    assert.doesNotMatch(await script(), /@count/);
     for (const source of [
       `import './consumer.js'; console.log('cached consumer');`,
       `console.log('no dependencies');`,
@@ -108,6 +118,10 @@ test(
       await rebuilt;
       const code = await script();
       const local = await installer();
+      assert.match(
+        local,
+        source.includes('import') ? /@count +1/ : /@count +0/,
+      );
       const requires = [...local.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
         ([, url]) => url,
       );

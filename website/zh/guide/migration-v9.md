@@ -19,8 +19,8 @@
 | build.externalGlobals                     | 顶层 externalGlobals，值为 `{ global, url }`                             |
 | build.externalResource                    | 顶层 externalResources，值为 `{ loader, url, name? }`                    |
 | build.cssSideEffects                      | cssInject，接受函数或可调用的 JavaScript 表达式字符串                    |
-| generate                                  | 外层 defineConfig 中计算 userscript 对象                                 |
-| align / format.align                      | 删除，内部统一排版                                                       |
+| generate                                  | `transformMetadata({ target, entries })`                                 |
+| align / format.align                      | 默认自动对齐，自定义排版时返回完整注释字符串                              |
 | styleImport                               | 删除，?style 始终可用                                                    |
 | clientAlias                               | 删除，运行时统一使用 $                                                   |
 | server.mountGmApi                         | 删除，不向页面 window 挂载 GM API                                        |
@@ -96,7 +96,22 @@ export default defineConfig(({ command, mode }) => ({
 }));
 ```
 
-包信息默认填充仍保留，.user.js 与 .meta.js 共用元数据。普通源码 watch 重建只重置构建收集状态，不重新计算配置；修改配置后由 Vite 重新加载。$extra 可添加自定义字段，但不能设置 grant。
+旧版 `generate({ mode, userscript })` 改用 [`transformMetadata({ target, entries })`](./configuration#transform-metadata)。`target` 保留 `serve`、`build`、`meta`，新增 watch 安装壳的 `local`。原来的注释字符串换成了排版前的条目数组。每次重建都会重新调用回调，必须返回条目数组或完整注释字符串。
+
+例如，原来使用 `align: false` 的项目可按单个空格拼接字段。
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  transformMetadata({ entries }) {
+    return [
+      '// ==UserScript==',
+      ...entries.map((entry) => '// @' + entry.join(' ').trimEnd()),
+      '// ==/UserScript==',
+    ].join('\n');
+  },
+});
+```
 
 ## 依赖和 CSS
 

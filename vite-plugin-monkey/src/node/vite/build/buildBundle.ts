@@ -37,7 +37,7 @@ export const buildBundleFactory: PluginFactory = (getContext) => {
         viteConfig,
         context,
       );
-      emitUserscript(
+      await emitUserscript(
         this,
         context.config,
         context.state,

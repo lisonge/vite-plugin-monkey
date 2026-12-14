@@ -2,6 +2,24 @@ import monkey from '../../src/node/index.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from '../support/fixture.ts';
+test('transforms development metadata after applying the name prefix', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': 'globalThis.answer = 42;' });
+  const { origin } = await project.serve({
+    userscript: { name: 'Fixture', grant: [] },
+    async transformMetadata({ target, entries }) {
+      return [...entries, ['target', target]];
+    },
+  });
+  const response = await fetch(origin + '/__monkey-install.user.js');
+  assert.equal(response.status, 200);
+  const code = await response.text();
+  assert.match(code, /@name +\[dev\] Fixture/);
+  assert.match(code, /@target +serve\n\/\/ ==\/UserScript==/);
+  assert.ok(code.includes(origin + '/__monkey-entry.js'));
+});
+
 test.for(['/', '/dev/'])(
   'installation and entry endpoints work with base=%s',
   async (base, { project }) => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
-import { finalMonkeyOptionToComment } from '../../src/node/metadata/index.ts';
+import { renderMetadata } from '../../src/node/metadata/index.ts';
 
 test('externalImports rejects bare URLs and resolvers', async ({ project }) => {
   const url = 'https://example.test/module.js';
@@ -91,10 +91,10 @@ test('configuration is cloned and frozen while build state is instance-local', a
   first.state.collectRequireUrls.push('https://example.test/a.js');
   assert.deepEqual(second.state.collectRequireUrls, []);
   const beforeFormatting = structuredClone(first.config.userscript);
-  finalMonkeyOptionToComment(first, new Set(), 'serve');
+  await renderMetadata(first, new Set(), 'serve');
   assert.deepEqual(first.config.userscript, beforeFormatting);
   assert.match(
-    finalMonkeyOptionToComment(second, new Set(), 'build'),
+    await renderMetadata(second, new Set(), 'build'),
     /@name\s+Fixture/,
   );
 });
@@ -123,7 +123,7 @@ test('flat options preserve output naming, disabled metadata and development pre
     assert.equal(context.config.metaFile, expected);
     assert.equal(context.config.cssInject, '() => {}');
     assert.match(
-      finalMonkeyOptionToComment(context, new Set(), 'serve'),
+      await renderMetadata(context, new Set(), 'serve'),
       /@name\s+Example\n/,
     );
   }
@@ -136,17 +136,18 @@ test('flat options preserve output naming, disabled metadata and development pre
     project.root,
   );
   assert.match(
-    finalMonkeyOptionToComment(prefixed, new Set(), 'serve'),
+    await renderMetadata(prefixed, new Set(), 'serve'),
     /@name\s+Test: Example/,
   );
   assert.match(
-    finalMonkeyOptionToComment(prefixed, new Set(), 'build'),
+    await renderMetadata(prefixed, new Set(), 'build'),
     /@name\s+Example\n/,
   );
 });
 
 test.for([
   { devNamePrefix: true },
+  { transformMetadata: 'invalid' },
   { scriptFile: '' },
   { scriptFile: 1 },
   { scriptFile: '../outside.user.js' },
@@ -289,12 +290,9 @@ test('none and explicit permissions enforce distinct contracts', async ({
     { entry: 'main.js', userscript: { grant: 'none' } },
     root,
   );
-  assert.match(
-    finalMonkeyOptionToComment(none, new Set(), 'build'),
-    /@grant\s+none/,
-  );
-  assert.throws(
-    () => finalMonkeyOptionToComment(none, new Set(['GM_getValue']), 'build'),
+  assert.match(await renderMetadata(none, new Set(), 'build'), /@grant\s+none/);
+  await assert.rejects(
+    () => renderMetadata(none, new Set(['GM_getValue']), 'build'),
     /conflicts/,
   );
   const explicit = await createContext(
@@ -304,7 +302,7 @@ test('none and explicit permissions enforce distinct contracts', async ({
     },
     root,
   );
-  const code = finalMonkeyOptionToComment(
+  const code = await renderMetadata(
     explicit,
     new Set(['GM_setValue']),
     'build',
@@ -335,7 +333,7 @@ test('grant omission detects in production and grants all in development', async
   project,
 }) => {
   const context = await createContext({ entry: 'main.js' }, project.root);
-  const build = finalMonkeyOptionToComment(
+  const build = await renderMetadata(
     context,
     new Set(['GM_getValue']),
     'build',
@@ -343,7 +341,7 @@ test('grant omission detects in production and grants all in development', async
   assert.match(build, /@grant\s+GM_getValue/);
   assert.doesNotMatch(build, /GM_setValue/);
   assert.match(
-    finalMonkeyOptionToComment(context, new Set(), 'serve'),
+    await renderMetadata(context, new Set(), 'serve'),
     /@grant\s+GM_setValue/,
   );
   for (const grant of ['none', [], ['GM.getValue']] as const) {
@@ -354,13 +352,13 @@ test('grant omission detects in production and grants all in development', async
       },
       project.root,
     );
-    const grants = (mode: 'serve' | 'build') =>
-      finalMonkeyOptionToComment(c, new Set(), mode)
+    const grants = async (mode: 'serve' | 'build') =>
+      (await renderMetadata(c, new Set(), mode))
         .split('\n')
         .filter((line) => line.includes('@grant'));
-    assert.deepEqual(grants('serve'), grants('build'));
+    assert.deepEqual(await grants('serve'), await grants('build'));
     if (Array.isArray(grant) && !grant.length)
-      assert.deepEqual(grants('build'), []);
+      assert.deepEqual(await grants('build'), []);
   }
 });
 

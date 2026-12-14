@@ -66,6 +66,7 @@ export function validateShape(input: MonkeyOptions) {
     [
       'entry',
       'userscript',
+      'transformMetadata',
       'devNamePrefix',
       'scriptFile',
       'metaFile',
@@ -85,6 +86,7 @@ export function validateShape(input: MonkeyOptions) {
     if (value !== undefined && typeof value !== type)
       throw new Error('[plugin-monkey] Invalid ' + name);
   };
+  scalar(input.transformMetadata, 'function', 'transformMetadata');
   scalar(input.devNamePrefix, 'string', 'devNamePrefix');
   scalar(input.scriptFile, 'string', 'scriptFile');
   if (input.scriptFile === '')

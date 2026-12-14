@@ -38,6 +38,9 @@ import {
 } from '../../src/node/index.ts';
 import type {
   CssInject,
+  MetadataContext,
+  MetadataEntry,
+  TransformMetadata,
   GlobalDependency,
   ResourceDependency,
   ResourceLoader,
@@ -47,6 +50,30 @@ import type {
   DependencyUrlResolver,
   ImportDependency,
 } from '../../src/node/index.ts';
+expectTypeOf<
+  NonNullable<MonkeyOptions['transformMetadata']>
+>().toEqualTypeOf<TransformMetadata>();
+monkey({
+  entry: 'main.ts',
+  transformMetadata(context) {
+    expectTypeOf(context).toEqualTypeOf<MetadataContext>();
+    expectTypeOf(context.target).toEqualTypeOf<
+      'serve' | 'build' | 'meta' | 'local'
+    >();
+    expectTypeOf(context.entries).toEqualTypeOf<MetadataEntry[]>();
+    return [...context.entries, ['noframes'], ['custom', 'hello']];
+  },
+});
+monkey({ entry: 'main.ts', transformMetadata: async () => '// custom' });
+monkey({
+  entry: 'main.ts',
+  // @ts-expect-error transforms must return the entries or a complete string
+  transformMetadata({ entries }) {
+    entries.reverse();
+  },
+});
+// @ts-expect-error entries must have a key
+monkey({ entry: 'main.ts', transformMetadata: () => [[]] });
 // @ts-expect-error select a CDN method; the namespace itself is not callable
 npmCdn();
 for (const cdn of [

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
-import { finalMonkeyOptionToComment } from '../../src/node/metadata/index.ts';
+import { renderMetadata } from '../../src/node/metadata/index.ts';
 import type { AntifeatureType } from '../../src/node/metadata/tampermonkey.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
@@ -15,7 +15,7 @@ const generate = async (
     },
     root,
   );
-  return finalMonkeyOptionToComment(option, new Set(), 'build');
+  return renderMetadata(option, new Set(), 'build');
 };
 const metadata = (comment: string) => {
   const lines = comment.split('\n');
@@ -30,6 +30,19 @@ const metadata = (comment: string) => {
       .replace(/^(@(?:resource|antifeature(?::\S+)?) \S+) +/, '$1 ');
   });
 };
+test.for([undefined, {}, [[]], [['key', 42]]])(
+  'rejects invalid transformMetadata results: %j',
+  async (result, { project }) => {
+    const context = await createContext(
+      { entry: 'main.js', transformMetadata: () => result as never },
+      project.root,
+    );
+    await assert.rejects(
+      renderMetadata(context, new Set(), 'build'),
+      /transformMetadata must return MetadataEntry\[\] or a string/,
+    );
+  },
+);
 test('omits unset fields and false flags', async ({ project }) => {
   const { root } = project;
   assert.deepEqual(
@@ -161,11 +174,11 @@ test('preserves package defaults and localized fallbacks across development and 
     '@supportURL https://example.test/issues',
   ];
   assert.deepEqual(
-    metadata(finalMonkeyOptionToComment(context, new Set(), 'serve')),
+    metadata(await renderMetadata(context, new Set(), 'serve')),
     expected.map((line) => line.replace(/^(@name(?::\S+)? )/, '$1[dev] ')),
   );
   assert.deepEqual(
-    metadata(finalMonkeyOptionToComment(context, new Set(), 'build')),
+    metadata(await renderMetadata(context, new Set(), 'build')),
     expected,
   );
   assert.deepEqual(context.config.userscript, before);
@@ -290,16 +303,13 @@ test('merges collected dependencies and sorts resources by name', async ({
     zebra: 'https://example.com/new.txt',
     beta: 'https://example.com/b.txt',
   };
-  assert.deepEqual(
-    metadata(finalMonkeyOptionToComment(option, new Set(), 'build')),
-    [
-      '@require https://example.com/manual.js',
-      '@require https://example.com/collected.js',
-      '@resource alpha https://example.com/a.txt',
-      '@resource beta https://example.com/b.txt',
-      '@resource zebra https://example.com/new.txt',
-    ],
-  );
+  assert.deepEqual(metadata(await renderMetadata(option, new Set(), 'build')), [
+    '@require https://example.com/manual.js',
+    '@require https://example.com/collected.js',
+    '@resource alpha https://example.com/a.txt',
+    '@resource beta https://example.com/b.txt',
+    '@resource zebra https://example.com/new.txt',
+  ]);
 });
 test('deduplicates and sorts explicit grants without merging detected grants', async ({
   project,
@@ -314,7 +324,7 @@ test('deduplicates and sorts explicit grants without merging detected grants', a
   );
   assert.deepEqual(
     metadata(
-      finalMonkeyOptionToComment(
+      await renderMetadata(
         option,
         new Set(['GM_getValue', 'GM_addStyle']),
         'build',
@@ -372,7 +382,7 @@ for (const mode of ['serve', 'build'] as const) {
       },
       root,
     );
-    const comment = finalMonkeyOptionToComment(option, new Set(), mode);
+    const comment = await renderMetadata(option, new Set(), mode);
     assert.match(comment, /^\/\/ @antifeature +referral-link$/m);
   });
   test(`generates multiple and localized antifeatures (${mode})`, async ({
@@ -396,7 +406,7 @@ for (const mode of ['serve', 'build'] as const) {
       },
       root,
     );
-    const comment = finalMonkeyOptionToComment(option, new Set(), mode);
+    const comment = await renderMetadata(option, new Set(), mode);
     assert.deepEqual(
       comment
         .split('\n')
@@ -425,7 +435,7 @@ for (const mode of ['serve', 'build'] as const) {
         { entry: 'main.ts', userscript: { 'run-in': runIn } },
         root,
       );
-      const comment = finalMonkeyOptionToComment(context, new Set(), mode);
+      const comment = await renderMetadata(context, new Set(), mode);
       assert.deepEqual(
         [...comment.matchAll(/@run-in\s+([^\r\n]+)/g)].map((m) => m[1]),
         Array.isArray(runIn) ? runIn : [runIn],
@@ -452,9 +462,7 @@ for (const mode of ['serve', 'build'] as const) {
         },
         root,
       );
-      const lines = metadata(
-        finalMonkeyOptionToComment(context, new Set(), mode),
-      );
+      const lines = metadata(await renderMetadata(context, new Set(), mode));
       for (const line of [
         '@top-level-await',
         '@tag ui',

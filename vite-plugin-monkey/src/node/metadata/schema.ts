@@ -1,4 +1,4 @@
-import type { Userscript } from '../config/types.ts';
+import type { MetadataEntry, Userscript } from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { AntifeatureType } from './tampermonkey.ts';
 import { resolveGrants } from './grants.ts';
@@ -70,7 +70,6 @@ export const fields = {
   $extra: field('extra'),
 } satisfies Record<keyof Userscript | 'grant', FieldDefinition>;
 
-export type MetadataLine = [string, ...string[]];
 const positions = new Map(
   Object.keys(fields).map((key, index) => [key, index]),
 );
@@ -94,7 +93,7 @@ function fieldPosition(key: string) {
     sort: definition.sort,
   };
 }
-function compareLines(a: MetadataLine, b: MetadataLine) {
+function compareLines(a: MetadataEntry, b: MetadataEntry) {
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     if (a[index] < b[index]) return -1;
     if (a[index] > b[index]) return 1;
@@ -105,7 +104,7 @@ export function serializeMetadata(
   { config, state }: MonkeyContext,
   detected: ReadonlySet<string>,
   mode: 'serve' | 'build',
-): MetadataLine[] {
+): MetadataEntry[] {
   const { userscript, project } = config;
   const input: Record<string, unknown> = {
     version: project.version,
@@ -117,7 +116,7 @@ export function serializeMetadata(
     source: project.repository,
     ...userscript,
   };
-  const lines: MetadataLine[] = [];
+  const lines: MetadataEntry[] = [];
   for (const [key, { kind }] of Object.entries(fields)) {
     const value = input[key];
     const list = value == null ? [] : Array.isArray(value) ? value : [value];

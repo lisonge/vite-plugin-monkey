@@ -26,6 +26,7 @@ monkey({
 | ----------------- | ------------------------------------------------- |
 | entry             | 必填，相对 Vite root 的入口文件                   |
 | userscript        | 元数据对象，grant 可省略、为 none 或权限数组      |
+| transformMetadata | 按输出目标修改元数据条目或返回完整注释            |
 | devNamePrefix     | 默认 '[dev] '；空字符串禁用前缀                   |
 | scriptFile        | 包名加 .user.js；作用域包名的 / 转为 -            |
 | metaFile          | 默认不生成；true 推导 .meta.js，字符串指定文件名  |
@@ -37,7 +38,7 @@ monkey({
 | nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
 | nativeGlobalsSource | `'iframe'`（默认）或 `'polyfill'` |
 
-输出文件名必须位于 outDir 内。注释使用统一内部对齐。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
+输出文件名必须位于 outDir 内。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
 开发入口 URL 保留文件路径中的空格、Unicode 和 `%`。Vite root 外的入口使用 `/@fs/`，仍受 `server.fs.allow` 限制。Vite 的模块加载器目前不支持源码文件名中的 `#`，即使 URL 已编码为 `%23` 也无法加载。
 
@@ -80,7 +81,7 @@ core-js-pure 是兼容实现，可能复用环境已有的原生能力，不等�
 
 ## 动态元数据
 
-userscript 只接受对象。动态或异步逻辑放在 Vite 的 defineConfig 中：
+`userscript` 只接受对象。需要根据 Vite 的构建模式设置初始字段时，可以在 `defineConfig` 中计算。
 
 ```ts
 import { defineConfig } from 'vite';
@@ -99,7 +100,38 @@ export default defineConfig(({ command, mode }) => ({
 }));
 ```
 
-包信息默认填充仍保留，.user.js 与 .meta.js 共用元数据。普通源码 watch 重建只重置构建收集状态，不重新计算配置；修改配置后由 Vite 重新加载。$extra 可添加自定义字段，但不能设置 grant。
+插件从包信息填充默认值，`.user.js` 与 `.meta.js` 默认共用元数据。`$extra` 可添加自定义字段，但不能设置 `grant`。
+
+### 自定义元数据输出 {#transform-metadata}
+
+插件补齐默认值、收集权限和依赖并排序后，为每个输出单独调用 `transformMetadata({ target, entries })`。例如，下面的配置只在 `.meta.js` 中过滤资源声明，只在正式脚本中追加 `@custom hello`。
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  metaFile: true,
+  transformMetadata({ target, entries }) {
+    if (target === 'meta') {
+      return entries.filter(([key]) => key !== 'resource');
+    }
+    if (target === 'build') return [...entries, ['custom', 'hello']];
+    return entries;
+  },
+});
+```
+
+`entries` 是独立的 `MetadataEntry[]`。每个条目为 `[key, ...values]`，键不含 `@`，所有元素都是未排版的字符串。例如 `['noframes']`、`['name:zh-CN', '示例']`、`['resource', 'logo', url]`。同名字段可重复出现。
+
+| `target` | 输出 |
+| --- | --- |
+| `serve` | 开发安装脚本，名称已应用 `devNamePrefix` |
+| `build` | 完整的 `.user.js` |
+| `meta` | 启用 `metaFile` 时生成的独立元数据文件 |
+| `local` | watch 写盘时生成的 `.local.user.js`，末尾已追加本地 `@require` |
+
+回调支持同步或异步，必须返回 `MetadataEntry[]` 或字符串。返回数组时，插件保留返回顺序，自动对齐并添加注释边界。返回字符串时，请自行包含 `// ==UserScript==` 和 `// ==/UserScript==`。原地修改后也要 `return entries`。
+
+watch 重建会重新调用回调，不会重新计算 Vite 配置。插件不会在转换后补回已删除的字段，请保留脚本所需的权限、依赖和本地安装壳最后一条 `@require`。
 
 ## 权限
 

@@ -26,6 +26,7 @@ monkey({
 | ----------------- | ----------------------------------------------------------------- |
 | entry             | Required file relative to Vite root                               |
 | userscript        | Metadata object; grant is optional, none or a grant array         |
+| transformMetadata | Edit metadata entries or return a complete comment per output     |
 | devNamePrefix     | '[dev] ' by default; empty string disables it                     |
 | scriptFile        | Package name plus .user.js; scoped names use hyphens              |
 | metaFile          | Omitted/false, true for inferred .meta.js, or a filename          |
@@ -37,7 +38,7 @@ monkey({
 | nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
 | nativeGlobalsSource | `'iframe'` (default) or `'polyfill'` |
 
-Output paths must remain inside outDir. Metadata alignment is internal. Public option objects have named exported types.
+Output paths must remain inside outDir. Public option objects have named exported types.
 
 Development entry URLs preserve spaces, Unicode and `%` in file paths. Entries outside Vite root use `/@fs/` and remain subject to `server.fs.allow`. Vite's module loader currently does not support `#` in source filenames, even when the URL encodes it as `%23`.
 
@@ -80,7 +81,7 @@ The public entries of core-js-pure 3.51.0 have been audited, covering 52 mapped 
 
 ## Metadata and permissions
 
-userscript accepts an object only. Compute dynamic or asynchronous metadata in the outer Vite defineConfig function. Package metadata still supplies defaults, and script and meta share the same values. Source watch rebuilds reset collected build state without reevaluating configuration. $extra adds custom fields but cannot set grant.
+`userscript` accepts an object only. Use Vite's `defineConfig` to compute initial fields based on the build mode. Package metadata supplies defaults. The script and meta file share the same values by default. Use `$extra` for custom fields other than `grant`.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -102,6 +103,37 @@ export default defineConfig(({ command, mode }) => ({
 Automatic detection supports static API references, not full data-flow analysis. For dynamic access or untraceable aliases, set userscript.grant to a complete array, including resource and CSS requirements. Arrays accept supported API names only.
 
 Configure only userscript.grant: omit it for production detection and all supported development grants; use 'none' for @grant none, or an array for the exact list in both environments. An empty array emits no grant. Production rejects required APIs with 'none'. There is no permissions or dev.grant override. Reinstall the development script after changing explicit grants.
+
+### Custom metadata output {#transform-metadata}
+
+The plugin calls `transformMetadata({ target, entries })` separately for each output after applying defaults, collecting grants and dependencies, and sorting the entries. This example removes resource declarations from the meta file and appends `@custom hello` to the full script.
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  metaFile: true,
+  transformMetadata({ target, entries }) {
+    if (target === 'meta') {
+      return entries.filter(([key]) => key !== 'resource');
+    }
+    if (target === 'build') return [...entries, ['custom', 'hello']];
+    return entries;
+  },
+});
+```
+
+Each call receives an independent `MetadataEntry[]`. An entry is a tuple of unformatted strings `[key, ...values]`. Keys omit the `@` prefix and may repeat. Examples include `['noframes']`, `['name:zh-CN', '示例']` and `['resource', 'logo', url]`.
+
+| `target` | Output |
+| --- | --- |
+| `serve` | Development installer with `devNamePrefix` applied |
+| `build` | Full `.user.js` script |
+| `meta` | Separate metadata file when `metaFile` is enabled |
+| `local` | Watch installer written to disk with the local `@require` appended last |
+
+The callback can be synchronous or asynchronous. It must return a `MetadataEntry[]` or a string. The plugin aligns entries in the returned order and adds the comment markers. For a custom string, include both `// ==UserScript==` and `// ==/UserScript==` yourself. Even after editing entries in place, use `return entries`.
+
+Watch rebuilds rerun the callback without reevaluating the Vite configuration. The plugin leaves removed fields out of the output. Keep required grants, dependencies and the local installer's final `@require` intact.
 
 ## Local watch builds
 

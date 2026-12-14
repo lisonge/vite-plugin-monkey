@@ -46,7 +46,7 @@ export function attachDevRoutes(
           requestedOrigin && URL.canParse(requestedOrigin)
             ? new URL(requestedOrigin).origin
             : `${config.server.https ? 'https' : 'http'}://${req.headers.host ?? `${host}:${config.server.port}`}`;
-        res.end(installationScript(context, bridge, config.base, origin));
+        res.end(await installationScript(context, bridge, config.base, origin));
       } else if (url.pathname === entryPath) {
         setScriptHeader(res);
         const html = await server.transformIndexHtml(

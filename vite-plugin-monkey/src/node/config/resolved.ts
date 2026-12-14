@@ -1,5 +1,6 @@
 import type {
   Userscript,
+  TransformMetadata,
   GlobalDependency,
   ResourceDependency,
   ImportDependency,
@@ -8,6 +9,7 @@ import type {
 export interface NormalizedConfig {
   readonly entry: string;
   readonly userscript: Userscript;
+  readonly transformMetadata?: TransformMetadata;
   readonly project: Awaited<
     ReturnType<typeof import('../utils/pkg.ts').getProjectPkg>
   >;

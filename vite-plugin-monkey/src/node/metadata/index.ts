@@ -1,5 +1,6 @@
 import type { GrantType } from '../permissions/names.ts';
-import { serializeMetadata, type MetadataLine } from './schema.ts';
+import { serializeMetadata } from './schema.ts';
+import type { MetadataContext, MetadataEntry } from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { IArray, LocaleType } from './types.ts';
 import type { GreasemonkeyUserScript, GreaseRunAt } from './greasemonkey.ts';
@@ -121,55 +122,65 @@ export type MonkeyUserScript = GreasemonkeyUserScript &
   GreasyforkUserScript &
   MergemonkeyUserScript;
 
-export const finalMonkeyOptionToComment = (
+export async function renderMetadata(
   context: MonkeyContext,
-  collectGrantSet: Set<string>,
-  mode: 'serve' | 'build',
-  additional: MetadataLine[] = [],
-): string => {
-  const attrList = serializeMetadata(context, collectGrantSet, mode).concat(
-    additional,
+  grants: ReadonlySet<string>,
+  target: MetadataContext['target'],
+  additional: MetadataEntry[] = [],
+): Promise<string> {
+  const entries = serializeMetadata(
+    context,
+    grants,
+    target === 'serve' ? 'serve' : 'build',
   );
+  entries.push(...additional);
+  const { transformMetadata } = context.config;
+  if (!transformMetadata) return formatMetadata(entries);
 
-  // format
-  {
-    const formatKey = (subAttrList: [string, ...string[]][]) => {
-      if (subAttrList.length == 0) return;
-      const maxLen = Math.max(...subAttrList.map((s) => s[1].length));
-      subAttrList.forEach((s) => {
-        s[1] = s[1].padEnd(2 + maxLen);
-      });
-    };
-
-    formatKey(attrList.filter((s) => s[0] == 'resource'));
-    formatKey(
-      attrList.filter(
-        (s) => s[0] == 'antifeature' || s[0].startsWith('antifeature:'),
-      ),
+  const result = await transformMetadata({ target, entries });
+  if (typeof result === 'string') return result;
+  if (
+    !Array.isArray(result) ||
+    result.some(
+      (entry) =>
+        !Array.isArray(entry) ||
+        !entry.length ||
+        entry.some((part) => typeof part !== 'string'),
+    )
+  ) {
+    throw new Error(
+      `[plugin-monkey] transformMetadata must return MetadataEntry[] or a string for ${target}`,
     );
-    // format all
-    const maxLen = Math.max(...attrList.map((s) => s[0].length));
-    attrList.forEach((s) => {
-      s[0] = s[0].padEnd(2 + maxLen);
-    });
+  }
+  return formatMetadata(result);
+}
+
+function formatMetadata(entries: MetadataEntry[]): string {
+  const isAntifeature = (key: string) =>
+    key === 'antifeature' || key.startsWith('antifeature:');
+  let keyWidth = 0;
+  let resourceWidth = 0;
+  let antifeatureWidth = 0;
+  for (const [key, value] of entries) {
+    keyWidth = Math.max(keyWidth, key.length);
+    if (key === 'resource')
+      resourceWidth = Math.max(resourceWidth, value?.length ?? 0);
+    if (isAntifeature(key))
+      antifeatureWidth = Math.max(antifeatureWidth, value?.length ?? 0);
   }
 
-  const uString = [
-    '==UserScript==',
-    ...attrList.map(
-      (attr) =>
-        '@' +
-        attr
-          .map((v) => {
-            return v.endsWith('\x20') ? v : v + '\x20';
-          })
-          .join('')
-          .trimEnd(),
-    ),
-    '==/UserScript==',
-  ]
-    .map((s) => '//\x20' + s)
-    .join('\n');
-
-  return uString;
-};
+  return [
+    '// ==UserScript==',
+    ...entries.map(([key, ...values]) => {
+      if (values.length && key === 'resource')
+        values[0] = values[0].padEnd(resourceWidth + 2);
+      if (values.length && isAntifeature(key))
+        values[0] = values[0].padEnd(antifeatureWidth + 2);
+      const text = values
+        .map((value) => (value.endsWith(' ') ? value : value + ' '))
+        .join('');
+      return ('// @' + key.padEnd(keyWidth + 2) + text).trimEnd();
+    }),
+    '// ==/UserScript==',
+  ].join('\n');
+}

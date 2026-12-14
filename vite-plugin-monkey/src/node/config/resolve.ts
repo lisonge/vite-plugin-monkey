@@ -73,6 +73,7 @@ export async function normalizeConfig(
   return frozenCopy({
     entry: path.resolve(root, input.entry),
     userscript,
+    transformMetadata: input.transformMetadata,
     project,
     devNamePrefix: input.devNamePrefix ?? '[dev] ',
     scriptFile: script,

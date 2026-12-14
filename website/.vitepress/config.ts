@@ -8,58 +8,20 @@ const viteConfigPath = fileURLToPath(
   new URL('../vite.config.ts', import.meta.url),
 );
 
-const englishSidebar = [
-  {
-    text: 'Getting Started',
-    items: [
-      { text: 'Overview', link: '/guide/overview' },
-      { text: 'Getting Started', link: '/guide/getting-started' },
-    ],
-  },
-  {
-    text: 'Guide',
-    items: [
-      { text: 'Configuration', link: '/guide/configuration' },
-      { text: 'CDN and Minification', link: '/guide/cdn-and-minification' },
-      { text: 'GM API Usage', link: '/guide/gm-api' },
-    ],
-  },
-  {
-    text: 'More',
-    items: [
-      { text: 'Examples', link: '/guide/examples' },
-      { text: 'Notes', link: '/guide/notes' },
-      { text: 'Build a Library', link: '/guide/build-library' },
-    ],
-  },
-];
+function sidebar(locale: 'en' | 'zh') {
+  const prefix = locale === 'zh' ? '/zh' : '';
+  const page = (slug: string, en: string, zh: string) => ({
+    text: locale === 'zh' ? zh : en,
+    link: `${prefix}/guide/${slug}`,
+  });
 
-const chineseSidebar = [
-  {
-    text: '开始使用',
-    items: [
-      { text: '概览', link: '/zh/guide/overview' },
-      { text: '开始使用', link: '/zh/guide/getting-started' },
-    ],
-  },
-  {
-    text: '指南',
-    items: [
-      { text: '配置', link: '/zh/guide/configuration' },
-      { text: '从 8.x 迁移到 9.x', link: '/zh/guide/migration-v9' },
-      { text: 'CDN 与压缩', link: '/zh/guide/cdn-and-minification' },
-      { text: 'GM API 用法', link: '/zh/guide/gm-api' },
-    ],
-  },
-  {
-    text: '更多',
-    items: [
-      { text: '示例', link: '/zh/guide/examples' },
-      { text: '注意事项', link: '/zh/guide/notes' },
-      { text: '构建使用 GM API 的库', link: '/zh/guide/build-library' },
-    ],
-  },
-];
+  return [
+    page('getting-started', 'Getting started', '快速开始'),
+    page('configuration', 'Configuration', '配置参考'),
+    page('notes', 'FAQ', '常见问题'),
+    page('migration-v9', 'Migrate from 8.x', '从 8.x 迁移'),
+  ];
+}
 
 export default defineConfig({
   base,
@@ -91,8 +53,7 @@ export default defineConfig({
       title: 'vite-plugin-monkey',
       description: 'Develop and build userscripts with Vite.',
       themeConfig: {
-        nav: [{ text: 'Guide', link: '/guide/getting-started' }],
-        sidebar: englishSidebar,
+        sidebar: sidebar('en'),
         outline: { label: 'On this page', level: [2, 4] },
         editLink: {
           pattern:
@@ -125,8 +86,7 @@ export default defineConfig({
       title: 'vite-plugin-monkey',
       description: '使用 Vite 开发并构建用户脚本。',
       themeConfig: {
-        nav: [{ text: '指南', link: '/zh/guide/getting-started' }],
-        sidebar: chineseSidebar,
+        sidebar: sidebar('zh'),
         outline: { label: '本页内容', level: [2, 4] },
         editLink: {
           pattern:

@@ -1,62 +1,73 @@
-# 开始使用 {#getting-started}
+# 快速开始 {#getting-started}
 
-## 创建项目 {#create-a-project}
+## 新建项目 {#create-a-project}
 
-使用方式与 vite create 一致
-
-```shell
+```sh
 pnpm create monkey
-# npm create monkey
-# yarn create monkey
 ```
 
-然后你能从以下模板选择
+项目名填 `hello-monkey`，选择 **Vanilla** 和 **TypeScript**。
 
-| JavaScript                                                                                                   | TypeScript                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| [empty](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-empty) (only js)      | [empty-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-empty-ts) (only ts)      |
-| [vanilla](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vanilla) (js + css) | [vanilla-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vanilla-ts) (ts + css) |
-| [vue](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vue)                    | [vue-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vue-ts)                    |
-| [react](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-react)                | [react-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-react-ts)                |
-| [preact](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-preact)              | [preact-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-preact-ts)              |
-| [svelte](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-svelte)              | [svelte-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-svelte-ts)              |
-| [solid](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-solid)                | [solid-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-solid-ts)                |
+```sh
+cd hello-monkey
+pnpm install
+pnpm dev
+```
 
-<details open>
-  <summary>示例：初始化模板</summary>
+启动后直接[安装开发脚本](#development)。
 
-![vue-ts](https://user-images.githubusercontent.com/38517192/191197238-214abda1-f54f-4042-a046-2d7e6cf697a2.gif)
+## 接入已有 Vite 项目 {#install-the-plugin}
 
-</details>
-
-<details open>
-  <summary>示例：模块热替换</summary>
-
-![hmr](https://user-images.githubusercontent.com/38517192/191197411-3d6f3795-e842-4cc1-a494-5d5f8425fd15.gif)
-
-</details>
-
-<details open>
-  <summary>示例：构建与预览</summary>
-
-![build&preview](https://user-images.githubusercontent.com/38517192/191197542-9c763af0-de2e-4a85-88c6-75a6d5924af9.gif)
-
-</details>
-
-## 安装插件 {#install-the-plugin}
-
-```shell
+```sh
 pnpm add -D vite-plugin-monkey
-# npm i -D vite-plugin-monkey
-# yarn add -D vite-plugin-monkey
 ```
 
-将 `monkey()` 放在会修改输出 chunk 的插件之后。详见[与其他插件一起使用](./notes#work-with-other-plugins)。
+将 `monkey()` 放在 [`plugins` 末尾](./notes#work-with-other-plugins)。
 
-```mermaid
-graph LR;
-    A(your code) -- "others plugins/vite build" -->B(esm)
-    B -- "vite-plugin-monkey" --> C{One closed chunk?}
-    C -- yes --> D(Direct function wrapper)
-    C -- no --> E(Module registry)
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import monkey from 'vite-plugin-monkey';
+
+export default defineConfig({
+  server: { open: true },
+  plugins: [
+    monkey({
+      entry: 'src/main.ts',
+      userscript: {
+        name: 'Hello Monkey',
+        match: ['https://example.org/*'],
+      },
+    }),
+  ],
+});
 ```
+
+```ts
+// src/main.ts
+document.body.prepend('Hello Monkey');
+```
+
+```sh
+pnpm exec vite
+```
+
+## 开发与热更新 {#development}
+
+打开终端里的 **Local** 地址，安装开发脚本并保持 Vite 运行。
+
+- **Vanilla 模板**在 <https://www.google.com/> 显示计数器。
+- **已有项目示例**在 <https://example.org/> 顶部显示 **Hello Monkey**。
+
+修改样式后自动热更新。修改 `src/main.ts` 后刷新网页。修改 [`userscript.match`](./configuration#userscript) 后重新安装开发脚本。
+
+加载失败时，检查控制台是否提示 [CSP 拦截](./notes#csp)或[本地网络访问受限](./notes#local-network-access)。
+
+## 构建与预览 {#build}
+
+```sh
+pnpm build
+pnpm preview
+```
+
+`pnpm build` 生成 `dist/*.user.js`。预览时停用 `[dev]` 脚本，避免重复执行。

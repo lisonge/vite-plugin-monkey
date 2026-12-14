@@ -2,7 +2,8 @@
 
 The next major version intentionally rejects legacy configuration. The public
 contract is exported by `src/node/types.ts`; configuration reference and migration
-mapping live in `website/guide/configuration.md` and its Chinese translation.
+mapping live in `website/guide/configuration.md` and `website/guide/migration-v9.md`,
+with Chinese translations under `website/zh/guide/`.
 
 ## Ownership
 

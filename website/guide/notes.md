@@ -1,51 +1,36 @@
-# Notes {#notes}
+# FAQ {#notes}
 
-## Work with other plugins {#work-with-other-plugins}
+## How do I fix a CSP error during development? {#csp}
 
-The plugin converts Vite's emitted chunks into a userscript in `generateBundle`, using a direct function wrapper or the internal module registry. It does not run a second bundle build. Place `monkey()` after plugins that modify the output chunks.
+Install and enable [Disable-CSP](https://github.com/lisonge/Disable-CSP#install), then reload the target page to keep using `vite dev` with HMR. Turn off the extension after debugging.
 
-## [CSP](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) {#csp}
+If the site sets CSP with a `<meta>` tag, open DevTools before reloading.
 
-in `vite serve` mode, the code entry is added as script to target host document.head, code need work between two origins
+## How do I let Chrome reach the local Vite server? {#local-network-access}
 
-but the browser will prevent the execution of this script according to the CSP strategy
+Open **Site settings** on the target HTTPS page, allow [local network access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) and reload. Grant access only to trusted sites.
 
-now just use browser extension [Disable-CSP](https://github.com/lisonge/Disable-CSP)
+If Chrome lists **Loopback network** separately, allow that permission for `localhost` or `127.0.0.1`.
 
-## Local Network Access {#local-network-access}
+## Why can’t Element Plus find Vue when mixing IIFE and UMD scripts? {#mixed-iife-and-umd-at-require}
 
-Chrome 142 introduced the Local Network Access permission. In `vite serve` mode, the target page loads development scripts from a local address such as `127.0.0.1`, so the browser may request permission or block loading.
+In [`externalGlobals`](./configuration#cdn), use `scriptDataUrl` to run `globalThis.Vue = Vue` after Vue loads and before Element Plus loads.
 
-On the target page where your userscript runs, click the site information icon to the left of the address bar, open **Site settings**, set **Local network access** to **Allow**, and reload the target page.
-
-This permission is separate from CSP and CORS. Even with Disable-CSP installed, you still need to grant the target site local network access. Changing the development server's CORS response headers cannot replace this permission.
-
-Permission requests are only available in secure contexts. Public HTTP pages cannot request this permission. If the target site supports HTTPS, use its HTTPS page for development.
-
-See the [Chrome documentation](https://developer.chrome.com/blog/local-network-access) and [issue #263](https://github.com/lisonge/vite-plugin-monkey/issues/263) for details.
-
-## Mixed IIFE and UMD at @require {#mixed-iife-and-umd-at-require}
-
-the variable declared by `var` from iife-cdn will not become the property of window at userWindow scope, because userWindow scope is not global scope
-
-so if an umd lib is dependent on an iife lib, such as `element-plus` is dependent on `vue`, `element-plus` cdn will not work
-
-detail see [issues/5](https://github.com/lisonge/vite-plugin-monkey/issues/5) or [greasyfork#1084](https://github.com/JasonBarnabe/greasyfork/issues/1084)
-
-the solution is that we append a scriptDataUrl script that will set iife-variable as the property of window after iife-cdn
+Vue’s IIFE build can declare `var Vue` in the userscript’s local scope. The Element Plus UMD build reads `globalThis.Vue` and can fail with `Cannot read properties of undefined (reading 'defineComponent')` if it is missing.
 
 ```ts
+// vite.config.ts
 import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
-const vue = {
-  global: 'Vue',
-  url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-};
+
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
-      ...vue,
-      url: [vue.url, scriptDataUrl(';window.Vue=Vue;')],
+      global: 'Vue',
+      url: [
+        npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+        scriptDataUrl(';globalThis.Vue = Vue;'),
+      ],
     },
     'element-plus': {
       global: 'ElementPlus',
@@ -55,11 +40,23 @@ monkey({
 });
 ```
 
-`scriptDataUrl(fn, ...args)` serializes the function and its arguments; the function cannot capture variables from the configuration scope. Arguments support JSON-serializable values and top-level `undefined`, preserving argument positions, counts and default parameters. Nested values follow JSON serialization rules. Functions, symbols, BigInts and circular references throw during generation.
+If the Vue `@require` entry is missing from `.user.js`, check that your code imports `vue`.
 
-## Polyfill {#polyfill}
+If the UMD file reads `window.Vue`, use `scriptDataUrl(';window.Vue = Vue;')` instead. See [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5).
 
-when plugin works with vite legacy, it is necessary to set `renderLegacyChunks=false`
+`scriptDataUrl(fn, ...args)` accepts JSON values and top-level `undefined`. The function cannot capture variables from the config.
+
+## Where should `monkey()` go in the plugin list? {#work-with-other-plugins}
+
+Place `monkey()` after plugins that need to modify Vite’s output chunks.
+
+## How do I include polyfills from @vitejs/plugin-legacy? {#polyfill}
+
+Set `renderLegacyChunks: false` and `modernPolyfills: true` to run polyfills before the userscript entry.
+
+```sh
+pnpm add -D @vitejs/plugin-legacy
+```
 
 ```ts
 // vite.config.ts
@@ -69,13 +66,8 @@ import monkey from 'vite-plugin-monkey';
 
 export default defineConfig({
   plugins: [
-    legacy({
-      renderLegacyChunks: false,
-      modernPolyfills: true,
-    }),
-    monkey({
-      entry: './src/main.ts',
-    }),
+    legacy({ renderLegacyChunks: false, modernPolyfills: true }),
+    monkey({ entry: 'src/main.ts' }),
   ],
 });
 ```

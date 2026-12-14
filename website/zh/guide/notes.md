@@ -1,51 +1,36 @@
-# 注意事项 {#notes}
+# 常见问题 {#notes}
 
-## 和其他插件一起使用 {#work-with-other-plugins}
+## CSP 拦截了 Vite 开发脚本怎么办？ {#csp}
 
-插件在 `generateBundle` 阶段将 Vite 输出的 chunk 转为用户脚本，使用直接函数包装或内部模块注册表，不再执行二次打包。请将 `monkey()` 放在修改输出 chunk 的插件之后。
+安装并启用 [Disable-CSP](https://github.com/lisonge/Disable-CSP#install)，刷新目标网页。保持 `vite dev` 运行，热更新照常生效。
 
-## [CSP](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) {#csp}
+如果网站通过 `<meta>` 设置 CSP，先打开开发者工具再刷新。调试后关闭扩展。
 
-在 `vite serve` 模式下，代码入口被作为 script 添加到目标环境 document.head，代码需要在两个源之间正常工作
+## Chrome 拦截了本地 Vite 请求怎么办？ {#local-network-access}
 
-但是浏览器会根据 CSP 策略阻止这个 script 的执行
+在目标网站的 HTTPS 页面打开「网站设置」，允许[本地网络访问](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)，再刷新页面。仅向可信网站授权。
 
-安装扩展 [Disable-CSP](https://github.com/lisonge/Disable-CSP) 即可禁用 CSP
+如果 Chrome 单独列出「环回网络」（Loopback network），访问 `localhost` 或 `127.0.0.1` 时允许这一项。
 
-## 本地网络访问 {#local-network-access}
+## 混用 IIFE 和 UMD 时，为什么 Element Plus 找不到 Vue？ {#mixed-iife-and-umd-at-require}
 
-Chrome 142 引入了本地网络访问（Local Network Access）权限。在 `vite serve` 模式下，目标网页需要从 `127.0.0.1` 等本地地址加载开发脚本，浏览器可能会要求授权或阻止加载。
+在 [`externalGlobals`](./configuration#cdn) 中，用 `scriptDataUrl` 在 Vue 加载后、Element Plus 加载前执行 `globalThis.Vue = Vue`。
 
-在运行脚本的目标网页中，点击地址栏左侧的网站信息图标，打开“网站设置”，将“本地网络访问”设为“允许”，然后刷新目标网页。
-
-该权限独立于 CSP 和 CORS。即使已安装 Disable-CSP，仍需为目标网站授予本地网络访问权限；修改开发服务器的 CORS 响应头无法代替授权。
-
-权限请求仅适用于安全上下文。普通公网 HTTP 页面无法请求该权限；如果目标网站支持 HTTPS，请使用其 HTTPS 页面进行开发。
-
-详情见 [Chrome 官方说明](https://developer.chrome.com/blog/local-network-access) 和 [issue #263](https://github.com/lisonge/vite-plugin-monkey/issues/263)。
-
-## 通过 @require 加载的 IIFE 和 UMD 混用的问题 {#mixed-iife-and-umd-at-require}
-
-iife-cdn 使用 `var` 声明的变量在油猴脚本作用域下不会成为 window 的属性
-
-因此如果一个 umd 库依赖了一个 iife 库， 例如 `element-plus` 依赖 `vue`，`element-plus` cdn 在这种情况下无法正常运行
-
-详情见 [issues/5](https://github.com/lisonge/vite-plugin-monkey/issues/5) 或 [greasyfork#1084](https://github.com/JasonBarnabe/greasyfork/issues/1084)
-
-解决方法是 在 iife-cdn 后面追加一个 `scriptDataUrl` 脚本，把 iife 声明的变量作为 `window` 的属性
+Vue 的 IIFE 文件声明的 `var Vue` 可能只在用户脚本内可见。Element Plus 的 UMD 文件读取 `globalThis.Vue`，找不到时会报 `Cannot read properties of undefined (reading 'defineComponent')`。
 
 ```ts
+// vite.config.ts
 import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
-const vue = {
-  global: 'Vue',
-  url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-};
+
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
-      ...vue,
-      url: [vue.url, scriptDataUrl(';window.Vue=Vue;')],
+      global: 'Vue',
+      url: [
+        npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
+        scriptDataUrl(';globalThis.Vue = Vue;'),
+      ],
     },
     'element-plus': {
       global: 'ElementPlus',
@@ -55,11 +40,23 @@ monkey({
 });
 ```
 
-`scriptDataUrl(fn, ...args)` 会序列化函数与参数，函数不能捕获配置文件的闭包变量。参数支持 JSON 可序列化值和顶层 `undefined`；`undefined` 保留位置与默认参数语义。嵌套值遵循 JSON 规则，函数、Symbol、BigInt 和循环引用会在生成时抛错。
+如果 `.user.js` 中缺少 Vue 的 `@require`，检查源码是否导入了 `vue`。
 
-## Polyfill {#polyfill}
+如果 UMD 文件读取的是 `window.Vue`，改用 `scriptDataUrl(';window.Vue = Vue;')`。参见 [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5)。
 
-与 vite legacy 一起使用时，需要设置 `renderLegacyChunks=false`
+`scriptDataUrl(fn, ...args)` 的参数支持 JSON 值和顶层 `undefined`。函数不能引用配置文件的局部变量。
+
+## `monkey()` 放在哪个位置？ {#work-with-other-plugins}
+
+放在修改输出代码的插件之后，让它们先处理 Vite 生成的 JS 分块。
+
+## 如何用 @vitejs/plugin-legacy 添加 polyfill？ {#polyfill}
+
+设置 `renderLegacyChunks: false` 和 `modernPolyfills: true`，让 polyfill 在用户脚本入口前执行。
+
+```sh
+pnpm add -D @vitejs/plugin-legacy
+```
 
 ```ts
 // vite.config.ts
@@ -69,13 +66,8 @@ import monkey from 'vite-plugin-monkey';
 
 export default defineConfig({
   plugins: [
-    legacy({
-      renderLegacyChunks: false,
-      modernPolyfills: true,
-    }),
-    monkey({
-      entry: './src/main.ts',
-    }),
+    legacy({ renderLegacyChunks: false, modernPolyfills: true }),
+    monkey({ entry: 'src/main.ts' }),
   ],
 });
 ```

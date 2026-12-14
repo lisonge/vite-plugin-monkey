@@ -3,30 +3,24 @@ layout: home
 
 hero:
   name: vite-plugin-monkey
-  text: 使用 Vite 构建用户脚本
-  tagline: 为 Tampermonkey、Violentmonkey、Greasemonkey、ScriptCat 等用户脚本引擎提供开发、预览和构建支持。
+  text: 用 Vite 开发用户脚本
+  tagline: '开发时热更新，构建为 .user.js 文件。'
   actions:
     - theme: brand
-      text: 开始使用
+      text: 快速开始
       link: /zh/guide/getting-started
     - theme: alt
-      text: 配置
+      text: 配置参考
       link: /zh/guide/configuration
-    - theme: alt
-      text: GitHub
-      link: https://github.com/lisonge/vite-plugin-monkey
 
 features:
-  - title: Vite 开发体验
-    details: 使用快速启动、模块热替换、TypeScript、顶层 await 和动态导入开发用户脚本。
-    link: /zh/guide/getting-started
-  - title: 用户脚本元数据
-    details: 自动生成用户脚本头部，并收集使用到的 GM API 来配置 @grant。
-    link: /zh/guide/configuration
-  - title: 外部依赖
-    details: 通过 @require 和 @resource 加载 JavaScript 及其他资源，减小最终产物体积。
-    link: /zh/guide/cdn-and-minification
-  - title: 带类型的 GM API
-    details: 通过 ESM、全局变量或自动导入使用带类型提示的 GM API。
-    link: /zh/guide/gm-api
+  - title: 'GM API 与权限'
+    details: '从 $ 导入 GM API，构建时自动生成 @grant。'
+    link: /zh/guide/configuration#gm-api
+  - title: 'CSS 与 Shadow DOM'
+    details: '用 ?style 为每个 Shadow Root 创建独立的样式元素。'
+    link: /zh/guide/configuration#shadow-dom
+  - title: '外部依赖与 CDN'
+    details: '用 @require 加载脚本，用 @resource 加载样式。'
+    link: /zh/guide/configuration#dependencies
 ---

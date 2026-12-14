@@ -4,7 +4,7 @@ layout: home
 hero:
   name: vite-plugin-monkey
   text: Build userscripts with Vite
-  tagline: Develop, preview, and bundle userscripts for Tampermonkey, Violentmonkey, Greasemonkey, ScriptCat, and other userscript engines.
+  tagline: 'Hot reload during development. A .user.js file for distribution.'
   actions:
     - theme: brand
       text: Get started
@@ -12,21 +12,15 @@ hero:
     - theme: alt
       text: Configuration
       link: /guide/configuration
-    - theme: alt
-      text: GitHub
-      link: https://github.com/lisonge/vite-plugin-monkey
 
 features:
-  - title: Vite development experience
-    details: Use fast startup, hot module replacement, TypeScript, top-level await, and dynamic imports while building userscripts.
-    link: /guide/getting-started
-  - title: Userscript metadata
-    details: Generate the userscript header and collect used GM APIs to configure @grant automatically.
-    link: /guide/configuration
-  - title: External dependencies
-    details: Load JavaScript and other resources through @require and @resource to keep the final bundle smaller.
-    link: /guide/cdn-and-minification
-  - title: Typed GM APIs
-    details: Import GM APIs through ESM with type hints, global bindings, or automatic imports.
-    link: /guide/gm-api
+  - title: 'GM APIs and permissions'
+    details: 'Import GM APIs from $ and generate @grant entries at build time.'
+    link: /guide/configuration#gm-api
+  - title: 'CSS and Shadow DOM'
+    details: 'Use ?style to create a style element for each shadow root.'
+    link: /guide/configuration#shadow-dom
+  - title: 'CDN dependencies'
+    details: 'Load scripts via @require and styles via @resource.'
+    link: /guide/configuration#dependencies
 ---

@@ -1,62 +1,73 @@
-# Getting Started {#getting-started}
+# Getting started {#getting-started}
 
-## Create a Project {#create-a-project}
+## Create a new project {#create-a-project}
 
-just like vite create
-
-```shell
+```sh
 pnpm create monkey
-# npm create monkey
-# yarn create monkey
 ```
 
-then you can choose the following template
+Name the project `hello-monkey` and select **Vanilla** and **TypeScript**.
 
-| JavaScript                                                                                                   | TypeScript                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| [empty](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-empty) (only js)      | [empty-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-empty-ts) (only ts)      |
-| [vanilla](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vanilla) (js + css) | [vanilla-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vanilla-ts) (ts + css) |
-| [vue](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vue)                    | [vue-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-vue-ts)                    |
-| [react](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-react)                | [react-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-react-ts)                |
-| [preact](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-preact)              | [preact-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-preact-ts)              |
-| [svelte](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-svelte)              | [svelte-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-svelte-ts)              |
-| [solid](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-solid)                | [solid-ts](https://github.com/lisonge/vite-plugin-monkey/tree/main/create-monkey/template-solid-ts)                |
+```sh
+cd hello-monkey
+pnpm install
+pnpm dev
+```
 
-<details open>
-  <summary>Sample: Initializing a Template</summary>
+Once Vite starts, skip to [installing the development script](#development).
 
-![vue-ts](https://user-images.githubusercontent.com/38517192/191197238-214abda1-f54f-4042-a046-2d7e6cf697a2.gif)
+## Add to an existing Vite project {#install-the-plugin}
 
-</details>
-
-<details open>
-  <summary>Sample: Hot Module Replacement</summary>
-
-![hmr](https://user-images.githubusercontent.com/38517192/191197411-3d6f3795-e842-4cc1-a494-5d5f8425fd15.gif)
-
-</details>
-
-<details open>
-  <summary>Sample: Build & Preview</summary>
-
-![build&preview](https://user-images.githubusercontent.com/38517192/191197542-9c763af0-de2e-4a85-88c6-75a6d5924af9.gif)
-
-</details>
-
-## Install the Plugin {#install-the-plugin}
-
-```shell
+```sh
 pnpm add -D vite-plugin-monkey
-# npm i -D vite-plugin-monkey
-# yarn add -D vite-plugin-monkey
 ```
 
-Place `monkey()` after plugins that modify output chunks. See [Working with other plugins](./notes#work-with-other-plugins).
+Place `monkey()` [at the end of `plugins`](./notes#work-with-other-plugins).
 
-```mermaid
-graph LR;
-    A(your code) -- "others plugins/vite build" -->B(esm)
-    B -- "vite-plugin-monkey" --> C{One closed chunk?}
-    C -- yes --> D(Direct function wrapper)
-    C -- no --> E(Module registry)
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import monkey from 'vite-plugin-monkey';
+
+export default defineConfig({
+  server: { open: true },
+  plugins: [
+    monkey({
+      entry: 'src/main.ts',
+      userscript: {
+        name: 'Hello Monkey',
+        match: ['https://example.org/*'],
+      },
+    }),
+  ],
+});
 ```
+
+```ts
+// src/main.ts
+document.body.prepend('Hello Monkey');
+```
+
+```sh
+pnpm exec vite
+```
+
+## Development and HMR {#development}
+
+Open the **Local** URL in the terminal, install the development script and leave Vite running.
+
+- For the new project, visit <https://www.google.com/> to see the counter.
+- For the existing project example, visit <https://example.org/> to see **Hello Monkey** at the top of the page.
+
+Styles update on save. Reload after editing `src/main.ts`. Reinstall the development script after changing [`userscript.match`](./configuration#userscript).
+
+If loading fails, see [CSP errors](./notes#csp) or [local network permissions](./notes#local-network-access).
+
+## Build and preview {#build}
+
+```sh
+pnpm build
+pnpm preview
+```
+
+`pnpm build` writes `dist/*.user.js`. Disable the `[dev]` script during preview to avoid running both copies.

@@ -165,7 +165,7 @@ test.for(['string', 'resolver', 'array', 'empty'] as const)(
             : [];
     const script = await project.buildScript({
       userscript: { require: manual },
-      externalGlobals: { 'fixture-lib': { global: 'Fixture', url } },
+      externalGlobals: { 'fixture-lib': { name: 'Fixture', url } },
     });
     const requires = [...script.code.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
       ([, value]) => value,
@@ -212,7 +212,7 @@ test.for(['preact', '@scope/preact'])(
     const script = await project.buildScript({
       externalGlobals: {
         [`${name}/hooks`]: {
-          global: 'preactHooks',
+          name: 'preactHooks',
           url: npmCdn.jsdelivr({ path: 'hooks/dist/hooks.umd.js' }),
         },
       },
@@ -330,7 +330,7 @@ test('unused global dependencies never resolve packages or run URL callbacks', a
   const script = await project.buildScript({
     externalGlobals: {
       'missing-unused-library': {
-        global: 'Unused',
+        name: 'Unused',
         url: [
           () => {
             throw new Error('must not run');
@@ -351,7 +351,7 @@ test('external module namespaces preserve defaults without mutating values', asy
   const script = await project.buildScript({
     externalGlobals: {
       'external-library': {
-        global: 'External',
+        name: 'External',
         url: ['https://example.test/external.js'],
       },
     },
@@ -406,7 +406,7 @@ test('fixed URLs support globals and built-in resources without local packages',
   const script = await project.buildScript({
     externalGlobals: {
       'remote-library': {
-        global: 'RemoteLibrary',
+        name: 'RemoteLibrary',
         url: ['https://example.test/library.js'],
       },
     },
@@ -461,7 +461,7 @@ test('URL callbacks retain package metadata for globals and built-in resources',
   const script = await project.buildScript({
     externalGlobals: {
       'fixture-lib': {
-        global: 'FixtureLib',
+        name: 'FixtureLib',
         url: [
           'https://example.test/setup.js',
           (pkg) => {

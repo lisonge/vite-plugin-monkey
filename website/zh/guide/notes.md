@@ -26,14 +26,14 @@ monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
-      global: 'Vue',
+      name: 'Vue',
       url: [
         npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
         scriptDataUrl(';globalThis.Vue = Vue;'),
       ],
     },
     'element-plus': {
-      global: 'ElementPlus',
+      name: 'ElementPlus',
       url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
     },
   },

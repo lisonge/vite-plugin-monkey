@@ -7,7 +7,7 @@ import type { TestProject } from '../support/project.ts';
 
 const externalGlobals = {
   'external-library': {
-    global: 'FixtureLib',
+    name: 'FixtureLib',
     url: ['https://example.test/library.js'],
   },
 };

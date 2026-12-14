@@ -112,8 +112,8 @@ for (const cdn of [
   expectTypeOf(cdn()).toEqualTypeOf<DependencyUrlResolver>();
   const resolve = (options: NpmCdnOptions) => cdn(options);
   expectTypeOf(resolve).returns.toEqualTypeOf<DependencyUrlResolver>();
-  // @ts-expect-error configure global on the dependency, not the URL helper
-  cdn({ global: 'Library' });
+  // @ts-expect-error configure the global name on the dependency
+  cdn({ name: 'Library' });
   // @ts-expect-error configure loader on the dependency, not the URL helper
   cdn({ loader: 'raw' });
   // @ts-expect-error select the CDN through the method, not an option
@@ -169,7 +169,7 @@ monkey({
 monkey({
   entry: 'main.ts',
   // @ts-expect-error native imports do not use global bindings
-  externalImports: { vue: { global: 'Vue', url: npmCdn.jsdelivr() } },
+  externalImports: { vue: { name: 'Vue', url: npmCdn.jsdelivr() } },
 });
 monkey({
   entry: 'main.ts',
@@ -212,7 +212,7 @@ const option: MonkeyOptions = {
   assetPublicPath: 'https://example.test/releases/',
   externalGlobals: {
     vue: {
-      global: 'Vue',
+      name: 'Vue',
       url: 'https://example.test/vue.js',
     },
   },
@@ -225,7 +225,7 @@ const option: MonkeyOptions = {
 };
 monkey(option);
 const globalDependency: GlobalDependency = {
-  global: 'Library',
+  name: 'Library',
   url: npmCdn.jsdelivr(),
 };
 const resourceDependency: ResourceDependency = {
@@ -236,6 +236,10 @@ const resourceDependency: ResourceDependency = {
 monkey({ entry: 'main.ts', externalGlobals: { data: resourceDependency } });
 monkey({
   entry: 'main.ts',
+  externalGlobals: {
+    // @ts-expect-error global dependencies now require name
+    data: { global: 'Library', url: npmCdn.jsdelivr() },
+  },
   externalResources: {
     // @ts-expect-error resources do not accept global bindings
     data: { global: 'Library', url: npmCdn.jsdelivr() },
@@ -254,7 +258,7 @@ monkey({
   entry: 'main.ts',
   externalGlobals: {
     // @ts-expect-error global dependencies use url, not the removed urls field
-    data: { global: 'Library', urls: [], url: 'https://example.test/data' },
+    data: { name: 'Library', urls: [], url: 'https://example.test/data' },
   },
 });
 monkey({
@@ -317,16 +321,16 @@ expectTypeOf<GlobalDependency['url']>().toEqualTypeOf<
 monkey({
   entry: 'main.ts',
   externalGlobals: {
-    single: { global: 'Single', url: npmCdn.jsdelivr() },
+    single: { name: 'Single', url: npmCdn.jsdelivr() },
     multiple: {
-      global: 'Multiple',
+      name: 'Multiple',
       url: [
         'https://example.test/first.js',
         npmCdn.unpkg(),
         async () => 'https://example.test/last.js',
       ],
     },
-    manual: { global: 'Manual', url: [] },
+    manual: { name: 'Manual', url: [] },
   },
 });
 monkey({

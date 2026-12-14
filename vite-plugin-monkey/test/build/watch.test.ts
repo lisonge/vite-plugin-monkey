@@ -136,7 +136,7 @@ test(
           },
           externalGlobals: {
             'remote-library': {
-              global: 'RemoteLibrary',
+              name: 'RemoteLibrary',
               url: ['https://example.test/library.js'],
             },
           },

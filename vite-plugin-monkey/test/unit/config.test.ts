@@ -49,7 +49,7 @@ test.for(['externalGlobals', 'externalResources'] as const)(
           [field]: {
             fixture:
               field === 'externalGlobals'
-                ? { global: 'Fixture', url: [] }
+                ? { name: 'Fixture', url: [] }
                 : { url: 'https://example.test/module.js', loader: 'raw' },
           },
         },
@@ -297,13 +297,13 @@ test('validates userscript objects before metadata generation', async ({
 });
 
 test.for([null, true])(
-  'rejects a global dependency without a string expression: %j',
-  async (global, { project }) => {
+  'rejects a global dependency without a string name: %j',
+  async (name, { project }) => {
     await assert.rejects(
       createContext(
         {
           entry: 'main.js',
-          externalGlobals: { remote: { global, url: [] } },
+          externalGlobals: { remote: { name, url: [] } },
         } as unknown as MonkeyOptions,
         project.root,
       ),
@@ -348,7 +348,7 @@ test('rejects expression globals, invalid resource mode and obsolete nested opti
   for (const input of [
     {
       externalGlobals: {
-        vue: { global: 'window.Vue || {}', url: [] },
+        vue: { name: 'window.Vue || {}', url: [] },
       },
     },
     { assets: { mode: 'resource' } },
@@ -625,18 +625,19 @@ test.for(['externalGlobals', 'externalResources', 'externalImports'] as const)(
 
 test.for([
   ['externalGlobals', {}],
-  ['externalGlobals', { global: 'Library', urls: [] }],
-  ['externalGlobals', { global: 'Library', url: '' }],
-  ['externalGlobals', { global: 'Library', url: [42] }],
+  ['externalGlobals', { global: 'Library', url: [] }],
+  ['externalGlobals', { name: 'Library', urls: [] }],
+  ['externalGlobals', { name: 'Library', url: '' }],
+  ['externalGlobals', { name: 'Library', url: [42] }],
   [
     'externalGlobals',
-    { global: 'Library', url: [['https://example.test/library.js']] },
+    { name: 'Library', url: [['https://example.test/library.js']] },
   ],
   ['externalResources', { loader: 'raw', url: ['https://example.test/data'] }],
-  ['externalGlobals', { global: undefined, url: [] }],
+  ['externalGlobals', { name: undefined, url: [] }],
   ['externalGlobals', { loader: 'raw', url: 'https://example.test/data' }],
-  ['externalGlobals', { type: 'global', global: 'Library', url: [] }],
-  ['externalGlobals', { global: 'Library', loader: 'raw', url: [] }],
+  ['externalGlobals', { type: 'global', name: 'Library', url: [] }],
+  ['externalGlobals', { name: 'Library', loader: 'raw', url: [] }],
   ['externalResources', {}],
   ['externalResources', { url: 'https://example.test/data.json' }],
   ['externalResources', { global: 'Library', url: [] }],
@@ -671,7 +672,7 @@ test('the same import cannot be both an external global and an external resource
     createContext(
       {
         entry: 'main.js',
-        externalGlobals: { shared: { global: 'Library', url: [] } },
+        externalGlobals: { shared: { name: 'Library', url: [] } },
         externalResources: {
           shared: { loader: 'raw', url: 'https://example.test/data' },
         },

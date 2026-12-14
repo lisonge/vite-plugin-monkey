@@ -13,7 +13,7 @@
 | `build.fileName` | `scriptFile`，只接受字符串 |
 | `build.metaFileName` | `metaFile` |
 | `build.assetsBaseUrl` | `assetPublicPath` |
-| `build.externalGlobals` | `externalGlobals`，值为 `{ global, url }` |
+| `build.externalGlobals` | `externalGlobals`，值为 `{ name, url }` |
 | `build.externalResource` | `externalResources`，值为 `{ url, loader?, name? }` |
 | `build.cssSideEffects` | `cssInject` |
 | `generate`、`align`、`format.align` | [`transformMetadata({ target, entries })`](./configuration#transform-metadata) |
@@ -42,7 +42,7 @@ export default defineConfig({
       metaFile: true,
       externalGlobals: {
         vue: {
-          global: 'Vue',
+          name: 'Vue',
           url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
         },
       },
@@ -58,7 +58,7 @@ export default defineConfig({
 | `MonkeyOption` | `MonkeyOptions` |
 | `util.dataUrl(code, ...args)` | `scriptDataUrl(code, ...args)` |
 | `util.unimportPreset`、`util.unimportPresets.*` | `gmAutoImportPreset()` |
-| `cdn.jsdelivr(global, path)` | `{ global, url: npmCdn.jsdelivr({ path }) }` |
+| `cdn.jsdelivr(name, path)` | `{ name, url: npmCdn.jsdelivr({ path }) }` |
 | `monkeyWindow` | `userWindow` |
 | `MonkeyWindow` | `UserWindow` |
 

@@ -31,7 +31,7 @@ test.each([
   [{ provider: 'unpkg' }, /Unknown npmCdn.provider/],
   [{ path: 42 }, /npmCdn.path/],
   [{ extra: true }, /Unknown npmCdn.extra/],
-  [{ global: 'Library' }, /Unknown npmCdn.global/],
+  [{ name: 'Library' }, /Unknown npmCdn.name/],
   [{ loader: 'raw' }, /Unknown npmCdn.loader/],
 ] as const)('CDN helpers reject invalid options: %j', (options, error) => {
   expect(() => npmCdn.jsdelivr(options as unknown as NpmCdnOptions)).toThrow(

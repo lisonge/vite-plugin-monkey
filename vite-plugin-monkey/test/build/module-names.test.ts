@@ -12,7 +12,7 @@ test('dynamic client imports keep a user-supplied virtual:client binding distinc
   const script = await project.buildScript({
     externalGlobals: {
       'virtual:client': {
-        global: 'Library',
+        name: 'Library',
         url: 'https://example.test/lib.js',
       },
     },
@@ -84,7 +84,7 @@ test.for(
       {
         externalGlobals: {
           lib: {
-            global: 'moduleStore.library',
+            name: 'moduleStore.library',
             url: ['https://example.test/library.js'],
           },
         },

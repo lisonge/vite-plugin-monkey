@@ -153,6 +153,8 @@ shadow.append(createStyle());
 
 用 `@require` 加载 Vue 后，`import { version } from 'vue'` 读取的是 `Vue.version`。`url` 数组按顺序加载。
 
+`name` 支持全局变量名（如 `Vue`）和点分路径（如 `window.Vue`），不支持其他 JavaScript 表达式。
+
 ```sh
 pnpm add vue
 ```
@@ -165,7 +167,7 @@ monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
-      global: 'Vue',
+      name: 'Vue',
       url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
     },
   },

@@ -11,7 +11,7 @@ for (const mode of ['global', 'resource', 'imports'] as const) {
       ? {
           externalGlobals: {
             [id]: {
-              global: 'Fixture',
+              name: 'Fixture',
               url: npmCdn.jsdelivr({ path: cdnPath }),
             },
           },
@@ -221,7 +221,7 @@ test('expanded CDN globals retain explicit paths alongside default URL callbacks
       "import { value } from 'fixture-lib'; globalThis.result = value;",
   });
   const global = {
-    global: 'Fixture',
+    name: 'Fixture',
     url: npmCdn.jsdelivr({ path: 'private/global.js' }),
   };
   const script = await project.buildScript({
@@ -234,7 +234,7 @@ test('expanded CDN globals retain explicit paths alongside default URL callbacks
             `https://example.test/${name}@${version}/${resolveName}`,
         ],
       },
-      'unused-global': { global: 'Unused', url: npmCdn.jsdelivr() },
+      'unused-global': { name: 'Unused', url: npmCdn.jsdelivr() },
     },
     externalResources: {
       unused: { loader: 'raw', url: npmCdn.jsdelivr() },

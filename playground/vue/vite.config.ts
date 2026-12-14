@@ -17,15 +17,15 @@ export default defineConfig(({ mode }) => ({
         mode === 'external'
           ? {
               vue: {
-                global: 'Vue',
+                name: 'Vue',
                 url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
               },
               pinia: {
-                global: 'Pinia',
+                name: 'Pinia',
                 url: npmCdn.jsdelivr({ path: 'dist/pinia.iife.prod.js' }),
               },
               'element-plus': {
-                global: 'ElementPlus',
+                name: 'ElementPlus',
                 url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
               },
             }

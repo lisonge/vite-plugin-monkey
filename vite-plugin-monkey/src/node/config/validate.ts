@@ -115,10 +115,10 @@ export function validateOptions(input: MonkeyOptions) {
     if (typeof value.url === 'string') validateImportUrl(value.url);
   }
   for (const [name, value] of Object.entries(input.externalGlobals ?? {})) {
-    assertKnownKeys(value, ['global', 'url'], 'externalGlobals.' + name);
+    assertKnownKeys(value, ['name', 'url'], 'externalGlobals.' + name);
     if (
-      typeof value.global !== 'string' ||
-      !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value.global) ||
+      typeof value.name !== 'string' ||
+      !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value.name) ||
       (Array.isArray(value.url)
         ? value.url.some((item) => !isUrl(item))
         : !isUrl(value.url))

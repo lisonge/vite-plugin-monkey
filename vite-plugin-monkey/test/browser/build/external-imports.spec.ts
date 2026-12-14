@@ -171,7 +171,7 @@ for (const split of [false, true])
       const script = await project.buildScript(
         {
           externalGlobals: {
-            'fixture-global': { global: 'Fixture', url: [] },
+            'fixture-global': { name: 'Fixture', url: [] },
           },
           externalImports: {
             'remote-module': { url: remote.origin + '/module.js' },

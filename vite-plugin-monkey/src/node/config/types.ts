@@ -33,7 +33,8 @@ export interface ImportDependency {
   resource?: boolean;
 }
 export interface GlobalDependency {
-  global: string;
+  /** Global variable name or dotted path, e.g. 'Vue' or 'window.Vue'. */
+  name: string;
   url: DependencyUrl | DependencyUrl[];
 }
 export type ResourceLoader = 'css' | 'json' | 'raw' | 'url';

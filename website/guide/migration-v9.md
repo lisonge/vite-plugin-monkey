@@ -13,7 +13,7 @@ Remove the `server` and `build` groups from `monkey()`. Keep Vite options in `de
 | `build.fileName` | `scriptFile`, strings only |
 | `build.metaFileName` | `metaFile` |
 | `build.assetsBaseUrl` | `assetPublicPath` |
-| `build.externalGlobals` | `externalGlobals` with `{ global, url }` values |
+| `build.externalGlobals` | `externalGlobals` with `{ name, url }` values |
 | `build.externalResource` | `externalResources` with `{ url, loader?, name? }` values |
 | `build.cssSideEffects` | `cssInject` |
 | `generate`, `align`, `format.align` | [`transformMetadata({ target, entries })`](./configuration#transform-metadata) |
@@ -42,7 +42,7 @@ export default defineConfig({
       metaFile: true,
       externalGlobals: {
         vue: {
-          global: 'Vue',
+          name: 'Vue',
           url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
         },
       },
@@ -58,7 +58,7 @@ export default defineConfig({
 | `MonkeyOption` | `MonkeyOptions` |
 | `util.dataUrl(code, ...args)` | `scriptDataUrl(code, ...args)` |
 | `util.unimportPreset`, `util.unimportPresets.*` | `gmAutoImportPreset()` |
-| `cdn.jsdelivr(global, path)` | `{ global, url: npmCdn.jsdelivr({ path }) }` |
+| `cdn.jsdelivr(name, path)` | `{ name, url: npmCdn.jsdelivr({ path }) }` |
 | `monkeyWindow` | `userWindow` |
 | `MonkeyWindow` | `UserWindow` |
 

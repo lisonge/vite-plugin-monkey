@@ -153,6 +153,8 @@ Choose one method per import specifier. Pass a URL to `url`, use `npmCdn` to gen
 
 With Vue loaded via `@require`, `import { version } from 'vue'` reads `Vue.version`. URL arrays load in order.
 
+`name` accepts a global variable name such as `Vue` or a dotted path such as `window.Vue`. Other JavaScript expressions are unsupported.
+
 ```sh
 pnpm add vue
 ```
@@ -165,7 +167,7 @@ monkey({
   entry: 'src/main.ts',
   externalGlobals: {
     vue: {
-      global: 'Vue',
+      name: 'Vue',
       url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
     },
   },

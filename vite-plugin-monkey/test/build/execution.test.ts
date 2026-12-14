@@ -20,7 +20,7 @@ test('external global bindings are available during synchronous startup', async 
   const script = await project.buildScript({
     externalGlobals: {
       'fixture-lib': {
-        global: 'FixtureLib',
+        name: 'FixtureLib',
         url: ['https://example.test/library.js'],
       },
     },

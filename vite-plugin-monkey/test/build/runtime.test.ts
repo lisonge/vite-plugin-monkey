@@ -241,7 +241,7 @@ test('external globals preserve static and dynamic imports without bundling the 
   const script = await project.buildScript({
     externalGlobals: {
       'fixture-lib': {
-        global: 'FixtureLib',
+        name: 'FixtureLib',
         url: ['https://example.test/library.js'],
       },
     },

@@ -13,13 +13,14 @@ export async function resolveGlobals(
   if (dependencies.length) {
     const used = new Set(Array.from(plugin.getModuleIds(), normalizePath));
     const resolvePackage = createPackageResolver(plugin.environment, entry);
-    for (const [name, { global, url }] of dependencies) {
-      if (!used.has(name)) continue;
-      bindings[name] = global;
+    for (const [importName, { name, url }] of dependencies) {
+      if (!used.has(importName)) continue;
+      bindings[importName] = name;
       const packages = new Map();
       for (const item of Array.isArray(url) ? url : [url])
         requireUrls.push(
-          (await resolveDependency(resolvePackage, name, item, packages)).url,
+          (await resolveDependency(resolvePackage, importName, item, packages))
+            .url,
         );
     }
   }

@@ -134,7 +134,7 @@ try {
                   externalGlobals: fixture.startsWith('main-external')
                     ? {
                         'fixture-lib': {
-                          global: 'FixtureLib',
+                          name: 'FixtureLib',
                           url: ['https://example.test/library.js'],
                         },
                       }

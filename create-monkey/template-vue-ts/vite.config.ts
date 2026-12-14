@@ -14,7 +14,7 @@ export default defineConfig({
       },
       externalGlobals: {
         vue: {
-          global: 'Vue',
+          name: 'Vue',
           url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
         },
       },

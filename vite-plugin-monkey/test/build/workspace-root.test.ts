@@ -69,7 +69,7 @@ test('resolves project data and modules from Vite root', async ({
     entry: 'src/main.ts',
     externalGlobals: {
       'fixture-pkg/private.js': {
-        global: 'Fixture',
+        name: 'Fixture',
         url: npmCdn.jsdelivr({ path: 'private.js' }),
       },
     },

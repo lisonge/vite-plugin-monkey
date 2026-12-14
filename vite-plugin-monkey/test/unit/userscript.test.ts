@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
-import { renderMetadata } from '../../src/node/metadata/index.ts';
+import { renderMetadata } from '../support/metadata.ts';
 import type { AntifeatureType } from '../../src/node/metadata/tampermonkey.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';

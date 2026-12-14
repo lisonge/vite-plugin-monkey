@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import type { NormalizedConfig } from '../config/resolved.ts';
 import type { BuildState } from './state.ts';
 import { renderMetadata } from '../metadata/index.ts';
+import { resolveGrants } from '../metadata/grants.ts';
 import { collectGrant } from '../permissions/detect.ts';
 import type { PreparedBuild } from './prepare.ts';
 import { cssModuleId } from '../runtime/css.ts';
@@ -18,15 +19,16 @@ export async function emitUserscript(
 ) {
   for (const { key } of input.outputModules.values())
     if (input.firstEntryChunk !== bundle[key]) delete bundle[key];
-  const grants = Array.isArray(config.userscript.grant)
-    ? new Set<string>()
+  const detected = Array.isArray(config.userscript.grant)
+    ? undefined
     : collectGrant(
         plugin,
         input.chunks,
         input.virtualModules.get(cssModuleId) ?? '',
+        typeof config.userscript.grant === 'function',
       );
-  for (const grant of state.requiredGrants) grants.add(grant);
   const context = { config, state };
+  const grants = resolveGrants(context, 'build', detected);
   const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
   if (input.firstEntryChunk) {

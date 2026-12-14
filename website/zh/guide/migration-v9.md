@@ -8,7 +8,7 @@
 | ----------------------------------------- | ------------------------------------------------------------------------ |
 | entry                                     | entry，相对 Vite root                                                    |
 | userscript                                | userscript 对象                                                          |
-| userscript.grant + build.autoGrant: true  | 省略 userscript.grant 自动检测；需要显式指定时改写完整数组，不再自动补充 |
+| userscript.grant + build.autoGrant: true  | 省略 grant 自动检测，追加权限用 `grant: (grants) => [...grants, ...extra]` |
 | userscript.grant + build.autoGrant: false | userscript.grant: Grant[]，删除 build.autoGrant                          |
 | userscript.grant: 'none'                  | 保留                                                                     |
 | server.open                               | Vite 的 server.open（插件外），默认 false                                |
@@ -58,7 +58,16 @@ monkey({
 
 ## 权限和开发
 
-权限唯一入口为 userscript.grant?: 'none' | Grant[]。
+通过 [`userscript.grant`](./configuration#grants) 配置权限。原来使用 `build.autoGrant: true` 并指定额外权限时，删除 `build.autoGrant`，将额外权限放进同步回调。
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  userscript: {
+    grant: (grants) => [...grants, 'GM_notification'],
+  },
+});
+```
 
 | 值     | 生产                                  | 开发           |
 | ------ | ------------------------------------- | -------------- |
@@ -66,8 +75,11 @@ monkey({
 | 'none' | @grant none，若代码需要权限则构建报错 | @grant none    |
 | 数组   | 严格使用完整列表                      | 同一列表       |
 | []     | 不输出 grant                          | 不输出 grant   |
+| 函数   | 传入检测结果和资源加载所需权限        | 传入全部支持的权限 |
 
-此前 9.x 开发版的 permissions、dev.permissions 和相关 Permissions 类型已删除，也不提供 dev.grant。原 detect 配置改为省略 grant；explicit.grants 移到 userscript.grant；none 改为 userscript.grant: 'none'。additional 自动检测后补充功能取消，需要显式配置时写完整列表。$extra 继续禁止设置 grant。修改显式权限后重新安装开发脚本。
+回调必须同步返回 `'none'` 或完整的 `Grant[]`，插件会去重并排序。此前 9.x 开发版的 `additional` 也可以迁移到上述回调。
+
+此前 9.x 开发版的 permissions、dev.permissions 和相关 Permissions 类型已删除，也不提供 dev.grant。原 detect 配置改为省略 grant，explicit.grants 移到 userscript.grant，none 改为 userscript.grant: 'none'。$extra 继续禁止设置 grant。修改开发权限后重新安装开发脚本。
 
 devNamePrefix 直接加在原名称前，旧 prefix 的布尔值和函数需转换为最终字符串。
 

@@ -25,7 +25,7 @@ monkey({
 | 参数              | 含义与默认值                                      |
 | ----------------- | ------------------------------------------------- |
 | entry             | 必填，相对 Vite root 的入口文件                   |
-| userscript        | 元数据对象，grant 可省略、为 none 或权限数组      |
+| userscript        | 元数据对象，grant 支持 none、权限数组或同步函数   |
 | transformMetadata | 按输出目标修改元数据条目或返回完整注释            |
 | devNamePrefix     | 默认 '[dev] '；空字符串禁用前缀                   |
 | scriptFile        | 包名加 .user.js；作用域包名的 / 转为 -            |
@@ -133,15 +133,29 @@ monkey({
 
 watch 重建会重新调用回调，不会重新计算 Vite 配置。插件不会在转换后补回已删除的字段，请保留脚本所需的权限、依赖和本地安装壳最后一条 `@require`。
 
-## 权限
+## 权限 {#grants}
 
-唯一入口是 userscript.grant，类型为 'none' | Grant[]。
+省略 `userscript.grant` 时，生产构建自动检测静态 API 引用并加入资源加载所需的权限，开发安装脚本申请全部支持的权限。要在默认列表上追加权限，可以传入同步函数。
 
-- 省略：生产自动检测；开发申请全部已支持权限。
-- 'none'：开发和生产输出 @grant none；生产检测到需要权限的 API 时构建失败。
-- 数组：开发和生产严格使用完整列表，不合并自动检测结果；[] 不输出 @grant。
+```ts
+monkey({
+  entry: 'src/main.ts',
+  userscript: {
+    grant: (grants) => [...grants, 'GM_notification'],
+  },
+});
+```
 
-不再提供顶层 permissions 或 dev.permissions/dev.grant。修改显式权限后需重新安装开发脚本。$extra 不能设置 grant。
+回调接收默认权限列表的副本，签名为 `(grants: Grant[]) => GrantValue`，其中 `GrantValue` 为 `'none' | Grant[]`。每次构建（包括 watch 重建）调用一次，`.user.js`、`.meta.js` 和 `.local.user.js` 共享结果，之后才分别执行 `transformMetadata`。开发时每次生成安装脚本都会调用回调。
+
+也可以直接配置以下值。直接配置和回调返回值遵循相同的输出规则。
+
+- 权限数组是最终列表，插件只做去重和排序。返回 `grants.filter(...)` 可以移除检测到的权限。返回 `[]` 不输出任何 `@grant`。
+- `'none'` 输出 `@grant none`。生产构建检测到需要权限的 API 时会报错。例如，使用 `grant: (grants) => grants.length ? grants : 'none'` 可在未检测到权限时声明 `none`。
+
+对于 `GM[key]`、`userWindow[key]` 这类动态访问，插件无法推断具体权限。省略配置时构建会报错。可以在回调中补上对应权限，或用数组指定完整列表。回调必须同步返回有效值，并保留插件加载资源所需的权限，否则构建会报错。
+
+修改开发权限后请重新安装开发脚本。`$extra` 不能设置 `grant`，也没有单独的 `dev.grant` 配置。
 
 ## 本地 watch 构建
 

@@ -7,6 +7,62 @@ import { test } from '../support/fixture.ts';
 import { nextBuild } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
 
+test('each watch build resolves grants once before per-output transforms', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js':
+      "import { GM_getValue } from '$'; globalThis.answer = GM_getValue('key');",
+  });
+  let calls = 0;
+  const watcher = await project.build({
+    build: { watch: {}, write: true },
+    plugins: [
+      monkey({
+        entry: 'main.js',
+        scriptFile: 'test.user.js',
+        metaFile: true,
+        userscript: {
+          grant(grants) {
+            calls++;
+            return [...grants, 'GM_notification'];
+          },
+        },
+        transformMetadata({ target, entries }) {
+          return [...entries, ['target', target]];
+        },
+      }),
+    ],
+  });
+  const check = async (api: string) => {
+    for (const [file, target] of [
+      ['user', 'build'],
+      ['meta', 'meta'],
+      ['local.user', 'local'],
+    ]) {
+      const code = await fs.readFile(
+        path.join(project.root, 'dist', 'test.' + file + '.js'),
+        'utf8',
+      );
+      assert.match(code, new RegExp('@target +' + target));
+      assert.deepEqual(
+        [...code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
+        [api, 'GM_notification'].sort(),
+      );
+    }
+  };
+  await nextBuild(watcher);
+  assert.equal(calls, 1);
+  await check('GM_getValue');
+  const rebuilt = nextBuild(watcher);
+  await project.write({
+    'main.js': "import { GM_setValue } from '$'; GM_setValue('key', 42);",
+  });
+  await rebuilt;
+  assert.equal(calls, 2);
+  await check('GM_setValue');
+});
+
 test('watch preserves cached ESM resources and drops them when the importing chunk is removed', async ({
   project,
 }) => {

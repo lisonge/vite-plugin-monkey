@@ -113,18 +113,23 @@ export const externalResourceFactory: PluginFactory = (getContext) => {
         mimeType,
       ]);
     },
-    generateBundle() {
+    generateBundle(_, bundle) {
       const usedModIdSet = new Set<string>();
-      Array.from(this.getModuleIds()).forEach((id) => {
-        const name = getResNameTuple(id)?.[0];
-        if (name) {
-          usedModIdSet.add(name);
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        for (const id of chunk.moduleIds) {
+          const name = getResNameTuple(id)?.[0];
+          if (name) usedModIdSet.add(name);
         }
-      });
+      }
       const collectResource: Record<string, string> = Object.create(null);
       Object.entries(resourceCache).forEach(
         ([importName, { resourceName, resourceUrl }]) => {
           if (usedModIdSet.has(importName)) {
+            const { loader } = context.config.externalResources[importName];
+            context.state.requiredGrants.add(
+              loader === 'url' ? 'GM_getResourceURL' : 'GM_getResourceText',
+            );
             registerResource(
               collectResource,
               context.config.userscript.resource,

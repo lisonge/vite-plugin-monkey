@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
 import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
-import { renderMetadata } from '../../src/node/metadata/index.ts';
+import { renderMetadata } from '../support/metadata.ts';
 
 test('externalImports rejects bare URLs and resolvers', async ({ project }) => {
   const url = 'https://example.test/module.js';
@@ -359,6 +359,65 @@ test('grant omission detects in production and grants all in development', async
     assert.deepEqual(await grants('serve'), await grants('build'));
     if (Array.isArray(grant) && !grant.length)
       assert.deepEqual(await grants('build'), []);
+  }
+});
+
+test('grant callbacks distinguish empty lists from none and preserve conflict checks', async ({
+  project,
+}) => {
+  const context = await createContext(
+    {
+      entry: 'main.js',
+      userscript: {
+        grant(grants) {
+          grants.length = 0;
+          return 'none';
+        },
+      },
+    },
+    project.root,
+  );
+  for (const mode of ['build', 'serve'] as const)
+    assert.match(
+      await renderMetadata(context, new Set(), mode),
+      /@grant\s+none/,
+    );
+  await assert.rejects(
+    renderMetadata(context, new Set(['GM_getValue']), 'build'),
+    /none conflicts.*GM_getValue/,
+  );
+  const empty = await createContext(
+    { entry: 'main.js', userscript: { grant: () => [] } },
+    project.root,
+  );
+  assert.doesNotMatch(
+    await renderMetadata(empty, new Set(['GM_getValue']), 'build'),
+    /@grant/,
+  );
+});
+
+test('grant callbacks must return a valid synchronous result', async ({
+  project,
+}) => {
+  for (const value of [
+    undefined,
+    null,
+    'GM_getValue',
+    ['none'],
+    ['invalid'],
+    Promise.resolve([]),
+  ]) {
+    const context = await createContext(
+      {
+        entry: 'main.js',
+        userscript: { grant: () => value as never },
+      },
+      project.root,
+    );
+    await assert.rejects(
+      renderMetadata(context, new Set(), 'build'),
+      /userscript.grant callback must synchronously return/,
+    );
   }
 });
 

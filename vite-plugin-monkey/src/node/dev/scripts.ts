@@ -3,6 +3,7 @@ import { isOutside } from '../utils/files.ts';
 import { normalizePath } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
+import { resolveGrants } from '../metadata/grants.ts';
 import { stringifyFunction } from '../runtime/serialize.ts';
 import { serverInjectFn } from '../runtime/templates.ts';
 import { parserHtmlScriptResult } from './html.ts';
@@ -16,7 +17,7 @@ export async function installationScript(
   origin: string,
 ) {
   return [
-    await renderMetadata(context, new Set(), 'serve'),
+    await renderMetadata(context, resolveGrants(context, 'serve'), 'serve'),
     stringifyFunction(
       serverInjectFn,
       new URL(base + entryPath.slice(1), origin).href,

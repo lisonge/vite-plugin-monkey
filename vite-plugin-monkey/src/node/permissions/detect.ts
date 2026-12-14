@@ -15,6 +15,7 @@ export const collectGrant = (
   context: Rolldown.PluginContext,
   chunks: Rolldown.OutputChunk[],
   injectCssCode: string | undefined,
+  allowDynamic = false,
 ): Set<string> => {
   const codes = new Map<string, { filename: string; ast?: ESTree.Program }>();
   const parse = (code: string) =>
@@ -121,9 +122,9 @@ export const collectGrant = (
               ? node.property.value
               : undefined;
         if (!property) {
-          if (['GM', 'userWindow'].includes(object))
+          if (!allowDynamic && ['GM', 'userWindow'].includes(object))
             throw new Error(
-              '[plugin-monkey] Cannot detect permissions for dynamic API access. Set userscript.grant to an explicit grant array.',
+              '[plugin-monkey] Cannot detect permissions for dynamic API access. Set userscript.grant to a callback or an explicit grant array.',
             );
           return;
         }

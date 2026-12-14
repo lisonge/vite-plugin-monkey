@@ -25,7 +25,7 @@ monkey({
 | Option            | Contract                                                          |
 | ----------------- | ----------------------------------------------------------------- |
 | entry             | Required file relative to Vite root                               |
-| userscript        | Metadata object; grant is optional, none or a grant array         |
+| userscript        | Metadata object with optional grants (none, array or callback)    |
 | transformMetadata | Edit metadata entries or return a complete comment per output     |
 | devNamePrefix     | '[dev] ' by default; empty string disables it                     |
 | scriptFile        | Package name plus .user.js; scoped names use hyphens              |
@@ -100,10 +100,6 @@ export default defineConfig(({ command, mode }) => ({
 }));
 ```
 
-Automatic detection supports static API references, not full data-flow analysis. For dynamic access or untraceable aliases, set userscript.grant to a complete array, including resource and CSS requirements. Arrays accept supported API names only.
-
-Configure only userscript.grant: omit it for production detection and all supported development grants; use 'none' for @grant none, or an array for the exact list in both environments. An empty array emits no grant. Production rejects required APIs with 'none'. There is no permissions or dev.grant override. Reinstall the development script after changing explicit grants.
-
 ### Custom metadata output {#transform-metadata}
 
 The plugin calls `transformMetadata({ target, entries })` separately for each output after applying defaults, collecting grants and dependencies, and sorting the entries. This example removes resource declarations from the meta file and appends `@custom hello` to the full script.
@@ -134,6 +130,30 @@ Each call receives an independent `MetadataEntry[]`. An entry is a tuple of unfo
 The callback can be synchronous or asynchronous. It must return a `MetadataEntry[]` or a string. The plugin aligns entries in the returned order and adds the comment markers. For a custom string, include both `// ==UserScript==` and `// ==/UserScript==` yourself. Even after editing entries in place, use `return entries`.
 
 Watch rebuilds rerun the callback without reevaluating the Vite configuration. The plugin leaves removed fields out of the output. Keep required grants, dependencies and the local installer's final `@require` intact.
+
+## Grants {#grants}
+
+Omit `userscript.grant` to detect static API references and include required resource grants in builds. The development installer requests all supported grants by default. Use a synchronous callback to add grants to those defaults.
+
+```ts
+monkey({
+  entry: 'src/main.ts',
+  userscript: {
+    grant: (grants) => [...grants, 'GM_notification'],
+  },
+});
+```
+
+The callback receives a copy of the default list. Its signature is `(grants: Grant[]) => GrantValue`, where `GrantValue` is `'none' | Grant[]`. It runs once per build, including watch rebuilds. The `.user.js`, `.meta.js` and `.local.user.js` outputs share the result before their individual `transformMetadata` calls. During development, it runs each time the plugin generates the installer.
+
+You can also set either value directly. The same output rules apply to callback results and direct values.
+
+- An array supplies the final list. The plugin removes duplicates and sorts the grants. Return `grants.filter(...)` to remove detected grants. An empty array emits no `@grant` entries.
+- `'none'` emits `@grant none`. Builds fail if the plugin detects APIs that need grants. Use `grant: (grants) => grants.length ? grants : 'none'` to emit `none` only when the list is empty.
+
+Dynamic access such as `GM[key]` or `userWindow[key]` fails automatic detection. Add the missing grants in the callback or provide a complete array. The callback must synchronously return a valid value and retain any grants the plugin needs to load resources.
+
+Reinstall the development script after changing its grants. There is no separate `dev.grant` option. You cannot set `grant` through `$extra`.
 
 ## Local watch builds
 

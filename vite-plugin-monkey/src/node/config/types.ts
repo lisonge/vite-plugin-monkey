@@ -1,6 +1,7 @@
 import type { MonkeyUserScript } from '../metadata/index.ts';
 import type { GrantType } from '../permissions/names.ts';
 export type Grant = GrantType;
+export type GrantValue = 'none' | Grant[];
 export type Awaitable<T> = T | Promise<T>;
 export type Userscript = MonkeyUserScript;
 /** A metadata key without @, followed by zero or more unpadded values. */

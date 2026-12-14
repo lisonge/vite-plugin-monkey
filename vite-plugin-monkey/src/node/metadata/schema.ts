@@ -1,7 +1,6 @@
 import type { MetadataEntry, Userscript } from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { AntifeatureType } from './tampermonkey.ts';
-import { resolveGrants } from './grants.ts';
 
 export type FieldKind =
   | 'single'
@@ -102,7 +101,7 @@ function compareLines(a: MetadataEntry, b: MetadataEntry) {
 }
 export function serializeMetadata(
   { config, state }: MonkeyContext,
-  detected: ReadonlySet<string>,
+  grants: readonly string[],
   mode: 'serve' | 'build',
 ): MetadataEntry[] {
   const { userscript, project } = config;
@@ -133,8 +132,7 @@ export function serializeMetadata(
         for (const item of list) lines.push([key, JSON.stringify(item)]);
         break;
       case 'grants':
-        for (const grant of resolveGrants(userscript.grant, detected, mode))
-          lines.push([key, grant]);
+        for (const grant of grants) lines.push([key, grant]);
         break;
       case 'localized': {
         const fallback = key === 'name' ? project.name : project.description;

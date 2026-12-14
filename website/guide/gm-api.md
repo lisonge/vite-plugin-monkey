@@ -11,7 +11,7 @@ The `$` module works in development and production. `userWindow` refers to the u
 
 In 9.x, `userWindow` replaces `monkeyWindow`, and the `UserWindow` type replaces `MonkeyWindow`. The old names are no longer exported. Update explicit imports and custom auto-import configurations; `gmAutoImportPreset()` already uses the new name.
 
-Omit userscript.grant for production detection and all supported development grants. For dynamic calls, specify the complete grant array. The string none emits @grant none; [] emits no grant.
+Omit [`userscript.grant`](./configuration#grants) for automatic detection in builds and all supported grants in development. For dynamic calls such as `GM[key]`, add missing grants with `grant: (grants) => [...grants, 'GM.getValue']` or supply a complete array. The string `'none'` emits `@grant none`. An empty array emits no `@grant` entries.
 
 ```ts
 import AutoImport from 'unplugin-auto-import/vite';

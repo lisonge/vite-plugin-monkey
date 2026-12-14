@@ -1,6 +1,10 @@
-import type { GrantType } from '../permissions/names.ts';
 import { serializeMetadata } from './schema.ts';
-import type { MetadataContext, MetadataEntry } from '../config/types.ts';
+import type {
+  Grant,
+  GrantValue,
+  MetadataContext,
+  MetadataEntry,
+} from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { IArray, LocaleType } from './types.ts';
 import type { GreasemonkeyUserScript, GreaseRunAt } from './greasemonkey.ts';
@@ -47,8 +51,12 @@ interface GreasyforkUserScript {
 }
 
 interface MergemonkeyUserScript {
-  /** Omit for production detection and all development grants. Arrays are exact. */
-  grant?: 'none' | GrantType[];
+  /**
+   * Omit for automatic detection in builds and all supported grants in development.
+   * A synchronous callback receives those defaults and returns the final list or 'none'.
+   * @example grant: (grants) => [...grants, 'GM_notification']
+   */
+  grant?: GrantValue | ((grants: Grant[]) => GrantValue);
   /**
    * @default package.json.name??'user'
    * @default {...{'':package.json.name??'user'},...name} // if name is object
@@ -124,7 +132,7 @@ export type MonkeyUserScript = GreasemonkeyUserScript &
 
 export async function renderMetadata(
   context: MonkeyContext,
-  grants: ReadonlySet<string>,
+  grants: readonly string[],
   target: MetadataContext['target'],
   additional: MetadataEntry[] = [],
 ): Promise<string> {

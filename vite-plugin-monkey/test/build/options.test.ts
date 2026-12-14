@@ -195,7 +195,7 @@ test.for([false, true])(
   },
 );
 
-test('dynamic API lookup requires explicit permissions', async ({
+test('dynamic API lookup requires an array or callback', async ({
   project,
 }) => {
   await project.write({
@@ -207,6 +207,80 @@ test('dynamic API lookup requires explicit permissions', async ({
     userscript: { grant: ['GM.getValue'] },
   });
   assert.match(result.code, /@grant\s+GM.getValue/);
+});
+test('grant callbacks can supplement static detection for dynamic access and filter grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import { GM, GM_setValue, unsafeWindow, userWindow } from '$';
+      GM_setValue('key', GM[globalThis.method]('key'));
+      globalThis.result = [unsafeWindow, userWindow[globalThis.key]];`,
+  });
+  const script = await project.buildScript({
+    userscript: {
+      grant(grants) {
+        assert.deepEqual(grants.sort(), ['GM_setValue', 'unsafeWindow']);
+        return [
+          ...grants.filter((name) => name !== 'unsafeWindow'),
+          'GM.getValue',
+          'GM_setValue',
+        ];
+      },
+    },
+  });
+  assert.deepEqual(
+    [...script.code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
+    ['GM.getValue', 'GM_setValue'],
+  );
+});
+
+test('grant callbacks omit resources removed by tree shaking', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': "if (false) import('remote'); globalThis.loaded = true;",
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      remote: { url: 'https://example.test/data.txt', loader: 'raw' },
+    },
+    userscript: { grant: (grants) => (grants.length ? grants : 'none') },
+  });
+  assert.match(script.code, /@grant\s+none/);
+  assert.doesNotMatch(script.code, /@resource|GM_getResourceText/);
+});
+
+test('grant callbacks cannot remove required resource permissions', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import data from 'remote';
+      globalThis.data = data;
+      globalThis.load = () => import('lib');`,
+  });
+  const options = {
+    externalResources: {
+      remote: { url: 'https://example.test/data.png', loader: 'url' as const },
+    },
+    externalImports: {
+      lib: { url: 'https://example.test/lib.js', resource: true },
+    },
+  };
+  for (const missing of ['GM_getResourceURL', 'GM_getResourceText']) {
+    await assert.rejects(
+      project.buildScript({
+        ...options,
+        userscript: {
+          grant(grants) {
+            assert.ok(grants.includes('GM_getResourceURL'));
+            assert.ok(grants.includes('GM_getResourceText'));
+            return grants.filter((name) => name !== missing);
+          },
+        },
+      }),
+      new RegExp('userscript.grant callback must include ' + missing),
+    );
+  }
 });
 test.for([false, true])(
   'literal API lookup is detected with minify=%s',

@@ -4,7 +4,26 @@ import createStyle from './fixture.css?style';
 expectTypeOf(createStyle).toEqualTypeOf<() => HTMLStyleElement>();
 monkey({ entry: 'main.ts', userscript: { grant: ['GM_getValue'] } });
 monkey({ entry: 'main.ts', userscript: { grant: 'none' } });
-// @ts-expect-error grant accepts an array or none, not a single API name
+monkey({
+  entry: 'main.ts',
+  userscript: {
+    grant(grants) {
+      expectTypeOf(grants).toEqualTypeOf<Grant[]>();
+      return grants.length ? [...grants, 'GM_notification'] : 'none';
+    },
+  },
+});
+monkey({
+  entry: 'main.ts',
+  userscript: { grant: (grants) => [...grants, 'GM_getValue'] },
+});
+// @ts-expect-error a grant callback must return a value
+monkey({ entry: 'main.ts', userscript: { grant: () => undefined } });
+// @ts-expect-error callbacks are synchronous
+monkey({ entry: 'main.ts', userscript: { grant: async () => [] } });
+// @ts-expect-error only supported grants can be returned
+monkey({ entry: 'main.ts', userscript: { grant: () => ['invalid'] } });
+// @ts-expect-error grant does not accept a single API name
 monkey({ entry: 'main.ts', userscript: { grant: 'GM_getValue' } });
 // @ts-expect-error permissions was removed
 monkey({ entry: 'main.ts', permissions: { mode: 'detect' } });
@@ -13,7 +32,7 @@ monkey({ entry: 'main.ts', dev: { grant: [] } });
 // @ts-expect-error dynamic metadata belongs in the outer Vite configuration
 monkey({ entry: 'main.ts', userscript: () => ({ name: 'Dynamic' }) });
 import monkey from '../../src/node/index.ts';
-import type { MonkeyOptions } from '../../src/node/index.ts';
+import type { Grant, MonkeyOptions } from '../../src/node/index.ts';
 import type { NativeGlobalsSource } from '../../src/node/index.ts';
 expectTypeOf<NativeGlobalsSource>().toEqualTypeOf<'iframe' | 'polyfill'>();
 monkey({ entry: 'main.ts', nativeGlobals: ['Map', 'XMLHttpRequest'] });

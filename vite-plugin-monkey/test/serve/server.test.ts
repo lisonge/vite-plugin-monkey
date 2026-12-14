@@ -2,6 +2,34 @@ import monkey from '../../src/node/index.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from '../support/fixture.ts';
+import { grantNames } from '../../src/node/permissions/names.ts';
+
+test('grant callbacks receive fresh copies of all supported development grants', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': 'globalThis.answer = 42;' });
+  const expected = [...grantNames];
+  const { origin } = await project.serve({
+    userscript: {
+      grant(grants) {
+        assert.deepEqual(grants, expected);
+        grants.length = 0;
+        grants.push('GM_getValue');
+        return grants;
+      },
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await fetch(origin + '/__monkey-install.user.js');
+    assert.equal(response.status, 200);
+    const code = await response.text();
+    assert.deepEqual(
+      [...code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
+      ['GM_getValue'],
+    );
+  }
+});
+
 test('transforms development metadata after applying the name prefix', async ({
   project,
 }) => {

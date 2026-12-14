@@ -9,7 +9,7 @@ GM_setValue('count', value + 1);
 
 `$` 模块适用于开发模式和生产。userWindow 对应用户脚本沙箱，unsafeWindow 对应宿主页面。在 `tsconfig.json` 中配置 `"types": ["vite/client", "vite-plugin-monkey/client"]` 加载 `$` 的声明，`$` 导入由插件解析。`vite-plugin-monkey/client` 仅用于类型声明，不能作为运行时导入。GM API 不再挂载到页面 window。
 
-省略 userscript.grant 时生产自动检测、开发开放全部支持的权限；动态调用使用 userscript.grant 数组指定完整列表。none 输出 @grant none，[] 不输出 grant。
+省略 [`userscript.grant`](./configuration#grants) 时，生产自动检测，开发申请全部支持的权限。使用 `GM[key]` 等动态调用时，可通过 `grant: (grants) => [...grants, 'GM.getValue']` 补充权限，也可用数组指定完整列表。`'none'` 输出 `@grant none`，`[]` 不输出 `@grant`。
 
 ```ts
 import AutoImport from 'unplugin-auto-import/vite';

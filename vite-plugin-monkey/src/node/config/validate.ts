@@ -1,5 +1,5 @@
 import type { MonkeyOptions, ResourceLoader, Userscript } from './types.ts';
-import { grantNames } from '../permissions/names.ts';
+import { isGrantValue } from '../metadata/grants.ts';
 import { fields } from '../metadata/schema.ts';
 import { validateNativeGlobals } from '../native-globals/config.ts';
 export const keys = (value: unknown, allowed: string[], name: string) => {
@@ -38,12 +38,11 @@ export function validateUserscript(userscript: Userscript) {
   const grant = userscript.grant;
   if (
     grant !== undefined &&
-    grant !== 'none' &&
-    (!Array.isArray(grant) ||
-      grant.some((value) => !grantNames.includes(value)))
+    typeof grant !== 'function' &&
+    !isGrantValue(grant)
   )
     throw new Error(
-      '[plugin-monkey] userscript.grant must be none or an array of supported grant names',
+      '[plugin-monkey] userscript.grant must be none, an array of supported grant names or a function',
     );
   for (const key of Object.keys(userscript))
     if (!Object.hasOwn(fields, key))

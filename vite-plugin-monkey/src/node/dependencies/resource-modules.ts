@@ -1,3 +1,4 @@
+import type { ResourceLoader } from '../config/types.ts';
 import { getCssModuleCode } from '../runtime/css.ts';
 export const loaderModuleCode = (
   inject: import('../config/resolved.ts').NormalizedConfig['cssInject'],
@@ -14,48 +15,45 @@ export const urlLoader = (name, type) => {
   );
 };
 `;
-export const loaderModId = 'virtual:monkey-resources';
-export const virtualloaderModId = '\0' + loaderModId;
+const loaderModId = 'virtual:monkey-resources';
+export const resolvedLoaderId = '\0' + loaderModId;
 
-export const getExportModuleCode = (
-  name: string,
+export const resourceModuleCode = (
+  loader: ResourceLoader,
   dynamic: boolean,
-  params: unknown[],
+  resourceName: string,
+  mimeType: string,
 ): string => {
-  const expression = `${name}(${params.map((v) => JSON.stringify(v)).join(',')})`;
+  const name = loader + 'Loader';
+  const expression = `${name}(${JSON.stringify(resourceName)},${JSON.stringify(mimeType)})`;
   return [
     `import {${name}} from '${loaderModId}'`,
     dynamic
       ? `let cache; export const _ = () => cache ??= Promise.resolve().then(() => ${expression}).then(value => ({default: value}))`
-      : `export const _ = ${expression}`,
-    'export default _',
+      : `const _ = ${expression}; export { _ as default }`,
   ].join(';');
 };
 
 const resPrefix = 'virtual:monkey-resource:';
 const resDynamicPrefix = 'virtual:monkey-resource-lazy:';
-export const isRawResId = (id: string): boolean => {
-  return id.startsWith(resPrefix) || id.startsWith(resDynamicPrefix);
-};
-export const getValueResId = (value: string, dynamic = false): string => {
+export function resourceId(value: string, dynamic = false) {
   return (dynamic ? resDynamicPrefix : resPrefix) + encodeURIComponent(value);
-};
-export const getVirtualResId = (id: string): string => {
-  // append end \0 or encodeURIComponent to prevent handler that other plugin, such as css plugin
-  return '\0' + id + '\0';
-};
+}
 
-export const getResNameTuple = (
-  id: string,
-): [name: string, dynamic: boolean] | undefined => {
-  if (id.startsWith('\0') && id.endsWith('\0')) {
-    if (id.startsWith(resDynamicPrefix, 1)) {
-      return [
-        decodeURIComponent(id.slice(resDynamicPrefix.length + 1, -1)),
-        true,
-      ];
-    } else if (id.startsWith(resPrefix, 1)) {
-      return [decodeURIComponent(id.slice(resPrefix.length + 1, -1)), false];
-    }
-  }
-};
+export function resolveResourceId(id: string) {
+  if (id === loaderModId) return resolvedLoaderId;
+  // Keep resource extensions out of Vite's CSS and asset loaders.
+  if (id.startsWith(resPrefix) || id.startsWith(resDynamicPrefix))
+    return '\0' + id + '\0';
+}
+
+export function parseResourceId(id: string) {
+  if (!id.startsWith('\0') || !id.endsWith('\0')) return;
+  const dynamic = id.startsWith(resDynamicPrefix, 1);
+  if (!dynamic && !id.startsWith(resPrefix, 1)) return;
+  const prefix = dynamic ? resDynamicPrefix : resPrefix;
+  return {
+    importName: decodeURIComponent(id.slice(prefix.length + 1, -1)),
+    dynamic,
+  };
+}

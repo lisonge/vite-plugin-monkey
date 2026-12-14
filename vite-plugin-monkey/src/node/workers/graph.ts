@@ -5,6 +5,7 @@ export interface WorkerFile {
   resource?: string;
 }
 interface WorkerResources {
+  assetName: string;
   imports?: string[];
   /** Inline asset sources are Base64-encoded bytes. */
   assets: Record<string, WorkerFile & { mime: string }>;
@@ -14,13 +15,11 @@ export type WorkerDefinition = WorkerResources &
     | {
         code: WorkerFile;
         native: true;
-        assetName: string;
         staticImports?: Record<string, string>;
         bindings?: string;
       }
     | {
         registerName: string;
-        assetName: string;
         importName?: string;
         entry: string;
         /** Inline module sources are JavaScript text. */

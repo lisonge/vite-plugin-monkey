@@ -1,9 +1,12 @@
-import { createApiResolver, visitPatternIdentifiers } from './bindings.ts';
-import { Visitor, type ESTree } from 'vite';
+import { createApiResolver } from './resolve.ts';
+import { visitReferences } from '../ast/references.ts';
+import type { ESTree } from 'vite';
 import type { Rolldown } from 'vite';
 import { grantNames, gmApiNames } from './names.ts';
 import path from 'node:path';
 
+// An escaped spelling can hide any API name. Imports can also alias another chunk's API.
+const apiPattern = /GM|[wW]indow|\\/;
 const identifiers = new Set<string>(
   grantNames.filter((name) => !name.includes('.')),
 );
@@ -28,8 +31,13 @@ export const collectGrant = (
     // https://github.com/lisonge/vite-plugin-monkey/issues/166
     for (const { code } of Object.values(chunk.modules))
       if (code) codes.set(code, { filename });
-    const ast = parse(chunk.code);
-    codes.set(chunk.code, { filename, ast });
+    const { code } = chunk;
+    const ast =
+      code.includes('export') && apiPattern.test(code)
+        ? parse(code)
+        : undefined;
+    codes.set(code, { filename, ast });
+    if (!ast) continue;
     // Preserve the identity of guarded $ exports when Vite puts them in a separate chunk.
     const declarations = ast.body.filter(
       (node) => node.type === 'ExportNamedDeclaration',
@@ -50,11 +58,17 @@ export const collectGrant = (
           );
       }
     }
-    exportedApis.set(filename, exports);
+    if (exports.size) exportedApis.set(filename, exports);
   }
   const usedGm = new Set<string>();
-  for (const [code, { filename, ast = parse(code) }] of codes) {
-    if (!code.trim()) continue;
+  for (const [code, { filename, ast: parsed }] of codes) {
+    if (
+      !parsed &&
+      !apiPattern.test(code) &&
+      !(exportedApis.size && code.includes('import'))
+    )
+      continue;
+    const ast = parsed ?? parse(code);
     const { resolve: resolveApi, declarations: ignoredIdentifiers } =
       createApiResolver(ast, (source, name) => {
         const target = source.startsWith('.')
@@ -64,48 +78,9 @@ export const collectGrant = (
           : source;
         return exportedApis.get(target)?.get(name);
       });
-    const ignorePattern = (node: ESTree.Node) =>
-      visitPatternIdentifiers(node, (identifier) =>
-        ignoredIdentifiers.add(identifier),
-      );
-    const ignoreKey = (node: { computed: boolean; key: ESTree.Node }) => {
-      if (!node.computed) ignoredIdentifiers.add(node.key);
-    };
-    new Visitor({
-      AssignmentExpression(node) {
-        ignorePattern(node.left);
-      },
-      AssignmentPattern(node) {
-        ignorePattern(node.left);
-      },
-      ImportSpecifier(node) {
-        ignoredIdentifiers.add(node.local);
-        ignoredIdentifiers.add(node.imported);
-      },
-      ExportSpecifier(node) {
-        ignoredIdentifiers.add(node.local);
-        ignoredIdentifiers.add(node.exported);
-      },
-      Property(node) {
-        if (node.key !== node.value) ignoreKey(node);
-      },
-      MethodDefinition: ignoreKey,
-      PropertyDefinition: ignoreKey,
-      LabeledStatement(node) {
-        ignoredIdentifiers.add(node.label);
-      },
-      BreakStatement(node) {
-        if (node.label) ignoredIdentifiers.add(node.label);
-      },
-      ContinueStatement(node) {
-        if (node.label) ignoredIdentifiers.add(node.label);
-      },
-      MetaProperty(node) {
-        ignoredIdentifiers.add(node.meta);
-        ignoredIdentifiers.add(node.property);
-      },
-      MemberExpression(node) {
-        if (!node.computed) ignoredIdentifiers.add(node.property);
+    visitReferences(ast, ignoredIdentifiers, {
+      readsOnly: true,
+      member(node) {
         const object = resolveApi(node.object);
         if (!object) return;
         const property =
@@ -131,14 +106,11 @@ export const collectGrant = (
         const name = namespace + '.' + property;
         if (members.has(name)) usedGm.add(name);
       },
-      Identifier(node) {
-        // only one layer
-        if (!ignoredIdentifiers.has(node)) {
-          const name = resolveApi(node);
-          if (name && identifiers.has(name)) usedGm.add(name);
-        }
+      identifier(node) {
+        const name = resolveApi(node);
+        if (name && identifiers.has(name)) usedGm.add(name);
       },
-    }).visit(ast);
+    });
     if (usedGm.size === grantNames.length) break;
   }
   return usedGm;

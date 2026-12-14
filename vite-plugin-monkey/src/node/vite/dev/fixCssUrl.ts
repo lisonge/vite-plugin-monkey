@@ -1,3 +1,4 @@
+import { requestQuery, isStyleRequest } from '../shared/requests.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import postcss from 'postcss';
@@ -16,13 +17,8 @@ export const fixCssUrlFactory = (): Plugin => {
       config = value;
     },
     async transform(code, id) {
-      if (
-        !/\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)|[?&]type=style(?:&|$)/.test(
-          id,
-        )
-      )
-        return;
-      const query = new URLSearchParams(id.split('?')[1]);
+      if (!isStyleRequest(id)) return;
+      const query = requestQuery(id);
       if (query.has('raw') || query.has('url')) return;
       const root = postcss.parse(code, { from: id });
       const tasks: Promise<void>[] = [];

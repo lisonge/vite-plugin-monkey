@@ -1,3 +1,5 @@
+import { registerBuildResource } from '../assets/resources.ts';
+import { parseResourceId } from '../dependencies/resource-modules.ts';
 import type { ResolvedConfig, Rolldown } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import {
@@ -22,11 +24,7 @@ export async function prepareBuild(
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
-  const workerFeatures = await finalizeWorkers(plugin, context, bundle, config);
-  for (const chunk of Object.values(bundle)) {
-    if (chunk.type === 'chunk')
-      chunk.code = replaceAssetMarkers(plugin, chunk.code, context, bundle);
-  }
+  const workerFeatures = await finalizeWorkers(context, bundle, config);
   const entryDependencies: string[] = [];
   const chunks: Rolldown.OutputChunk[] = [];
   const outputModules = new Map<
@@ -35,6 +33,14 @@ export async function prepareBuild(
   >();
   for (const [key, chunk] of Object.entries(bundle)) {
     if (chunk.type !== 'chunk') continue;
+    chunk.code = replaceAssetMarkers(plugin, chunk.code, context, bundle);
+    for (const id of chunk.moduleIds) {
+      if (parseResourceId(id))
+        registerBuildResource(
+          context,
+          plugin.getModuleInfo(id)!.meta.monkeyResource,
+        );
+    }
     outputModules.set(chunk.fileName, { key, chunk });
     if (chunk.facadeModuleId !== polyfillId) chunks.push(chunk);
     if (chunk.isEntry && chunk.facadeModuleId === polyfillId)
@@ -47,7 +53,7 @@ export async function prepareBuild(
         item.type !== 'asset' ||
         !name.endsWith('.css') ||
         (context.config.assetPublicPath &&
-          context.state.collectResource['asset:' + name])
+          context.state.resources['asset:' + name])
       )
         return [];
       delete bundle[name];
@@ -60,7 +66,7 @@ export async function prepareBuild(
   const cssInjection = cssCode
     ? `_css(${assetStringExpression(' ' + cssCode + ' ', context, bundle)});`
     : '';
-  if (cssCode || chunks.some((chunk) => chunk.code.includes(cssModuleId)))
+  if (cssCode || chunks.some((chunk) => chunk.imports.includes(cssModuleId)))
     virtualModules.set(cssModuleId, getCssModuleCode(context.config.cssInject));
   if (cssCode)
     virtualModules.set(

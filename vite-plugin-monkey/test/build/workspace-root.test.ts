@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from '../support/fixture.ts';
 import { resolveConfig } from 'vite';
 import monkey, { npmCdn } from '../../src/node/index.ts';
-import { createContext } from '../../src/node/config/context.ts';
+import { createContext } from '../support/metadata.ts';
 test('resolves project data and modules from Vite root', async ({
   project,
 }) => {

@@ -1,42 +1,27 @@
-import type { GlobalDependency, PackageContext } from '../config/types.ts';
-import type { PackageResolver } from '../utils/pkg.ts';
-import { getNpmCdnPath } from '../npm-cdn.ts';
+import { normalizePath, type Rolldown } from 'vite';
+import type { NormalizedConfig } from '../config/resolved.ts';
+import { resolveDependency } from './resolve.ts';
+import { createPackageResolver } from '../utils/pkg.ts';
 
-export function getGlobalBindings(
-  externalGlobals: Readonly<Record<string, GlobalDependency>>,
+export async function resolveGlobals(
+  plugin: Rolldown.PluginContext,
+  { externalGlobals, entry }: NormalizedConfig,
 ) {
-  return Object.fromEntries(
-    Object.entries(externalGlobals).map(([name, dependency]) => [
-      name,
-      dependency.global,
-    ]),
-  );
-}
-
-export async function collectRequireUrls(
-  externalGlobals: Readonly<Record<string, GlobalDependency>>,
-  used: ReadonlySet<string>,
-  resolvePackage: PackageResolver,
-) {
-  const urls: string[] = [];
-  for (const [moduleName, external] of Object.entries(externalGlobals)) {
-    if (!used.has(moduleName)) continue;
-    const packages = new Map<string | undefined, PackageContext>();
-    for (const url of Array.isArray(external.url)
-      ? external.url
-      : [external.url]) {
-      if (typeof url === 'string') {
-        urls.push(url);
-        continue;
-      }
-      const path = getNpmCdnPath(url);
-      let pkg = packages.get(path);
-      if (!pkg) {
-        pkg = await resolvePackage(moduleName, path);
-        packages.set(path, pkg);
-      }
-      urls.push(await url(pkg));
+  const bindings: Record<string, string> = Object.create(null);
+  const requireUrls: string[] = [];
+  const dependencies = Object.entries(externalGlobals);
+  if (dependencies.length) {
+    const used = new Set(Array.from(plugin.getModuleIds(), normalizePath));
+    const resolvePackage = createPackageResolver(plugin.environment, entry);
+    for (const [name, { global, url }] of dependencies) {
+      if (!used.has(name)) continue;
+      bindings[name] = global;
+      const packages = new Map();
+      for (const item of Array.isArray(url) ? url : [url])
+        requireUrls.push(
+          (await resolveDependency(resolvePackage, name, item, packages)).url,
+        );
     }
   }
-  return urls;
+  return { bindings, requireUrls };
 }

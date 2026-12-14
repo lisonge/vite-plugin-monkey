@@ -1,6 +1,7 @@
 import MagicString from 'magic-string';
-import { Visitor, type ESTree } from 'vite';
-import { createScopes } from '../permissions/bindings.ts';
+import type { ESTree } from 'vite';
+import { visitReferences } from '../ast/references.ts';
+import { createScopes } from '../ast/scopes.ts';
 import { gmNamespaceKeys } from '../permissions/names.ts';
 import { nativeGlobalsId } from './config.ts';
 
@@ -19,48 +20,11 @@ export function referencedGlobals(
   const { getBinding, declarations: ignored } = createScopes(ast);
   const candidates = new Set(names);
   const used = new Set<string>();
-  const ignoreKey = (node: { computed: boolean; key: ESTree.Node }) => {
-    if (!node.computed) ignored.add(node.key);
-  };
-  new Visitor({
-    Identifier(node) {
-      if (candidates.has(node.name) && !ignored.has(node) && !getBinding(node))
-        used.add(node.name);
+  visitReferences(ast, ignored, {
+    identifier(node) {
+      if (candidates.has(node.name) && !getBinding(node)) used.add(node.name);
     },
-    MemberExpression(node) {
-      if (!node.computed) ignored.add(node.property);
-    },
-    Property(node) {
-      if (!node.shorthand) ignoreKey(node);
-    },
-    MethodDefinition: ignoreKey,
-    PropertyDefinition: ignoreKey,
-    ImportSpecifier(node) {
-      ignored.add(node.imported);
-    },
-    ExportNamedDeclaration(node) {
-      for (const specifier of node.specifiers) {
-        ignored.add(specifier.exported);
-        if (node.source) ignored.add(specifier.local);
-      }
-    },
-    ExportAllDeclaration(node) {
-      if (node.exported) ignored.add(node.exported);
-    },
-    LabeledStatement(node) {
-      ignored.add(node.label);
-    },
-    BreakStatement(node) {
-      if (node.label) ignored.add(node.label);
-    },
-    ContinueStatement(node) {
-      if (node.label) ignored.add(node.label);
-    },
-    MetaProperty(node) {
-      ignored.add(node.meta);
-      ignored.add(node.property);
-    },
-  }).visit(ast);
+  });
   return used;
 }
 

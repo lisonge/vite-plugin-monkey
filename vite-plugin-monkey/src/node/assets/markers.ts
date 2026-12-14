@@ -1,4 +1,4 @@
-import { staticString } from '../utils/imports.ts';
+import { staticString } from '../ast/imports.ts';
 import MagicString from 'magic-string';
 import { Visitor } from 'vite';
 import type { ESTree, Rolldown } from 'vite';

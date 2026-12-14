@@ -4,6 +4,52 @@ import { npmCdn } from '../../src/node/index.ts';
 import type { PackageContext } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
 
+test('resource re-exports use only the mapped default export', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js':
+      "import { data, ns } from './barrel.js'; globalThis.result = [data, Object.keys(ns)];",
+    'barrel.js':
+      "export { default as data } from 'pkg'; export * as ns from 'pkg';",
+    'node_modules/pkg/package.json': '{"name":"pkg","main":"index.js"}',
+    'node_modules/pkg/index.js': 'export default "local";',
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      pkg: { loader: 'raw', url: 'https://example.test/data' },
+    },
+  });
+  const sandbox = vm.createContext({ GM_getResourceText: () => 'remote' });
+  vm.runInContext(script.code, sandbox);
+  assert.equal(sandbox.result[0], 'remote');
+  assert.deepEqual(Array.from(sandbox.result[1]), ['default']);
+  assert.match(script.code, /@resource\s+resource:pkg\s/);
+});
+
+test('static and dynamic imports resolve the same resource URL once per build', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js':
+      "import data from 'pkg'; globalThis.result = data; globalThis.load = () => import('pkg');",
+    'node_modules/pkg/package.json':
+      '{"name":"pkg","version":"1.0.0","main":"index.js"}',
+    'node_modules/pkg/index.js': 'export default 1;',
+  });
+  let calls = 0;
+  const script = await project.buildScript({
+    externalResources: {
+      pkg: { loader: 'raw', url: () => 'https://example.test/' + ++calls },
+    },
+  });
+  assert.equal(calls, 1);
+  assert.match(
+    script.code,
+    /@resource\s+resource:pkg\s+https:\/\/example.test\/1/,
+  );
+});
+
 test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
   'extensionless resource imports infer loaders and file MIME: %s',
   async (mode, { project }) => {

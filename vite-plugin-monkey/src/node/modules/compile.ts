@@ -1,7 +1,11 @@
 import path from 'node:path';
-import { analyzeModule, transformModule } from './transform.ts';
-import { isNativeImport } from '../utils/imports.ts';
 import {
+  analyzeModule,
+  transformModule,
+  type ModuleSource,
+} from './transform.ts';
+import {
+  isNativeImport,
   isResourceImport,
   resourceImportData,
 } from '../dependencies/import-resource-id.ts';
@@ -20,7 +24,7 @@ interface CompileOptions {
 
 /** Adapt Vite's emitted chunks to a closed registry with separate linking/execution. */
 export async function compileModules(
-  modules: ReadonlyMap<string, string>,
+  modules: ReadonlyMap<string, ModuleSource>,
   { register, externals = new Set(), aliases, strict = true }: CompileOptions,
 ) {
   const output: Record<string, string> = {};
@@ -38,7 +42,7 @@ export async function compileModules(
       return chunkModuleId(target);
     };
     const transformed = await transformModule(
-      analyzeModule(code, filename),
+      typeof code === 'string' ? analyzeModule(code, filename) : code,
       filename,
       true,
       (specifier) => aliases?.get(resolve(specifier)),

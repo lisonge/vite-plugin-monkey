@@ -1,5 +1,4 @@
 import { Visitor, type ESTree } from 'vite';
-import { isResourceImport } from '../dependencies/import-resource-id.ts';
 export const staticString = (source: ESTree.Node | undefined) => {
   const value =
     source?.type === 'Literal'
@@ -10,9 +9,6 @@ export const staticString = (source: ESTree.Node | undefined) => {
   return typeof value === 'string' ? value : undefined;
 };
 
-export const isNativeImport = (specifier: string | undefined) =>
-  specifier !== undefined &&
-  (/^https?:\/\//i.test(specifier) || isResourceImport(specifier));
 export interface ImportNodeItem {
   node:
     | ESTree.ImportExpression

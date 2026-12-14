@@ -5,12 +5,15 @@ import type { MonkeyContext } from '../config/context.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 import { assetMarker, registerAssetResource } from '../assets/resolve.ts';
 import { type WorkerBuildGraph } from './build.ts';
-import { chunkModuleId, compileModules } from '../modules/compile.ts';
-import { rewriteResourceImports } from '../dependencies/import-resources.ts';
-import { identifierSource } from '../modules/names.ts';
-import { minifyScript } from '../build/minify.ts';
+import { parseSync } from 'vite';
+import { collectNames } from '../modules/names.ts';
+import {
+  prepareWorkerModules,
+  createWorkerDefinition,
+  type PreparedWorker,
+} from './compile.ts';
 import { isImportMetaUrl } from '../assets/markers.ts';
-import { staticString } from '../utils/imports.ts';
+import { staticString } from '../ast/imports.ts';
 import type { WorkerRuntimeFeatures } from './runtime.ts';
 import {
   decodeWorkerGraph,
@@ -22,7 +25,6 @@ import {
 
 /** Collect only referenced Worker graphs, including graphs cached by Vite watch. */
 export async function finalizeWorkers(
-  pluginContext: Rolldown.PluginContext,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
@@ -31,8 +33,7 @@ export async function finalizeWorkers(
   const candidates = new Set<string>();
   const kept = new Set<string>();
   const definitions = new Map<string, WorkerDefinition>();
-  const prepared = new Map<string, Awaited<ReturnType<typeof prepare>>>();
-  const emittedModules = new Map<string, string>();
+  const prepared = new Map<string, PreparedWorker>();
   const remember = (graph: WorkerBuildGraph) => {
     graphs.set(graph.entry, graph);
     Object.keys(graph.chunks).forEach((name) => candidates.add(name));
@@ -43,55 +44,6 @@ export async function finalizeWorkers(
     const graph = decodeWorkerGraph(item.source);
     if (graph) remember(graph);
   }
-  async function prepare(graph: WorkerBuildGraph) {
-    const native = graph.strategy.kind === 'native';
-    const modules = native
-      ? graph.chunks
-      : await compileModules(new Map(Object.entries(graph.chunks)), {
-          register: graph.registerName,
-        });
-    const importName = getSafeIdentifier(
-      'importResource',
-      Object.values(modules).map(identifierSource).join('\n'),
-    );
-    const imports = new Set<string>();
-    const staticImports: Record<string, string> = {};
-    let bindings: string | undefined;
-    const finalModules: Record<string, string> = Object.fromEntries(
-      await Promise.all(
-        Object.entries(modules).map(async ([name, source]) => {
-          const rewritten = rewriteResourceImports(
-            source,
-            importName,
-            context,
-            'GM_getResourceURL',
-            native
-              ? (name) =>
-                  `__monkey-worker-import-${Buffer.from(name).toString('hex')}__`
-              : undefined,
-          );
-          rewritten.resources.forEach((name) => imports.add(name));
-          Object.assign(staticImports, rewritten.staticImports);
-          let sourceCode = rewritten.code;
-          if (native && rewritten.dynamic) {
-            bindings = '__monkey-worker-bindings__';
-            sourceCode = `import { importResource as ${importName} } from ${JSON.stringify(bindings)};\n${sourceCode}`;
-          }
-          const code = await minifyScript(sourceCode, config, native);
-          emittedModules.set(name, code);
-          return [name, code];
-        }),
-      ),
-    );
-    return {
-      native,
-      finalModules,
-      importName,
-      imports,
-      staticImports,
-      bindings,
-    };
-  }
   const definition = async (graph: WorkerBuildGraph, inline: boolean) => {
     const key = graph.entry + (inline ? ':inline' : ':resource');
     const existing = definitions.get(key);
@@ -99,62 +51,21 @@ export async function finalizeWorkers(
     remember(graph);
     let result = prepared.get(graph.entry);
     if (!result) {
-      result = await prepare(graph);
+      result = await prepareWorkerModules(graph, context, config);
       prepared.set(graph.entry, result);
     }
-    const {
-      native,
-      finalModules,
-      importName,
-      imports,
-      staticImports,
-      bindings,
-    } = result;
     const resource = (name: string) => {
       // Reuse asset registration, conflict checks and permission validation.
       const resourceName = registerAssetResource(name, context, bundle);
       kept.add(name);
       return resourceName;
     };
-    const files = Object.fromEntries(
-      Object.entries(finalModules).map(([name, source]) => [
-        chunkModuleId(name),
-        {
-          ...(context.config.assetPublicPath && !inline
-            ? { resource: resource(name) }
-            : { source }),
-        },
-      ]),
+    const value = createWorkerDefinition(
+      graph,
+      result,
+      inline,
+      context.config.assetPublicPath ? resource : undefined,
     );
-    const value: WorkerDefinition = {
-      ...(native
-        ? {
-            code: files[chunkModuleId(graph.entry)],
-            native: true as const,
-            assetName: graph.assetName,
-            ...(Object.keys(staticImports).length ? { staticImports } : {}),
-            ...(bindings ? { bindings } : {}),
-          }
-        : {
-            registerName: graph.registerName,
-            assetName: graph.assetName,
-            ...(imports.size ? { importName } : {}),
-            entry: chunkModuleId(graph.entry),
-            modules: files,
-          }),
-      ...(imports.size ? { imports: [...imports] } : {}),
-      assets: Object.fromEntries(
-        Object.entries(graph.assets).map(([name, file]) => [
-          name,
-          {
-            mime: file.mime,
-            ...(context.config.assetPublicPath
-              ? { resource: resource(name) }
-              : { source: Buffer.from(file.source).toString('base64') }),
-          },
-        ]),
-      ),
-    };
     definitions.set(key, value);
     return value;
   };
@@ -164,9 +75,10 @@ export async function finalizeWorkers(
     if (!code.includes('__monkey-worker-') && !code.includes('import.meta'))
       continue;
     const result = new MagicString(code);
+    const ast = parseSync('module.js', code, { sourceType: 'module' }).program;
     const createName = getSafeIdentifier(
       'createWorker',
-      identifierSource(code),
+      collectNames(code, ast).source,
     );
     let changed = false;
     const constructors: ESTree.NewExpression[] = [];
@@ -174,7 +86,7 @@ export async function finalizeWorkers(
       NewExpression(node) {
         constructors.push(node);
       },
-    }).visit(pluginContext.parse(code));
+    }).visit(ast);
     for (const node of constructors) {
       if (node.callee.type !== 'Identifier') continue;
       if (node.callee.name === 'SharedWorker') {
@@ -225,9 +137,11 @@ export async function finalizeWorkers(
         '[plugin-monkey] Worker URL escaped its constructor; use ?worker or new Worker(new URL(...))',
       );
   }
-  for (const [name, source] of emittedModules) {
-    const item = bundle[name];
-    if (kept.has(name) && item?.type === 'asset') item.source = source;
+  for (const { finalModules } of prepared.values()) {
+    for (const [name, source] of Object.entries(finalModules)) {
+      const item = bundle[name];
+      if (kept.has(name) && item?.type === 'asset') item.source = source;
+    }
   }
   for (const name of candidates) {
     const item = bundle[name];

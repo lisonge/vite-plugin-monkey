@@ -1,5 +1,5 @@
 import type { DependencyUrl, DependencyUrlResolver } from './config/types.ts';
-import { keys } from './config/validate.ts';
+import { assertKnownKeys } from './config/validate.ts';
 
 export interface NpmCdnOptions {
   /**
@@ -16,7 +16,7 @@ export const getNpmCdnPath = (url: DependencyUrl) =>
 
 function createNpmCdn(baseUrl: (name: string, version: string) => string) {
   function helper(options: NpmCdnOptions = {}): DependencyUrlResolver {
-    keys(options, ['path'], 'npmCdn');
+    assertKnownKeys(options, ['path'], 'npmCdn');
     const { path } = options;
     if (path !== undefined && typeof path !== 'string')
       throw new Error(

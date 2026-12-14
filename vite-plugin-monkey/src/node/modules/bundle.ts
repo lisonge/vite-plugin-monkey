@@ -3,16 +3,22 @@ import { createModuleRegistry } from './runtime.ts';
 import { namespaceExpression, namespaceFactory } from './globals.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 import { identifierSource, moduleIdentifiers } from './names.ts';
+import type { ModuleSource } from './transform.ts';
 
 export async function bundleModules(
-  sources: ReadonlyMap<string, string>,
+  sources: ReadonlyMap<string, ModuleSource>,
   entry: string,
   globals: Readonly<Record<string, string>>,
   aliases: ReadonlyMap<string, string> = new Map(),
 ) {
-  const reserved = [...sources.values(), ...Object.values(globals)]
-    .map(identifierSource)
-    .join('\n');
+  const reserved = [
+    ...Array.from(sources.values(), (source) =>
+      typeof source === 'string'
+        ? identifierSource(source)
+        : source.names.source,
+    ),
+    ...Object.values(globals).map(identifierSource),
+  ].join('\n');
   const registry = getSafeIdentifier(moduleIdentifiers.registry, reserved);
   const register = getSafeIdentifier(moduleIdentifiers.register, reserved, [
     registry,

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
 import { moduleRunnerTransform, parseSync, Visitor, type ESTree } from 'vite';
-import { moduleIdentifiers, moduleNames } from './names.ts';
-import { isNativeImport, staticString } from '../utils/imports.ts';
+import { moduleIdentifiers, moduleNames, collectNames } from './names.ts';
+import { isNativeImport } from '../dependencies/import-resource-id.ts';
+import { staticString } from '../ast/imports.ts';
 
 interface ImportBinding {
   namespace: boolean;
+  names: string[];
 }
+
+export type ModuleAnalysis = ReturnType<typeof analyzeModule>;
+export type ModuleSource = string | ModuleAnalysis;
 
 /** Inspect original syntax so generated import awaits never make a module async. */
 export function analyzeModule(code: string, filename = 'userscript.js') {
@@ -18,18 +23,22 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
     if (node.type.startsWith('Export')) needsRegistry = true;
     if (node.type !== 'ImportDeclaration') continue;
     const id = node.source.value;
-    const binding = imports.get(id) ?? { namespace: false };
-    binding.namespace ||= node.specifiers.some(
-      (specifier) =>
-        specifier.type !== 'ImportSpecifier' ||
-        (specifier.imported.type === 'Identifier'
-          ? specifier.imported.name
-          : specifier.imported.value) === 'default',
-    );
-    imports.set(id, binding);
-    for (const specifier of node.specifiers)
+    const binding: ImportBinding = imports.get(id) ?? {
+      namespace: false,
+      names: [],
+    };
+    for (const specifier of node.specifiers) {
       if (specifier.type !== 'ImportNamespaceSpecifier')
         importedNames.add(specifier.local.name);
+      if (specifier.type !== 'ImportSpecifier') binding.namespace = true;
+      else {
+        const key = specifier.imported;
+        const name = key.type === 'Identifier' ? key.name : key.value;
+        binding.names.push(name);
+        if (name === 'default') binding.namespace = true;
+      }
+    }
+    imports.set(id, binding);
   }
   let depth = 0;
   let asynchronous = false;
@@ -82,7 +91,14 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
         );
     },
   }).visit(ast);
-  return { code: source.toString(), imports, asynchronous, needsRegistry };
+  // Keep just the names and import facts needed later, not every chunk's AST.
+  const changed = source.hasChanged();
+  if (changed) code = source.toString();
+  const names = collectNames(
+    code,
+    changed ? parseSync(filename, code, { sourceType: 'module' }).program : ast,
+  );
+  return { code, names, imports, asynchronous, needsRegistry };
 }
 
 function isCall(node: ESTree.Node | null | undefined, name: string): boolean {
@@ -95,12 +111,12 @@ function isCall(node: ESTree.Node | null | undefined, name: string): boolean {
 
 /** The only adapter for Vite's generated module-runner protocol. */
 export async function transformModule(
-  analysis: ReturnType<typeof analyzeModule>,
+  analysis: ModuleAnalysis,
   filename = 'userscript.js',
   nativeLinkage = false,
   importAlias?: (specifier: string) => string | undefined,
 ) {
-  const names = moduleNames(analysis.code, importAlias);
+  const names = moduleNames(analysis.code, analysis.names, importAlias);
   const transformed = await moduleRunnerTransform(
     names.input,
     { mappings: '' },

@@ -1,9 +1,9 @@
-import { staticString } from '../utils/imports.ts';
+import { staticString } from '../ast/imports.ts';
 import { lookup } from 'mrmime';
 import type { Rolldown } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { createAssetMarker, rewriteAssetMarkers } from './markers.ts';
-import { registerResource } from './resources.ts';
+import { registerBuildResource } from './resources.ts';
 
 const marker = createAssetMarker('asset');
 export const assetMarker = marker.encode;
@@ -19,22 +19,16 @@ export function registerAssetResource(
     );
   if (bundle[name]?.type !== 'asset')
     throw new Error(`Missing external asset: ${name}`);
-  if (context.config.userscript.grant === 'none')
-    throw new Error(
-      'External assets require GM_getResourceURL; remove grant: none',
-    );
   const url = new URL(
     name.split('/').map(encodeURIComponent).join('/'),
     context.config.assetPublicPath,
   ).href;
   const resourceName = 'asset:' + name;
-  registerResource(
-    context.state.collectResource,
-    context.config.userscript.resource,
-    resourceName,
+  registerBuildResource(context, {
+    name: resourceName,
     url,
-  );
-  context.state.requiredGrants.add('GM_getResourceURL');
+    grant: 'GM_getResourceURL',
+  });
   return resourceName;
 }
 

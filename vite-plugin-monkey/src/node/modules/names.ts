@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import MagicString from 'magic-string';
-import { parseSync, Visitor } from 'vite';
+import { parseSync, Visitor, type ESTree } from 'vite';
 import { getSafeIdentifier, getUpperCaseName } from '../utils/code.ts';
 import { workerRuntimeId } from '../workers/graph.ts';
 import { nativeGlobalsBootstrapId } from '../native-globals/config.ts';
@@ -32,34 +32,42 @@ const reservedBindings = new Set(
   ),
 );
 
-export function inspectIdentifiers(code: string) {
-  const ast = parseSync('module.js', code, { sourceType: 'module' }).program;
+export function collectNames(code: string, ast: ESTree.Program) {
   const identifiers = new Set<string>();
-  const names: string[] = [];
+  const decoded: string[] = [];
+  const escaped = code.includes('\\');
   new Visitor({
     Identifier(node) {
       identifiers.add(node.name);
-      names.push(node.name);
+      if (escaped) decoded.push(node.name);
     },
     Literal(node) {
-      if (typeof node.value === 'string') names.push(node.value);
+      if (escaped && typeof node.value === 'string') decoded.push(node.value);
     },
   }).visit(ast);
-  return { ast, source: code + '\n' + names.join('\n'), identifiers };
+  return {
+    source: escaped ? code + '\n' + decoded.join('\n') : code,
+    identifiers,
+  };
 }
 
-/** Include decoded spellings so escaped identifiers cannot bypass name allocation. */
+/** Unescaped source already contains every spelling needed for collision checks. */
 export function identifierSource(code: string) {
-  return inspectIdentifiers(code).source;
+  if (!code.includes('\\')) return code;
+  return collectNames(
+    code,
+    parseSync('module.js', code, { sourceType: 'module' }).program,
+  ).source;
 }
 
 /** Vite hardcodes its helper prefix. Temporarily protect user spellings, then
  * rename generated helpers before restoring user code (including public names). */
 export function moduleNames(
   code: string,
+  names: ReturnType<typeof collectNames>,
   importAlias?: (specifier: string) => string | undefined,
 ) {
-  const { ast, source: reserved, identifiers } = inspectIdentifiers(code);
+  const { source: reserved, identifiers } = names;
   const allocated: string[] = [];
   const allocate = (base: string) => {
     const name = getSafeIdentifier(base, reserved, allocated);
@@ -83,6 +91,8 @@ export function moduleNames(
     output: string,
     restoreSpecifier = (value: string) => value,
   ) => {
+    if (!output.includes('__vite_ssr_import__')) return replaceHelpers(output);
+    const used = new Set([...identifiers, ...allocated, ...reservedBindings]);
     // Read Vite's generated import declarations, including re-exports, before
     // replacing references which may appear earlier than their declarations.
     for (const statement of parseSync('module.js', output, {
@@ -111,16 +121,14 @@ export function moduleNames(
         '_';
       if (/^[0-9]/.test(base)) base = '_' + base;
       // Package specifiers and longer identifiers are not binding collisions.
-      const name = getSafeIdentifier(
-        base,
-        new Set([...identifiers, ...allocated, ...reservedBindings]),
-        undefined,
-        true,
-      );
-      allocated.push(name);
+      const name = getSafeIdentifier(base, used, undefined, true);
+      used.add(name);
       replacements.set(declaration.id.name, name);
     }
-    return output.replace(
+    return replaceHelpers(output);
+  };
+  const replaceHelpers = (output: string) =>
+    output.replace(
       /\b__vite_ssr_(?:exports|import|dynamic_import|exportAll|exportName|import_meta|export_default|import_\d+)__\b/g,
       (original) => {
         const name = replacements.get(original);
@@ -128,7 +136,6 @@ export function moduleNames(
         return name;
       },
     );
-  };
   if (!reserved.includes(vitePrefix))
     return { input: code, restore: rename, helpers };
   const placeholder = getSafeIdentifier(
@@ -146,7 +153,7 @@ export function moduleNames(
       if (typeof node.value === 'string' && node.value.includes(vitePrefix))
         source.overwrite(node.start, node.end, JSON.stringify(node.value));
     },
-  }).visit(ast);
+  }).visit(parseSync('module.js', code, { sourceType: 'module' }).program);
   return {
     input: source.toString().replaceAll(vitePrefix, placeholder),
     restore: (output: string) =>

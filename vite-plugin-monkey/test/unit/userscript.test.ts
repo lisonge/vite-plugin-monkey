@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
-import { renderMetadata } from '../support/metadata.ts';
+import { createContext, renderMetadata } from '../support/metadata.ts';
 import type { AntifeatureType } from '../../src/node/metadata/tampermonkey.ts';
-import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
 const generate = async (
   root: string,
@@ -298,8 +297,8 @@ test('merges collected dependencies and sorts resources by name', async ({
     },
     root,
   );
-  option.state.collectRequireUrls.push('https://example.com/collected.js');
-  option.state.collectResource = {
+  option.state.requireUrls.push('https://example.com/collected.js');
+  option.state.resources = {
     zebra: 'https://example.com/new.txt',
     beta: 'https://example.com/b.txt',
   };

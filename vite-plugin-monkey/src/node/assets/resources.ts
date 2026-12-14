@@ -1,3 +1,19 @@
+import type { MonkeyContext } from '../config/context.ts';
+
+export interface BuildResource {
+  name: string;
+  url: string;
+  grant: 'GM_getResourceText' | 'GM_getResourceURL';
+}
+
+export function registerBuildResource(
+  { config, state }: MonkeyContext,
+  { name, url, grant }: BuildResource,
+) {
+  registerResource(state.resources, config.userscript.resource, name, url);
+  state.requiredGrants.add(grant);
+}
+
 /** Register into the internal null-prototype dictionary, checking declared URL conflicts. */
 export function registerResource(
   collected: Record<string, string>,

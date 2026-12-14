@@ -1,16 +1,15 @@
 import type { PluginFactory } from '../vite/types.ts';
 import MagicString from 'magic-string';
-import type { MonkeyContext } from '../config/context.ts';
 import { validateImportUrl } from '../config/validate.ts';
-import { getNpmCdnPath } from '../npm-cdn.ts';
-import { getProgramImportNodes } from '../utils/imports.ts';
-import { createPackageResolver, type PackageResolver } from '../utils/pkg.ts';
+import { getProgramImportNodes } from '../ast/imports.ts';
+import {
+  createDependencyResolver,
+  type DependencyResolver,
+} from './resolve.ts';
 import { isResourceImport, resourceImportId } from './import-resource-id.ts';
 
-export const externalImportsFactory: PluginFactory = (getContext) => {
-  let context: MonkeyContext;
-  let resolvePackage: PackageResolver;
-  const urls = new Map<string, Promise<string>>();
+export const externalImportsFactory: PluginFactory = (getConfig) => {
+  let resolveDependency: DependencyResolver | undefined;
   return {
     name: 'plugin-monkey:externalImports',
     apply: 'build',
@@ -18,49 +17,34 @@ export const externalImportsFactory: PluginFactory = (getContext) => {
     resolveId(id) {
       if (isResourceImport(id)) return { id, external: true };
     },
-    async configResolved(config) {
-      context = await getContext(config.root);
-    },
     buildStart() {
-      urls.clear();
-      resolvePackage = createPackageResolver(
-        this.environment,
-        context.config.entry,
-      );
+      const { entry, externalImports } = getConfig();
+      resolveDependency = Object.keys(externalImports).length
+        ? createDependencyResolver(this.environment, entry)
+        : undefined;
     },
     async transform(code) {
       if (
-        !Object.keys(context.config.externalImports).length ||
+        !resolveDependency ||
         (!code.includes('import') && !code.includes('export'))
       )
         return;
+      const { externalImports } = getConfig();
       const imports = getProgramImportNodes(this.parse(code), true).filter(
-        ({ value }) => Object.hasOwn(context.config.externalImports, value),
+        ({ value }) => Object.hasOwn(externalImports, value),
       );
       if (!imports.length) return;
       const result = new MagicString(code);
       for (const { node, value } of imports) {
-        let pending = urls.get(value);
-        if (!pending) {
-          const { url: dependency, resource } =
-            context.config.externalImports[value];
-          pending = (async () => {
-            let url: string;
-            if (typeof dependency === 'string') url = dependency;
-            else {
-              url = await dependency(
-                await resolvePackage(value, getNpmCdnPath(dependency)),
-              );
-              validateImportUrl(url);
-            }
-            return resource ? resourceImportId(value, url) : url;
-          })();
-          urls.set(value, pending);
-        }
+        const dependency = externalImports[value];
+        const { url } = await resolveDependency(value, dependency.url);
+        if (typeof dependency.url === 'function') validateImportUrl(url);
         result.update(
           node.source.start,
           node.source.end,
-          JSON.stringify(await pending),
+          JSON.stringify(
+            dependency.resource ? resourceImportId(value, url) : url,
+          ),
         );
       }
       return {

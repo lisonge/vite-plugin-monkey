@@ -6,7 +6,7 @@ Version 9 rejects unknown options without legacy aliases. Vite owns ports, HMR, 
 import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
-  userscript: { name: 'Example', match: ['https://songe.li/*'] },
+  userscript: { name: 'Example', match: ['https://www.google.com/*'] },
   devNamePrefix: '[dev] ',
   scriptFile: 'example.user.js',
   metaFile: true,
@@ -22,22 +22,22 @@ monkey({
 });
 ```
 
-| Option            | Contract                                                          |
-| ----------------- | ----------------------------------------------------------------- |
-| entry             | Required file relative to Vite root                               |
-| userscript        | Metadata object with optional grants (none, array or callback)    |
-| transformMetadata | Edit metadata entries or return a complete comment per output     |
-| devNamePrefix     | '[dev] ' by default; empty string disables it                     |
-| scriptFile        | Package name plus .user.js; scoped names use hyphens              |
-| metaFile          | Optional metadata file. Accepts a boolean, filename or callback   |
-| assetPublicPath   | Omit assetPublicPath to inline; set assetPublicPath for resources |
-| externalGlobals   | Production-only global libraries loaded with @require             |
-| externalResources | Production-only resources loaded with @resource                   |
-| externalImports   | Build-only static and dynamic import mappings to ESM URLs         |
-| cssInject         | Function or callable JS expression string. Defaults to GM_addStyle with a DOM fallback. |
-| autoImportGmApi | [Automatically import GM APIs from `$`](./gm-api#auto-import). Defaults to `false`. |
-| nativeGlobals | Names to inject when referenced without a local binding; default `[]` |
-| nativeGlobalsSource | `'iframe'` (default) or `'polyfill'` |
+| Option              | Contract                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| entry               | Required file relative to Vite root                                                     |
+| userscript          | Metadata object with optional grants (none, array or callback)                          |
+| transformMetadata   | Edit metadata entries or return a complete comment per output                           |
+| devNamePrefix       | '[dev] ' by default; empty string disables it                                           |
+| scriptFile          | Package name plus .user.js; scoped names use hyphens                                    |
+| metaFile            | Optional metadata file. Accepts a boolean, filename or callback                         |
+| assetPublicPath     | Omit assetPublicPath to inline; set assetPublicPath for resources                       |
+| externalGlobals     | Production-only global libraries loaded with @require                                   |
+| externalResources   | Production-only resources loaded with @resource                                         |
+| externalImports     | Build-only static and dynamic import mappings to ESM URLs                               |
+| cssInject           | Function or callable JS expression string. Defaults to GM_addStyle with a DOM fallback. |
+| autoImportGmApi     | [Automatically import GM APIs from `$`](./gm-api#auto-import). Defaults to `false`.     |
+| nativeGlobals       | Names to inject when referenced without a local binding; default `[]`                   |
+| nativeGlobalsSource | `'iframe'` (default) or `'polyfill'`                                                    |
 
 Output paths must remain inside outDir. Public option objects have named exported types.
 
@@ -112,7 +112,7 @@ export default defineConfig(({ command, mode }) => ({
       entry: 'src/main.ts',
       userscript: {
         description: command === 'serve' ? 'Development' : mode,
-        match: ['https://songe.li/*'],
+        match: ['https://www.google.com/*'],
       },
     }),
   ],
@@ -139,12 +139,12 @@ monkey({
 
 Each call receives an independent `MetadataEntry[]`. An entry is a tuple of unformatted strings `[key, ...values]`. Keys omit the `@` prefix and may repeat. Examples include `['noframes']`, `['name:zh-CN', '示例']` and `['resource', 'logo', url]`.
 
-| `target` | Output |
-| --- | --- |
-| `serve` | Development installer with `devNamePrefix` applied |
-| `build` | Full `.user.js` script |
-| `meta` | Separate metadata file when `metaFile` is enabled |
-| `local` | Watch installer written to disk with the local `@require` appended last |
+| `target` | Output                                                                  |
+| -------- | ----------------------------------------------------------------------- |
+| `serve`  | Development installer with `devNamePrefix` applied                      |
+| `build`  | Full `.user.js` script                                                  |
+| `meta`   | Separate metadata file when `metaFile` is enabled                       |
+| `local`  | Watch installer written to disk with the local `@require` appended last |
 
 The callback can be synchronous or asynchronous. It must return a `MetadataEntry[]` or a string. The plugin aligns entries in the returned order and adds the comment markers. For a custom string, include both `// ==UserScript==` and `// ==/UserScript==` yourself. Even after editing entries in place, use `return entries`.
 
@@ -167,10 +167,10 @@ The callback receives a copy of the default list. Its signature is `(grants: Gra
 
 You can also set either value directly. The same output rules apply to callback results and direct values.
 
-- An array supplies the final list. The plugin removes duplicates and sorts the grants. Return `grants.filter(...)` to remove detected grants. An empty array emits no `@grant` entries.
+- An array supplies the final list. The plugin removes duplicates and sorts the grants. Use `grants.filter(...)` to remove detected grants. Both explicit arrays and callback results must keep the grants the plugin needs to load resources, or the build fails. When no resource grants are required, an empty array emits no `@grant` entries.
 - `'none'` emits `@grant none`. Builds fail if the plugin detects APIs that need grants. Use `grant: (grants) => grants.length ? grants : 'none'` to emit `none` only when the list is empty.
 
-Dynamic access such as `GM[key]` or `userWindow[key]` fails automatic detection. Add the missing grants in the callback or provide a complete array. The callback must synchronously return a valid value and retain any grants the plugin needs to load resources.
+Dynamic access such as `GM[key]` or `userWindow[key]` fails automatic detection. Add the missing grants in the synchronous callback or provide a complete array.
 
 Reinstall the development script after changing its grants. There is no separate `dev.grant` option. You cannot set `grant` through `$extra`.
 

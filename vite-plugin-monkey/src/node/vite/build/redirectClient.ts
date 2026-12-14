@@ -15,21 +15,17 @@ export const redirectClientFactory = (): Plugin => {
       }
     },
     load(id) {
-      if (id == clientId) {
-        const identifiers = ['GM', ...gmIdentifiers, 'unsafeWindow'];
-        // https://github.com/evanw/esbuild/issues/2267#issuecomment-1138445856
-        const declarations = identifiers
-          .map((v) => {
-            return `var _${v} = /* @__PURE__ */ (() => typeof ${v} != "undefined" ? ${v} : undefined)();`;
-          })
-          .concat('var sandbox = /* @__PURE__ */ (() => window)();');
-        return (
-          declarations.join('\n') +
-          `\nexport {${identifiers
-            .map((v) => `  _${v} as ${v},`)
-            .join('\n')} sandbox as userWindow };`
-        );
-      }
+      if (id !== clientId) return;
+      const identifiers = ['GM', ...gmIdentifiers, 'unsafeWindow'];
+      // https://github.com/evanw/esbuild/issues/2267#issuecomment-1138445856
+      return [
+        ...identifiers.map(
+          (v) =>
+            `var _${v} = /* @__PURE__ */ (() => typeof ${v} != "undefined" ? ${v} : undefined)();`,
+        ),
+        'var sandbox = /* @__PURE__ */ (() => window)();',
+        `export {${identifiers.map((v) => `  _${v} as ${v},`).join('\n')} sandbox as userWindow };`,
+      ].join('\n');
     },
   };
 };

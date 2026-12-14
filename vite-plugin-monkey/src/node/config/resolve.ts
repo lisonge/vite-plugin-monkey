@@ -1,9 +1,5 @@
 import path from 'node:path';
-import {
-  resolveResourceLoader,
-  validateShape,
-  validateUserscript,
-} from './validate.ts';
+import { resolveResources, validateOptions } from './validate.ts';
 import { getProjectPkg } from '../utils/pkg.ts';
 import { resolveCssInject } from '../runtime/css.ts';
 import type { MonkeyOptions } from './types.ts';
@@ -27,7 +23,9 @@ function resolveMetaFile(
   if (metaFile === undefined || metaFile === false) return undefined;
   if (metaFile === true)
     return scriptFile.replace(/(?:\.user)?\.js$/, '') + '.meta.js';
-  if (typeof metaFile === 'string') return metaFile;
+  if (typeof metaFile === 'string' && metaFile) return metaFile;
+  if (typeof metaFile !== 'function')
+    throw new Error('[plugin-monkey] Invalid metaFile');
 
   const result = metaFile(scriptFile);
   if (typeof result !== 'string' || !result)
@@ -38,19 +36,10 @@ export async function normalizeConfig(
   input: MonkeyOptions,
   root: string,
 ): Promise<NormalizedConfig> {
-  validateShape(input);
+  validateOptions(input);
   const cssInject = resolveCssInject(input.cssInject);
-  const externalResources = Object.fromEntries(
-    Object.entries(input.externalResources ?? {}).map(([name, value]) => [
-      name,
-      { ...value, loader: resolveResourceLoader(name, value.loader) },
-    ]),
-  );
-  if (!input.entry || typeof input.entry !== 'string')
-    throw new Error('[plugin-monkey] entry must be a file path');
+  const externalResources = resolveResources(input.externalResources);
   const project = await getProjectPkg(root);
-  const userscript = input.userscript === undefined ? {} : input.userscript;
-  validateUserscript(userscript);
   let publicPath: string | undefined;
   if (input.assetPublicPath !== undefined) {
     const url = new URL(input.assetPublicPath);
@@ -81,7 +70,7 @@ export async function normalizeConfig(
     throw new Error('[plugin-monkey] metaFile must differ from scriptFile');
   return frozenCopy({
     entry: path.resolve(root, input.entry),
-    userscript,
+    userscript: input.userscript ?? {},
     transformMetadata: input.transformMetadata,
     project,
     devNamePrefix: input.devNamePrefix ?? '[dev] ',

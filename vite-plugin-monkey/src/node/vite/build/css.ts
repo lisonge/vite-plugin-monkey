@@ -1,97 +1,60 @@
 import type { PluginFactory } from '../types.ts';
 import MagicString from 'magic-string';
-import fs from 'node:fs/promises';
+import { existFile } from '../../utils/files.ts';
+import { styleExts, requestQuery } from '../shared/requests.ts';
 import type { Rolldown } from 'vite';
-import { getProgramImportNodes } from '../../utils/imports.ts';
+import { getProgramImportNodes } from '../../ast/imports.ts';
 import { getSafeIdentifier, getUpperCaseName } from '../../utils/code.ts';
-import type { MonkeyContext } from '../../config/context.ts';
 
 import { cssModuleId, getCssModuleCode } from '../../runtime/css.ts';
 
-// https://github.com/vitejs/vite/blob/main/packages/vite/src/node/constants.ts
-const styleExts = [
-  '.css',
-  '.less',
-  '.sass',
-  '.scss',
-  '.styl',
-  '.stylus',
-  '.pcss',
-  '.postcss',
-  '.sss',
-];
-const exludeModuleCssExts = styleExts.map((v) => '.module' + v);
-
-const appendInline = (value: string): string => {
-  return value + '?inline';
-};
-const exlcudeChars = ['\0', '?', '&'];
-const exlcudeModuleNames = [
-  // pluginContext.resolve() -> [plugin unocss:global:build:scan] [unocss] "uno.css" is being imported multiple times in different files
-  'uno.css',
-];
+const moduleExts = styleExts.map((ext) => '.module' + ext);
+const excluded = (id: string) =>
+  /[\0?&]/.test(id) || moduleExts.some((ext) => id.endsWith(ext));
 
 const staticCssIdSuffix = '.__monkey-css';
-// https://github.com/lisonge/vite-plugin-monkey/issues/249
-const staticCssTemplate = `
-import {0} from {1};
-import { _css } from '${cssModuleId}';
-{0} && _css({0});
-export default undefined;
-`.trimStart();
-
-export const cssFactory: PluginFactory = (getContext) => {
-  let context: MonkeyContext;
+export const cssFactory: PluginFactory = (getConfig) => {
   const resolveCssImport = async (
     pluginContext: Rolldown.TransformPluginContext,
     importer: string,
     value: string,
   ): Promise<string | undefined> => {
-    // exclude virtual modules, such as virtual:uno.css
-    if (value.startsWith('virtual:')) return;
-    if (exlcudeModuleNames.includes(value)) return;
-    if (exlcudeChars.some((c) => value.includes(c))) return;
-    if (exludeModuleCssExts.some((c) => value.endsWith(c))) return;
-    if (Object.hasOwn(context.config.externalResources, value)) return;
+    // Resolving uno.css here would trigger a second UnoCSS scan.
+    if (value.startsWith('virtual:') || value === 'uno.css' || excluded(value))
+      return;
+    if (Object.hasOwn(getConfig().externalResources, value)) return;
     const resolvedId = (await pluginContext.resolve(value, importer))?.id;
-    if (!resolvedId) return;
-    if (exlcudeChars.some((c) => resolvedId.includes(c))) return;
-    if (exludeModuleCssExts.some((c) => resolvedId.endsWith(c))) return;
-    if (!styleExts.some((e) => resolvedId.endsWith(e))) return;
-    // exclude not exist file, such as /project/src/__unocss.css
-    return fs
-      .access(resolvedId)
-      .then(() => resolvedId)
-      .catch(() => undefined);
+    if (
+      !resolvedId ||
+      excluded(resolvedId) ||
+      !styleExts.some((ext) => resolvedId.endsWith(ext))
+    )
+      return;
+    if (await existFile(resolvedId)) return resolvedId;
   };
   return {
     name: 'plugin-monkey:css',
     apply: 'build',
     enforce: 'post',
-    config: {
-      order: 'post',
-      async handler(config) {
-        context = await getContext(config.root);
-      },
-    },
     resolveId(source) {
       if (source === cssModuleId) return source;
       if (source.endsWith(staticCssIdSuffix)) return source;
     },
     load(id) {
-      if (id === cssModuleId) return getCssModuleCode(context.config.cssInject);
+      if (id === cssModuleId) return getCssModuleCode(getConfig().cssInject);
       // handle static css
       if (!id.endsWith(staticCssIdSuffix)) return;
       const staticId = id.slice(0, -staticCssIdSuffix.length);
-      return staticCssTemplate
-        .replaceAll(
-          '{0}',
-          getUpperCaseName(staticId.split('/').at(-1)) || 'css',
-        )
-        .replaceAll('{1}', JSON.stringify(appendInline(staticId)));
+      // https://github.com/lisonge/vite-plugin-monkey/issues/249
+      const name = getUpperCaseName(staticId.split('/').at(-1)) || 'css';
+      return `import ${name} from ${JSON.stringify(staticId + '?inline')};
+import { _css } from '${cssModuleId}';
+${name} && _css(${name});
+export default undefined;
+`;
     },
     async transform(code, id) {
-      if (new URLSearchParams(id.split('?')[1] || '').has('inline')) return;
+      if (requestQuery(id).has('inline')) return;
       if (!code.includes('import')) return;
       if (!styleExts.some((e) => code.includes(e))) return;
       const importedCssNodes = (
@@ -116,7 +79,7 @@ export const cssFactory: PluginFactory = (getContext) => {
       const nameCache: Record<string, string> = {};
       for (const n of importedCssNodes) {
         if (n.node.type === 'ImportExpression') {
-          const inlineCssId = appendInline(n.value);
+          const inlineCssId = n.value + '?inline';
           if (!nameCache[inlineCssId]) {
             const cssName = getSafeIdentifier(
               getUpperCaseName(n.value) || 'css',

@@ -14,11 +14,11 @@ import {
 } from '../../dev/paths.ts';
 import { attachDevRoutes } from '../../dev/routes.ts';
 import { installationMetadata } from '../../dev/scripts.ts';
-import type { MonkeyContext } from '../../config/context.ts';
+import { createContext, type MonkeyContext } from '../../config/context.ts';
 
 const metadataKey = Symbol.for('vite-plugin-monkey:dev-metadata');
 
-export const serverFactory: PluginFactory = (getContext) => {
+export const serverFactory: PluginFactory = (getConfig) => {
   let context: MonkeyContext;
   let bridge: DevBridge;
   return {
@@ -42,8 +42,8 @@ export const serverFactory: PluginFactory = (getContext) => {
     },
     config: {
       order: 'post',
-      async handler(userConfig) {
-        context = await getContext(userConfig.root);
+      handler(userConfig) {
+        context = createContext(getConfig());
         bridge = createDevBridge(context.config.entry);
         return {
           optimizeDeps: { exclude: ['$', configModuleId] },

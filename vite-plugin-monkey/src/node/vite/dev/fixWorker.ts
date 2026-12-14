@@ -1,3 +1,4 @@
+import { requestQuery } from '../shared/requests.ts';
 import type { Plugin } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
@@ -5,9 +6,8 @@ import MagicString from 'magic-string';
 const getWorkerConstructor = (
   id: string,
 ): 'Worker' | 'SharedWorker' | undefined => {
-  const queryIndex = id.indexOf('?');
-  if (queryIndex === -1) return;
-  const query = new URLSearchParams(id.slice(queryIndex + 1));
+  if (!id.includes('?')) return;
+  const query = requestQuery(id);
   if (query.has('url')) return;
   if (query.has('worker')) return 'Worker';
   if (query.has('sharedworker')) return 'SharedWorker';

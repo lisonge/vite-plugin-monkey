@@ -2,7 +2,6 @@ import type { PluginFactory } from './types.ts';
 import { buildBundleFactory } from './build/buildBundle.ts';
 import { configFactory } from './build/config.ts';
 import { cssFactory } from './build/css.ts';
-import { externalGlobalsFactory } from '../dependencies/globals-plugin.ts';
 import { externalResourceFactory } from '../dependencies/resources-plugin.ts';
 import { externalImportsFactory } from '../dependencies/imports-plugin.ts';
 import { fixAssetUrlFactory } from './dev/fixAssetUrl.ts';
@@ -18,32 +17,23 @@ import { virtualHtmlFactory } from './dev/virtualHtml.ts';
 import { workerFactory } from '../workers/worker-plugin.ts';
 import { nativeGlobalsFactory } from '../native-globals/plugin.ts';
 
-const developmentFactories: PluginFactory[] = [
+const factories: PluginFactory[] = [
+  configFactory,
   virtualHtmlFactory,
   fixClientFactory,
   fixAssetUrlFactory,
   fixCssUrlFactory,
   fixWorkerFactory,
   serverFactory,
-];
-
-const buildFactories: PluginFactory[] = [
+  previewFactory,
+  removePreloadFactory,
+  styleFactory,
   redirectClientFactory,
-  externalGlobalsFactory,
   externalImportsFactory,
   externalResourceFactory,
   cssFactory,
   workerFactory,
   buildBundleFactory,
-];
-
-const factories: PluginFactory[] = [
-  configFactory,
-  ...developmentFactories,
-  previewFactory,
-  removePreloadFactory,
-  styleFactory,
-  ...buildFactories,
   nativeGlobalsFactory,
 ];
 

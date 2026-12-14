@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 import { buildOutput, userScript } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
-import { createContext } from '../../src/node/config/context.ts';
+import { createContext } from '../support/metadata.ts';
 test('external assets retain bytes, metadata and runtime URL semantics', async ({
   project,
 }) => {
@@ -30,13 +30,13 @@ test('external assets retain bytes, metadata and runtime URL semantics', async (
     path.join(root, 'main.js'),
     `import wasm from './solver.wasm?url'; import init from './solver.wasm?init'; import './style.css'; globalThis.initialized = init(); globalThis.result = [wasm, new URL('./solver.wasm', import.meta.url)];`,
   );
-  const run = (assetsBaseUrl?: string) =>
+  const run = (assetPublicPath?: string) =>
     project.build({
       plugins: [
         monkey({
           entry: 'main.js',
           metaFile: true,
-          assetPublicPath: assetsBaseUrl ? assetsBaseUrl : undefined,
+          assetPublicPath,
         }),
       ],
     });
@@ -108,9 +108,9 @@ test('external assets retain bytes, metadata and runtime URL semantics', async (
     0,
   );
 });
-for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
+for (const assetPublicPath of [undefined, 'https://example.com/releases/v1/']) {
   test(
-    `bare WASM named imports initialize before use (${assetsBaseUrl ? 'external' : 'inline'})`,
+    `bare WASM named imports initialize before use (${assetPublicPath ? 'external' : 'inline'})`,
     { timeout: 10000 },
     async ({ project }) => {
       const { root } = project;
@@ -128,14 +128,14 @@ for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
         plugins: [
           monkey({
             entry: 'main.ts',
-            assetPublicPath: assetsBaseUrl ? assetsBaseUrl : undefined,
+            assetPublicPath,
           }),
         ],
       });
       const output = buildOutput(result);
       const script = userScript(result);
       const assets = output.filter((x) => x.type === 'asset');
-      assert.equal(assets.length, assetsBaseUrl ? 1 : 0);
+      assert.equal(assets.length, assetPublicPath ? 1 : 0);
       const calls: string[] = [];
       const completed = Promise.withResolvers<number>();
       const context = {
@@ -153,13 +153,13 @@ for (const assetsBaseUrl of [undefined, 'https://example.com/releases/v1/']) {
       };
       await vm.runInNewContext(script.code, context);
       assert.equal(await completed.promise, 42);
-      if (assetsBaseUrl) {
+      if (assetPublicPath) {
         assert.match(assets[0].fileName, /^answer-[^/]+\.wasm$/);
         assert.deepEqual(calls, ['asset:' + assets[0].fileName]);
         const resource = script.code.match(/@resource\s+(\S+)\s+(\S+)/);
         assert.ok(resource);
         assert.equal(resource[1], 'asset:' + assets[0].fileName);
-        assert.equal(resource[2], assetsBaseUrl + assets[0].fileName);
+        assert.equal(resource[2], assetPublicPath + assets[0].fileName);
         assert.match(script.code, /@grant\s+GM_getResourceURL/);
       } else {
         assert.deepEqual(calls, []);
@@ -283,7 +283,7 @@ test('rejects invalid bases and conflicting resource declarations', async ({
   project,
 }) => {
   const { root } = project;
-  for (const assetsBaseUrl of [
+  for (const assetPublicPath of [
     '/relative/',
     'file:///tmp/',
     'https://example.com/?x=1',
@@ -292,7 +292,7 @@ test('rejects invalid bases and conflicting resource declarations', async ({
       createContext(
         {
           entry: 'main.js',
-          assetPublicPath: assetsBaseUrl,
+          assetPublicPath,
         },
         process.cwd(),
       ),
@@ -340,7 +340,7 @@ test('rejects invalid bases and conflicting resource declarations', async ({
           }),
         ],
       }),
-      /Conflicting resource|remove grant|grants.mode/,
+      /Conflicting resource|none conflicts.*GM_getResourceURL/,
     );
   }
 });

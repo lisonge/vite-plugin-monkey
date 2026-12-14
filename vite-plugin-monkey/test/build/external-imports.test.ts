@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { parseSync } from 'vite';
 import { test } from '../support/fixture.ts';
-import { getProgramImportNodes } from '../../src/node/utils/imports.ts';
+import { getProgramImportNodes } from '../../src/node/ast/imports.ts';
 import { npmCdn } from '../../src/node/index.ts';
 
 test.for([undefined, 'none', [], ['GM_getResourceText']] as const)(

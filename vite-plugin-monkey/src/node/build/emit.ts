@@ -1,22 +1,21 @@
 import type { Rolldown } from 'vite';
 import { pathToFileURL } from 'node:url';
-import type { NormalizedConfig } from '../config/resolved.ts';
-import type { BuildState } from './state.ts';
+import type { MonkeyContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
-import { resolveGrants } from '../metadata/grants.ts';
+import { resolveGrants } from '../permissions/grants.ts';
 import { collectGrant } from '../permissions/detect.ts';
 import type { PreparedBuild } from './prepare.ts';
 import { cssModuleId } from '../runtime/css.ts';
 
 export async function emitUserscript(
   plugin: Rolldown.PluginContext,
-  config: NormalizedConfig,
-  state: Readonly<BuildState>,
+  context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
   input: PreparedBuild,
   code: string,
   localScriptPath?: string,
 ) {
+  const { config } = context;
   for (const { key } of input.outputModules.values())
     if (input.firstEntryChunk !== bundle[key]) delete bundle[key];
   const detected = Array.isArray(config.userscript.grant)
@@ -27,7 +26,6 @@ export async function emitUserscript(
         input.virtualModules.get(cssModuleId) ?? '',
         typeof config.userscript.grant === 'function',
       );
-  const context = { config, state };
   const grants = resolveGrants(context, 'build', detected);
   const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';

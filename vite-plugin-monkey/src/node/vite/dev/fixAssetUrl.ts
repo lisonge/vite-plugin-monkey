@@ -1,3 +1,4 @@
+import { requestQuery } from '../shared/requests.ts';
 import type { Plugin, ResolvedConfig } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
@@ -10,10 +11,10 @@ export const fixAssetUrlFactory = (): Plugin => {
   return {
     name: 'plugin-monkey:fixAssetUrl',
     apply: 'serve',
-    async configResolved(resolvedConfig) {
+    configResolved(resolvedConfig) {
       viteConfig = resolvedConfig;
     },
-    async transform(code, id, options) {
+    transform(code, id, options) {
       if (id === '\0vite/wasm-helper.js' && !options?.ssr) {
         const ms = new MagicString(code);
         new Visitor({
@@ -35,11 +36,10 @@ export const fixAssetUrlFactory = (): Plugin => {
           return { code: ms.toString(), map: ms.generateMap({ hires: true }) };
         return;
       }
-      const [, query = ''] = id.split('?', 2);
-      const parameters = query.split('&');
+      const query = requestQuery(id);
       if (
-        parameters.includes('raw') ||
-        (!parameters.includes('url') && !viteConfig.assetsInclude(id))
+        query.has('raw') ||
+        (!query.has('url') && !viteConfig.assetsInclude(id))
       )
         return;
       const declaration = this.parse(code).body.find(

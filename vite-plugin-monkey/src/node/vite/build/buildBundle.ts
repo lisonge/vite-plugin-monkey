@@ -1,46 +1,29 @@
 import type { PluginFactory } from '../types.ts';
-import type { ResolvedConfig } from 'vite';
 import path from 'node:path';
-import type { MonkeyContext } from '../../config/context.ts';
+import { createContext } from '../../config/context.ts';
 import { prepareBuild } from '../../build/prepare.ts';
 import { renderScript } from '../../build/render.ts';
 import { emitUserscript } from '../../build/emit.ts';
-import { getGlobalBindings } from '../../dependencies/global-modules.ts';
+import { resolveGlobals } from '../../dependencies/global-modules.ts';
 
-export const buildBundleFactory: PluginFactory = (getContext) => {
-  let context: MonkeyContext;
-  let viteConfig: ResolvedConfig;
+export const buildBundleFactory: PluginFactory = (getConfig) => {
   return {
     name: 'plugin-monkey:buildBundle',
     apply: 'build',
     enforce: 'post',
-    config: {
-      order: 'post',
-      async handler(config) {
-        context = await getContext(config.root);
-      },
-    },
-    configResolved(config) {
-      viteConfig = config;
-    },
     async generateBundle(output, bundle, isWrite) {
+      const viteConfig = this.environment.config;
+      const context = createContext(getConfig());
       const input = await prepareBuild(this, context, bundle, viteConfig);
-      const globals = getGlobalBindings(context.config.externalGlobals);
-      const usedGlobals = Object.fromEntries(
-        Array.from(this.getModuleIds())
-          .filter((id) => Object.hasOwn(globals, id))
-          .map((id) => [id, globals[id]]),
-      );
-      const rendered = await renderScript(
-        input,
-        usedGlobals,
-        viteConfig,
-        context,
-      );
-      await emitUserscript(
+      const { bindings, requireUrls } = await resolveGlobals(
         this,
         context.config,
-        context.state,
+      );
+      context.state.requireUrls = requireUrls;
+      const rendered = await renderScript(input, bindings, viteConfig, context);
+      await emitUserscript(
+        this,
+        context,
         bundle,
         input,
         rendered,

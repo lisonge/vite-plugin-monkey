@@ -1,5 +1,5 @@
 import type { Plugin } from 'vite';
-import type { MonkeyContext } from '../config/context.ts';
+import type { NormalizedConfig } from '../config/resolved.ts';
 export interface PluginFactory {
-  (getContext: (root?: string) => Promise<MonkeyContext>): Plugin;
+  (getConfig: () => NormalizedConfig): Plugin;
 }

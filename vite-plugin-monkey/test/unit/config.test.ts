@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
-import { createContext } from '../../src/node/config/context.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
-import { renderMetadata } from '../support/metadata.ts';
+import { createContext, renderMetadata } from '../support/metadata.ts';
 
 test('externalImports rejects bare URLs and resolvers', async ({ project }) => {
   const url = 'https://example.test/module.js';
@@ -88,8 +87,8 @@ test('configuration is cloned and frozen while build state is instance-local', a
     ),
     false,
   );
-  first.state.collectRequireUrls.push('https://example.test/a.js');
-  assert.deepEqual(second.state.collectRequireUrls, []);
+  first.state.requireUrls.push('https://example.test/a.js');
+  assert.deepEqual(second.state.requireUrls, []);
   const beforeFormatting = structuredClone(first.config.userscript);
   await renderMetadata(first, new Set(), 'serve');
   assert.deepEqual(first.config.userscript, beforeFormatting);

@@ -1,6 +1,6 @@
 import type { GrantValue } from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
-import { grantNames } from '../permissions/names.ts';
+import { grantNames } from './names.ts';
 
 export function isGrantValue(value: unknown): value is GrantValue {
   return (
@@ -15,7 +15,6 @@ export function resolveGrants(
   detected: ReadonlySet<string> = new Set(),
 ): readonly string[] {
   const { grant } = config.userscript;
-  if (Array.isArray(grant)) return [...new Set(grant)];
   const defaults =
     mode === 'serve'
       ? grantNames
@@ -24,7 +23,7 @@ export function resolveGrants(
         );
   if (grant === undefined) return defaults;
   const result = typeof grant === 'function' ? grant([...defaults]) : grant;
-  if (!isGrantValue(result))
+  if (typeof grant === 'function' && !isGrantValue(result))
     throw new Error(
       '[plugin-monkey] userscript.grant callback must synchronously return none or an array of supported grant names',
     );
@@ -39,7 +38,7 @@ export function resolveGrants(
   for (const name of state.requiredGrants)
     if (!result.includes(name))
       throw new Error(
-        `[plugin-monkey] userscript.grant callback must include ${name} for resource loading`,
+        `[plugin-monkey] userscript.grant${typeof grant === 'function' ? ' callback' : ''} must include ${name} for resource loading`,
       );
   return [...new Set(result)];
 }

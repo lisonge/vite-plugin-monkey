@@ -4,13 +4,30 @@ import vm from 'node:vm';
 import { parseSync } from 'vite';
 import type { Rolldown } from 'vite';
 import { collectGrant } from '../../src/node/permissions/detect.ts';
-import { getProgramImportNodes } from '../../src/node/utils/imports.ts';
+import { getProgramImportNodes } from '../../src/node/ast/imports.ts';
 import { wrapChunk } from '../../src/node/modules/wrap.ts';
 const context = {
   parse: (code, options) => parseSync('fixture.js', code, options).program,
 } as Rolldown.PluginContext;
-const chunk = (code: string) =>
-  ({ type: 'chunk', code, modules: {} }) as Rolldown.OutputChunk;
+const chunk = (code: string, fileName = 'main.js') =>
+  ({ type: 'chunk', fileName, code, modules: {} }) as Rolldown.OutputChunk;
+
+test('grant detection follows renamed imports and escaped APIs across chunks', () => {
+  const chunks = [
+    chunk("import { a as api } from './shared.js'; api.getValue('key');"),
+    chunk(
+      "import { G\\u004d as guarded } from '$'; export { guarded as a };",
+      'shared.js',
+    ),
+    chunk("w\\u0069ndow.close(); G\\u004d_setValue('key', 1);", 'other.js'),
+  ];
+  assert.deepEqual([...collectGrant(context, chunks, undefined)].sort(), [
+    'GM.getValue',
+    'GM_setValue',
+    'window.close',
+  ]);
+});
+
 test('local, hoisted and nested bindings do not request GM permissions', () => {
   const code = `
     function read(GM, GM_getValue, name) { GM[name](); return GM_getValue(); }

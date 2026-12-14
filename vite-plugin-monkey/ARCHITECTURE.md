@@ -6,28 +6,28 @@ mapping live in `website/guide/configuration.md` and its Chinese translation.
 
 ## Ownership
 
-- `config/resolve.ts` validates, clones and freezes configuration. `config/context.ts`
-  creates instance-local state; no installation URL or build collector lives on
-  `globalThis`. Metadata normalization does not mutate the caller's objects.
-- `config/resolved.ts` owns normalized configuration types; `build/state.ts`
-  owns per-build dependency and resource collections. Global bindings are derived
-  from configuration. Resource resolution caches survive watch rebuilds, while
-  metadata includes only modules used by the current graph.
+- `config/resolve.ts` validates, clones and freezes configuration. The plugin
+  shares the normalized configuration for one Vite configuration cycle.
+  `config/context.ts` creates fresh collectors for each output using `build/state.ts`.
+- `ast/` identifies scopes, variable references and imports for permission
+  detection, automatic imports and module transformations.
 - `metadata/` owns the field schema, normalization and comment serialization.
-- `permissions/` owns grant names and static detection.
-- `dependencies/` handles global and resource module resolution.
-  Top-level `externalGlobals` and `externalResources` use independent configuration
-  types and collectors; the same import cannot be configured in both maps.
-  Global binding/URL collection and resource virtual-module code are separated
-  from the Vite hook adapters in `globals-plugin.ts` and `resources-plugin.ts`.
-- `assets/` handles emitted resource URLs; `runtime/` contains browser templates.
+- `permissions/` detects GM APIs and checks the final grants for resource loading.
+- `dependencies/resolve.ts` resolves URLs for globals, resources and external
+  imports. `global-modules.ts` collects bindings and require URLs together.
+  `resources-plugin.ts` stores resource details on virtual modules so watch
+  rebuilds can reuse cached modules. Only modules retained in the output
+  contribute resources and grants.
+- `assets/` registers resource URLs and required grants. `runtime/` contains
+  browser templates.
 - `modules/transform.ts` owns source analysis and the `moduleRunnerTransform`
   protocol adapter shared by direct wrappers and registered modules. It identifies
   real top-level await, normalizes generated imports and preserves imported tag
   calls. `compile.ts` resolves module IDs and emits generator factories;
   `globals.ts` supplies shared getter-based default/namespace compatibility.
   `wrap.ts` emits direct single-chunk wrappers; `bundle.ts` assembles registered graphs.
-  `names.ts` reuses `getSafeIdentifier` to avoid user declarations and free
+  Module analysis retains names and import information so each chunk’s AST can
+  be released after analysis. `names.ts` uses `getSafeIdentifier` to avoid user declarations and free
   references, including decoded escaped names. Vite helper spellings are protected
   during transformation, generated names are allocated, then user spellings are
   restored. Outer registry names are chosen against all chunks and global expressions.
@@ -38,7 +38,9 @@ mapping live in `website/guide/configuration.md` and its Chinese translation.
   current call stack; dynamic `import()` always schedules execution through a
   cached Promise. Async generators and Worker resource loading remain asynchronous.
 - `workers/` adapts Vite's Worker output into registered module graphs.
-  `worker-plugin.ts` connects Vite hooks; `runtime.ts` owns the bootstrap and resource bridge.
+  `worker-plugin.ts` connects Vite hooks. `finalize.ts` finds referenced graphs,
+  rewrites constructors and cleans up outputs. `compile.ts` prepares modules
+  and builds Worker definitions. `runtime.ts` owns the bootstrap and resource bridge.
   Self-contained explicit inline imports retain Vite's native Module Worker wrapper.
   Worker graphs carry ESM until finalization, where only adapted references are compiled.
   The bootstrap is compressed before string serialization using the build's

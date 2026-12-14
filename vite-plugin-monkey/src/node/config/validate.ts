@@ -1,16 +1,25 @@
 import type { MonkeyOptions, ResourceLoader, Userscript } from './types.ts';
-import { isGrantValue } from '../metadata/grants.ts';
+import { isGrantValue } from '../permissions/grants.ts';
 import { fields } from '../metadata/schema.ts';
 import { validateNativeGlobals } from '../native-globals/config.ts';
-export const keys = (value: unknown, allowed: string[], name: string) => {
-  if (value === undefined) return;
+
+function assertObject(value: unknown, name: string): asserts value is object {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('[plugin-monkey] ' + name + ' must be an object');
+}
+
+export function assertKnownKeys(
+  value: unknown,
+  allowed: string[],
+  name: string,
+) {
+  assertObject(value, name);
   for (const key of Object.keys(value))
     if (!allowed.includes(key))
       throw new Error('[plugin-monkey] Unknown ' + name + '.' + key);
-};
-export function resolveResourceLoader(
+}
+
+function resolveResourceLoader(
   name: string,
   loader: ResourceLoader | undefined,
 ): ResourceLoader {
@@ -28,13 +37,8 @@ export function resolveResourceLoader(
     throw new Error('[plugin-monkey] Invalid resource loader ' + name);
   return loader;
 }
-export function validateUserscript(userscript: Userscript) {
-  if (
-    !userscript ||
-    typeof userscript !== 'object' ||
-    Array.isArray(userscript)
-  )
-    throw new Error('[plugin-monkey] userscript must be an object');
+function validateUserscript(userscript: Userscript) {
+  assertKnownKeys(userscript, Object.keys(fields), 'userscript');
   const grant = userscript.grant;
   if (
     grant !== undefined &&
@@ -44,9 +48,6 @@ export function validateUserscript(userscript: Userscript) {
     throw new Error(
       '[plugin-monkey] userscript.grant must be none, an array of supported grant names or a function',
     );
-  for (const key of Object.keys(userscript))
-    if (!Object.hasOwn(fields, key))
-      throw new Error('[plugin-monkey] Unknown userscript.' + key);
   if (userscript.unwrap && userscript['top-level-await'])
     throw new Error(
       '[plugin-monkey] userscript.top-level-await cannot be combined with unwrap',
@@ -59,65 +60,51 @@ export function validateUserscript(userscript: Userscript) {
       '[plugin-monkey] $extra cannot set grant; use userscript.grant',
     );
 }
-export function validateShape(input: MonkeyOptions) {
-  keys(
+const scalarOptions = [
+  ['transformMetadata', 'function'],
+  ['autoImportGmApi', 'boolean'],
+  ['devNamePrefix', 'string'],
+  ['scriptFile', 'string'],
+  ['assetPublicPath', 'string'],
+] as const;
+const dependencyOptions = [
+  'externalGlobals',
+  'externalResources',
+  'externalImports',
+] as const;
+
+export function validateOptions(input: MonkeyOptions) {
+  assertKnownKeys(
     input,
     [
       'entry',
       'userscript',
-      'transformMetadata',
-      'devNamePrefix',
-      'scriptFile',
+      ...scalarOptions.map(([key]) => key),
+      ...dependencyOptions,
       'metaFile',
-      'assetPublicPath',
-      'externalGlobals',
-      'externalResources',
-      'externalImports',
       'cssInject',
-      'autoImportGmApi',
       'nativeGlobals',
       'nativeGlobalsSource',
     ],
     'options',
   );
-  if (!input) throw new Error('[plugin-monkey] options must be an object');
+  if (!input.entry || typeof input.entry !== 'string')
+    throw new Error('[plugin-monkey] entry must be a file path');
+  if (input.userscript !== undefined) validateUserscript(input.userscript);
   validateNativeGlobals(input);
   const scalar = (value: unknown, type: string, name: string) => {
     if (value !== undefined && typeof value !== type)
       throw new Error('[plugin-monkey] Invalid ' + name);
   };
-  scalar(input.transformMetadata, 'function', 'transformMetadata');
-  scalar(input.autoImportGmApi, 'boolean', 'autoImportGmApi');
-  scalar(input.devNamePrefix, 'string', 'devNamePrefix');
-  scalar(input.scriptFile, 'string', 'scriptFile');
+  for (const [key, type] of scalarOptions) scalar(input[key], type, key);
   if (input.scriptFile === '')
     throw new Error('[plugin-monkey] scriptFile cannot be empty');
-  if (
-    input.metaFile !== undefined &&
-    typeof input.metaFile !== 'boolean' &&
-    typeof input.metaFile !== 'function' &&
-    (typeof input.metaFile !== 'string' || !input.metaFile)
-  )
-    throw new Error('[plugin-monkey] Invalid metaFile');
-  scalar(input.assetPublicPath, 'string', 'assetPublicPath');
-  for (const field of [
-    'externalGlobals',
-    'externalResources',
-    'externalImports',
-  ] as const) {
-    const value = input[field];
-    if (
-      value !== undefined &&
-      (!value || typeof value !== 'object' || Array.isArray(value))
-    )
-      throw new Error('[plugin-monkey] ' + field + ' must be an object');
+  for (const field of dependencyOptions) {
+    if (input[field] !== undefined) assertObject(input[field], field);
   }
-  const url = (value: unknown) =>
-    typeof value === 'function' ||
-    (typeof value === 'string' && value.length > 0);
   for (const [name, value] of Object.entries(input.externalImports ?? {})) {
-    keys(value, ['url', 'resource'], 'externalImports.' + name);
-    if (!value || !url(value.url))
+    assertKnownKeys(value, ['url', 'resource'], 'externalImports.' + name);
+    if (!isUrl(value.url))
       throw new Error('[plugin-monkey] Invalid external import ' + name);
     scalar(value.resource, 'boolean', 'externalImports.' + name + '.resource');
     for (const field of ['externalGlobals', 'externalResources'] as const)
@@ -128,14 +115,13 @@ export function validateShape(input: MonkeyOptions) {
     if (typeof value.url === 'string') validateImportUrl(value.url);
   }
   for (const [name, value] of Object.entries(input.externalGlobals ?? {})) {
-    keys(value, ['global', 'url'], 'externalGlobals.' + name);
+    assertKnownKeys(value, ['global', 'url'], 'externalGlobals.' + name);
     if (
-      !value ||
       typeof value.global !== 'string' ||
       !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(value.global) ||
       (Array.isArray(value.url)
-        ? value.url.some((item) => !url(item))
-        : !url(value.url))
+        ? value.url.some((item) => !isUrl(item))
+        : !isUrl(value.url))
     )
       throw new Error('[plugin-monkey] Invalid external global ' + name);
     if (Object.hasOwn(input.externalResources ?? {}, name))
@@ -145,12 +131,31 @@ export function validateShape(input: MonkeyOptions) {
           ' cannot appear in both externalGlobals and externalResources',
       );
   }
-  for (const [name, value] of Object.entries(input.externalResources ?? {})) {
-    keys(value, ['name', 'url', 'loader'], 'externalResources.' + name);
-    if (!value || !url(value.url))
-      throw new Error('[plugin-monkey] Missing resource URL ' + name);
-  }
 }
+
+export function resolveResources(
+  resources: MonkeyOptions['externalResources'],
+) {
+  return Object.fromEntries(
+    Object.entries(resources ?? {}).map(([name, value]) => {
+      assertKnownKeys(
+        value,
+        ['name', 'url', 'loader'],
+        'externalResources.' + name,
+      );
+      if (!isUrl(value.url))
+        throw new Error('[plugin-monkey] Missing resource URL ' + name);
+      return [
+        name,
+        { ...value, loader: resolveResourceLoader(name, value.loader) },
+      ];
+    }),
+  );
+}
+
+const isUrl = (value: unknown) =>
+  typeof value === 'function' ||
+  (typeof value === 'string' && value.length > 0);
 
 export function validateImportUrl(value: unknown): asserts value is string {
   if (

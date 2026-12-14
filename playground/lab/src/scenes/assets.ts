@@ -8,7 +8,7 @@ export async function run(host: HTMLElement) {
   const panel = document.createElement('section');
   panel.id = 'monkey-assets-playground';
   panel.innerHTML = `
-  <h2>assetsBaseUrl</h2>
+  <h2>assetPublicPath</h2>
   <p>图片、CSS 背景和 WASM 使用外置资源；inline/raw 保持原语义。</p>
   <div class="asset-images"><img alt="外置 SVG" width="80" height="80"><div class="asset-background" title="CSS 外置背景"></div></div>
   <ul></ul>

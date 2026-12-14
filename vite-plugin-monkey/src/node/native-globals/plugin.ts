@@ -1,6 +1,5 @@
 import { normalizePath, type Plugin, type Rolldown } from 'vite';
 import type { PluginFactory } from '../vite/types.ts';
-import type { NormalizedConfig } from '../config/resolved.ts';
 import {
   nativeGlobalsBootstrapId,
   nativeGlobalsId,
@@ -41,8 +40,7 @@ function checkExcluded(entries: string[], excluded: string[] = []) {
   }
 }
 
-export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
-  let config: NormalizedConfig;
+export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
   let entries: string[] = [];
   let building = false;
   let sources: GlobalSource[];
@@ -62,8 +60,8 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
     enforce: 'post',
     config: {
       order: 'post',
-      async handler(userConfig, environment) {
-        config = (await getContext(userConfig.root)).config;
+      handler(userConfig, environment) {
+        const config = getConfig();
         building = environment.command === 'build';
         sources = [];
         if (config.nativeGlobals.length)
@@ -73,12 +71,12 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
           });
         if (config.autoImportGmApi)
           sources.push({ from: '$', imports: gmApiNames });
-        if (!sources.length) return;
-        filter = globalsFilter(sources.flatMap((source) => source.imports));
         entries =
           config.nativeGlobalsSource === 'polyfill'
             ? resolvePolyfillEntries(config.nativeGlobals, userConfig.root)
             : [];
+        if (!sources.length) return;
+        filter = globalsFilter(sources.flatMap((source) => source.imports));
         if (building) return;
         const optimize = (userConfig.optimizeDeps ??= {});
         if (entries.length)
@@ -123,11 +121,10 @@ export const nativeGlobalsFactory: PluginFactory = (getContext): Plugin => {
       return resolveBundled(id);
     },
     load(id) {
-      if (!building && id === resolvedNativeGlobalsId)
-        return nativeGlobalsModule(
-          config.nativeGlobals,
-          config.nativeGlobalsSource,
-        );
+      if (!building && id === resolvedNativeGlobalsId) {
+        const { nativeGlobals, nativeGlobalsSource } = getConfig();
+        return nativeGlobalsModule(nativeGlobals, nativeGlobalsSource);
+      }
       return loadFacade(id);
     },
     transform(code, id, options) {

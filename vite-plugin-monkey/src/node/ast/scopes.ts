@@ -1,8 +1,8 @@
 import type { ESTree } from 'vite';
-import { gmNamespaceKeys } from './names.ts';
 
-interface Binding {
-  name?: string;
+export interface Binding {
+  imported?: { source: string; name: string };
+  key?: string;
   value?: ESTree.Node;
 }
 interface Scope {
@@ -12,10 +12,7 @@ interface Scope {
 }
 
 /** Collect declarations before resolving references, including hoisted declarations. */
-export function createScopes(
-  program: ESTree.Program,
-  resolveImport?: (source: string, name: string) => string | undefined,
-) {
+export function createScopes(program: ESTree.Program) {
   const scopes = new Map<ESTree.Node, Scope>();
   const root: Scope = { varScope: true, bindings: new Map() };
   const declarations = new Set<ESTree.Node>();
@@ -88,9 +85,11 @@ export function createScopes(
         for (const property of declaration.id.properties) {
           if (property.type !== 'Property' || property.key.type !== 'Literal')
             continue;
-          for (const [name, key] of gmNamespaceKeys)
-            if (property.key.value === key)
-              bind(property.value, target, { name });
+          if (typeof property.key.value === 'string')
+            bind(property.value, target, {
+              key: property.key.value,
+              value: declaration.init ?? undefined,
+            });
         }
       }
     }
@@ -102,13 +101,15 @@ export function createScopes(
               ? specifier.imported.name
               : String(specifier.imported.value)
             : undefined;
-        const name =
+        bind(
+          specifier.local,
+          scope,
           imported === undefined
-            ? undefined
-            : node.source.value === '$'
-              ? imported
-              : resolveImport?.(node.source.value, imported);
-        bind(specifier.local, scope, { name });
+            ? {}
+            : {
+                imported: { source: node.source.value, name: imported },
+              },
+        );
       }
     }
     // Case declarations do not bind the switch discriminant.
@@ -131,52 +132,6 @@ export function createScopes(
     }
   }
   return { getBinding, declarations };
-}
-
-export function createApiResolver(
-  program: ESTree.Program,
-  resolveImport?: (source: string, name: string) => string | undefined,
-) {
-  const { getBinding, declarations } = createScopes(program, resolveImport);
-  function resolve(
-    node: ESTree.Node,
-    seen = new Set<Binding>(),
-  ): string | undefined {
-    if (node.type === 'Identifier') {
-      const binding = getBinding(node);
-      if (binding) {
-        if (seen.has(binding)) return;
-        seen.add(binding);
-        return (
-          binding.name ??
-          (binding.value ? resolve(binding.value, seen) : undefined)
-        );
-      }
-      return node.name;
-    }
-    // Pure guarded globals from the $ runtime may be inlined or renamed by Rolldown.
-    if (
-      node.type === 'CallExpression' &&
-      node.arguments.length === 0 &&
-      node.callee.type === 'ArrowFunctionExpression'
-    ) {
-      const body = node.callee.body;
-      if (body.type === 'ConditionalExpression') return resolve(body, seen);
-      if (body.type === 'Identifier' && resolve(body, seen) === 'window')
-        return 'userWindow';
-    }
-    if (
-      node.type === 'ConditionalExpression' &&
-      node.test.type === 'BinaryExpression' &&
-      node.test.left.type === 'UnaryExpression' &&
-      node.test.left.operator === 'typeof' &&
-      node.test.left.argument.type === 'Identifier' &&
-      node.consequent.type === 'Identifier' &&
-      node.consequent.name === node.test.left.argument.name
-    )
-      return resolve(node.consequent, seen);
-  }
-  return { resolve, declarations };
 }
 
 /** Visit only binding/write identifiers, leaving default values and computed keys as references. */

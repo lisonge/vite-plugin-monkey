@@ -126,7 +126,7 @@ export function serializeMetadata(
       case 'multiple':
         for (const item of list) lines.push([key, String(item)]);
         if (key === 'require')
-          for (const url of state.collectRequireUrls) lines.push([key, url]);
+          for (const url of state.requireUrls) lines.push([key, url]);
         break;
       case 'json':
         for (const item of list) lines.push([key, JSON.stringify(item)]);
@@ -155,7 +155,7 @@ export function serializeMetadata(
       case 'resource':
         for (const [name, url] of Object.entries({
           ...((value as Record<string, string>) ?? {}),
-          ...state.collectResource,
+          ...state.resources,
         }))
           lines.push([key, name, url]);
         break;

@@ -50,7 +50,6 @@
     "import-meta-resolve": "catalog:",
     "magic-string": "catalog:",
     "mrmime": "catalog:",
-    "picocolors": "catalog:",
     "postcss": "catalog:",
     "postcss-value-parser": "catalog:"
   },

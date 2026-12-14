@@ -3,7 +3,7 @@ import { isOutside } from '../utils/files.ts';
 import { normalizePath } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
-import { resolveGrants } from '../metadata/grants.ts';
+import { resolveGrants } from '../permissions/grants.ts';
 import { stringifyFunction } from '../runtime/serialize.ts';
 import { serverInjectFn } from '../runtime/templates.ts';
 import { parserHtmlScriptResult } from './html.ts';

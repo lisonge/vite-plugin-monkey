@@ -167,9 +167,6 @@ catalogs:
     '@eslint/js':
       specifier: ^10.0.1
       version: 10.0.1
-    '@types/cross-spawn':
-      specifier: ^6.0.6
-      version: 6.0.6
     '@types/minimist':
       specifier: ^1.2.5
       version: 1.2.5
@@ -200,9 +197,6 @@ catalogs:
     element-plus:
       specifier: ^2.13.7
       version: 2.13.7
-    esbuild:
-      specifier: ^0.27.7
-      version: 0.27.7
     eslint:
       specifier: ^10.2.0
       version: 10.2.0
@@ -245,9 +239,6 @@ catalogs:
     normalize.css:
       specifier: ^8.0.1
       version: 8.0.1
-    picocolors:
-      specifier: ^1.1.1
-      version: 1.1.1
     pinia:
       specifier: ^3.0.4
       version: 3.0.4
@@ -328,9 +319,6 @@ importers:
       '@eslint/js':
         specifier: 'catalog:'
         version: 10.0.1(eslint@10.2.0(jiti@2.6.1)(supports-color@8.1.1))
-      '@types/cross-spawn':
-        specifier: 'catalog:'
-        version: 6.0.6
       '@types/minimist':
         specifier: 'catalog:'
         version: 1.2.5
@@ -361,9 +349,6 @@ importers:
       element-plus:
         specifier: 'catalog:'
         version: 2.13.7(typescript@6.0.2)(vue@3.5.42(typescript@6.0.2))
-      esbuild:
-        specifier: 'catalog:'
-        version: 0.27.7
       eslint:
         specifier: 'catalog:'
         version: 10.2.0(jiti@2.6.1)(supports-color@8.1.1)
@@ -517,9 +502,6 @@ importers:
       mrmime:
         specifier: 'catalog:'
         version: 2.0.1
-      picocolors:
-        specifier: 'catalog:'
-        version: 1.1.1
       postcss:
         specifier: 'catalog:'
         version: 8.5.28
@@ -1457,9 +1439,6 @@ packages:
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
-  '@types/cross-spawn@6.0.6':
-    resolution: {integrity: sha512-fXRhhUkG4H3TQk5dBhQ7m/JDdSNHKwR2BBia62lhwEIq9xGiQKLxd6LymNhn47SjXhsUEPmxi+PKw2OkW4LLjA==}
-
   '@types/d3-array@3.2.2':
     resolution: {integrity: sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==}
 
@@ -2317,6 +2296,7 @@ packages:
   dts-resolver@2.1.3:
     resolution: {integrity: sha512-bihc7jPC90VrosXNzK0LTE2cuLP6jr0Ro8jk+kMugHReJVLIpHz/xadeq3MhuwyO4TD4OA3L1Q8pBBFRc08Tsw==}
     engines: {node: '>=20.19.0'}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -4468,10 +4448,6 @@ snapshots:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
 
-  '@types/cross-spawn@6.0.6':
-    dependencies:
-      '@types/node': 25.6.0
-
   '@types/d3-array@3.2.2': {}
 
   '@types/d3-axis@3.0.6':
@@ -5523,6 +5499,7 @@ snapshots:
       '@esbuild/win32-arm64': 0.27.7
       '@esbuild/win32-ia32': 0.27.7
       '@esbuild/win32-x64': 0.27.7
+    optional: true
 
   escalade@3.2.0: {}
 

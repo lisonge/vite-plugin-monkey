@@ -4,6 +4,7 @@ import { bundleModules } from '../modules/bundle.ts';
 import { chunkModuleId } from '../modules/compile.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
 import { runtimeAliases } from '../modules/names.ts';
+import type { ModuleSource } from '../modules/transform.ts';
 import type { PreparedBuild } from './prepare.ts';
 
 function shortVirtualId(id: string) {
@@ -39,11 +40,9 @@ function registryAliases(
 
 export async function renderRegistry(
   input: PreparedBuild,
+  sources: Map<string, ModuleSource>,
   globals: Readonly<Record<string, string>>,
 ): Promise<string> {
-  const sources = new Map(
-    Array.from(input.outputModules, ([name, { chunk }]) => [name, chunk.code]),
-  );
   for (const [id, code] of input.virtualModules) sources.set(id, code);
   const entry = input.firstEntryChunk;
   assert.ok(entry, 'Expected a userscript entry chunk');
@@ -53,7 +52,8 @@ export async function renderRegistry(
       : './' + path.posix.relative(path.posix.dirname(entry.fileName), id);
     return `import ${JSON.stringify(specifier)};`;
   });
-  sources.set(entry.fileName, [...imports, entry.code].join('\n'));
+  if (imports.length)
+    sources.set(entry.fileName, [...imports, entry.code].join('\n'));
   return bundleModules(
     sources,
     entry.fileName,

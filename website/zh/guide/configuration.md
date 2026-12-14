@@ -6,7 +6,7 @@
 import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
-  userscript: { name: 'Example', match: ['https://songe.li/*'] },
+  userscript: { name: 'Example', match: ['https://www.google.com/*'] },
   devNamePrefix: '[dev] ',
   scriptFile: 'example.user.js',
   metaFile: true,
@@ -22,22 +22,22 @@ monkey({
 });
 ```
 
-| 参数              | 含义与默认值                                      |
-| ----------------- | ------------------------------------------------- |
-| entry             | 必填，相对 Vite root 的入口文件                   |
-| userscript        | 元数据对象，grant 支持 none、权限数组或同步函数   |
-| transformMetadata | 按输出目标修改元数据条目或返回完整注释            |
-| devNamePrefix     | 默认 '[dev] '；空字符串禁用前缀                   |
-| scriptFile        | 包名加 .user.js；作用域包名的 / 转为 -            |
-| metaFile          | 默认不生成独立元数据文件，支持布尔值、文件名或回调 |
-| assetPublicPath   | 省略 assetPublicPath 时内联；设置后使用 @resource |
-| externalGlobals   | 通过 @require 加载的全局库，仅生产生效            |
-| externalResources | 通过 @resource 加载的资源，仅生产生效             |
-| externalImports   | 构建时将静态和动态导入映射到 ESM URL              |
-| cssInject         | 函数或可调用的 JS 表达式字符串，默认优先使用 GM_addStyle |
-| autoImportGmApi | [自动从 `$` 导入 GM API](./gm-api#auto-import)，默认 `false` |
-| nativeGlobals | 需要替换未绑定引用的变量名列表；默认 `[]` |
-| nativeGlobalsSource | `'iframe'`（默认）或 `'polyfill'` |
+| 参数                | 含义与默认值                                                 |
+| ------------------- | ------------------------------------------------------------ |
+| entry               | 必填，相对 Vite root 的入口文件                              |
+| userscript          | 元数据对象，grant 支持 none、权限数组或同步函数              |
+| transformMetadata   | 按输出目标修改元数据条目或返回完整注释                       |
+| devNamePrefix       | 默认 '[dev] '；空字符串禁用前缀                              |
+| scriptFile          | 包名加 .user.js；作用域包名的 / 转为 -                       |
+| metaFile            | 默认不生成独立元数据文件，支持布尔值、文件名或回调           |
+| assetPublicPath     | 省略 assetPublicPath 时内联；设置后使用 @resource            |
+| externalGlobals     | 通过 @require 加载的全局库，仅生产生效                       |
+| externalResources   | 通过 @resource 加载的资源，仅生产生效                        |
+| externalImports     | 构建时将静态和动态导入映射到 ESM URL                         |
+| cssInject           | 函数或可调用的 JS 表达式字符串，默认优先使用 GM_addStyle     |
+| autoImportGmApi     | [自动从 `$` 导入 GM API](./gm-api#auto-import)，默认 `false` |
+| nativeGlobals       | 需要替换未绑定引用的变量名列表；默认 `[]`                    |
+| nativeGlobalsSource | `'iframe'`（默认）或 `'polyfill'`                            |
 
 输出文件名必须位于 outDir 内。公开配置对象具有具名类型，可从 vite-plugin-monkey 导入。
 
@@ -112,7 +112,7 @@ export default defineConfig(({ command, mode }) => ({
       entry: 'src/main.ts',
       userscript: {
         description: command === 'serve' ? 'Development' : mode,
-        match: ['https://songe.li/*'],
+        match: ['https://www.google.com/*'],
       },
     }),
   ],
@@ -141,12 +141,12 @@ monkey({
 
 `entries` 是独立的 `MetadataEntry[]`。每个条目为 `[key, ...values]`，键不含 `@`，所有元素都是未排版的字符串。例如 `['noframes']`、`['name:zh-CN', '示例']`、`['resource', 'logo', url]`。同名字段可重复出现。
 
-| `target` | 输出 |
-| --- | --- |
-| `serve` | 开发安装脚本，名称已应用 `devNamePrefix` |
-| `build` | 完整的 `.user.js` |
-| `meta` | 启用 `metaFile` 时生成的独立元数据文件 |
-| `local` | watch 写盘时生成的 `.local.user.js`，末尾已追加本地 `@require` |
+| `target` | 输出                                                           |
+| -------- | -------------------------------------------------------------- |
+| `serve`  | 开发安装脚本，名称已应用 `devNamePrefix`                       |
+| `build`  | 完整的 `.user.js`                                              |
+| `meta`   | 启用 `metaFile` 时生成的独立元数据文件                         |
+| `local`  | watch 写盘时生成的 `.local.user.js`，末尾已追加本地 `@require` |
 
 回调支持同步或异步，必须返回 `MetadataEntry[]` 或字符串。返回数组时，插件保留返回顺序，自动对齐并添加注释边界。返回字符串时，请自行包含 `// ==UserScript==` 和 `// ==/UserScript==`。原地修改后也要 `return entries`。
 
@@ -169,10 +169,10 @@ monkey({
 
 也可以直接配置以下值。直接配置和回调返回值遵循相同的输出规则。
 
-- 权限数组是最终列表，插件只做去重和排序。返回 `grants.filter(...)` 可以移除检测到的权限。返回 `[]` 不输出任何 `@grant`。
+- 权限数组是最终列表，插件会去重和排序。可以用 `grants.filter(...)` 移除检测到的权限。直接配置的数组和回调返回的数组都必须保留插件加载资源所需的权限，否则构建会报错。无需资源权限时，空数组表示不输出任何 `@grant`。
 - `'none'` 输出 `@grant none`。生产构建检测到需要权限的 API 时会报错。例如，使用 `grant: (grants) => grants.length ? grants : 'none'` 可在未检测到权限时声明 `none`。
 
-对于 `GM[key]`、`userWindow[key]` 这类动态访问，插件无法推断具体权限。省略配置时构建会报错。可以在回调中补上对应权限，或用数组指定完整列表。回调必须同步返回有效值，并保留插件加载资源所需的权限，否则构建会报错。
+对于 `GM[key]`、`userWindow[key]` 这类动态访问，插件无法推断具体权限。省略配置时构建会报错。可以在同步回调中补上对应权限，或用数组指定完整列表。
 
 修改开发权限后请重新安装开发脚本。`$extra` 不能设置 `grant`，也没有单独的 `dev.grant` 配置。
 

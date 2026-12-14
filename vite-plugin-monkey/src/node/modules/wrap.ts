@@ -1,16 +1,21 @@
 import { namespaceExpression, namespaceFactory } from './globals.ts';
 import { identifierSource, moduleIdentifiers } from './names.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
-import { analyzeModule, transformModule } from './transform.ts';
-import { isNativeImport } from '../utils/imports.ts';
+import {
+  analyzeModule,
+  transformModule,
+  type ModuleSource,
+} from './transform.ts';
+import { isNativeImport } from '../dependencies/import-resource-id.ts';
 
 /** Wrap one chunk, optionally binding static imports to known globals. */
 export async function wrapChunk(
-  code: string,
+  source: ModuleSource,
   prelude = '',
   globals: Readonly<Record<string, string>> = {},
 ): Promise<string | undefined> {
-  const analysis = analyzeModule(code);
+  const analysis = typeof source === 'string' ? analyzeModule(source) : source;
+  let { code } = analysis;
   if (
     analysis.needsRegistry ||
     [...analysis.imports.keys()].some(
@@ -37,7 +42,10 @@ export async function wrapChunk(
     if (namespaces.size > 1)
       namespace = getSafeIdentifier(
         moduleIdentifiers.namespace,
-        [code, ...Object.values(globals)].map(identifierSource).join('\n'),
+        [
+          analysis.names.source,
+          ...Object.values(globals).map(identifierSource),
+        ].join('\n'),
       );
     const bindings = new Map<string, string>();
     for (const { name, specifier, statement, bound } of transformed.imports) {

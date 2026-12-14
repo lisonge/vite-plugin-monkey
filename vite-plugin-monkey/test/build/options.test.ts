@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import type { Userscript } from '../../src/node/config/types.ts';
 import { test } from '../support/fixture.ts';
 
 test('application code can transform dynamically imported raw resources', async ({
@@ -248,6 +249,64 @@ test('grant callbacks omit resources removed by tree shaking', async ({
   });
   assert.match(script.code, /@grant\s+none/);
   assert.doesNotMatch(script.code, /@resource|GM_getResourceText/);
+});
+
+test.for([
+  [
+    'raw',
+    "import x from 'remote?raw'; globalThis.x = x;",
+    'GM_getResourceText',
+  ],
+  [
+    'asset',
+    "import x from './icon.svg?url'; globalThis.x = x;",
+    'GM_getResourceURL',
+  ],
+  [
+    'worker',
+    "import W from './worker.js?worker'; globalThis.w = new W();",
+    'GM_getResourceURL',
+  ],
+  ['import', "globalThis.load = () => import('lib');", 'GM_getResourceText'],
+] as const)(
+  'resource grants are mandatory for arrays and callbacks: %s',
+  async ([, source, required], { project }) => {
+    await project.write({
+      'main.js': source,
+      'icon.svg': '<svg/>',
+      'worker.js': 'postMessage(1);',
+    });
+    const options = {
+      assetPublicPath: 'https://example.test/',
+      externalResources: { 'remote?raw': { url: 'https://example.test/data' } },
+      externalImports: {
+        lib: { url: 'https://example.test/lib.js', resource: true },
+      },
+    };
+    for (const grant of [
+      [],
+      () => [],
+      'none',
+    ] satisfies Userscript['grant'][]) {
+      await assert.rejects(
+        project.buildScript({ ...options, userscript: { grant } }),
+        new RegExp(required),
+      );
+    }
+    const script = await project.buildScript({
+      ...options,
+      userscript: { grant: [required] },
+    });
+    assert.match(script.code, new RegExp('@grant\\s+' + required));
+  },
+);
+
+test('a CSS module ID in a string does not request a style grant', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': "globalThis.msg = 'virtual:monkey-css';" });
+  const script = await project.buildScript();
+  assert.doesNotMatch(script.code, /GM_addStyle/);
 });
 
 test('grant callbacks cannot remove required resource permissions', async ({

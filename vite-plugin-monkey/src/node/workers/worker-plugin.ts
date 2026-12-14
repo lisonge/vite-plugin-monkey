@@ -1,3 +1,4 @@
+import { requestQuery } from '../vite/shared/requests.ts';
 import type { PluginFactory } from '../vite/types.ts';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
@@ -10,7 +11,7 @@ import {
   workerUrlMarker,
 } from './graph.ts';
 
-export const workerFactory: PluginFactory = (getContext) => {
+export const workerFactory: PluginFactory = (getConfig) => {
   const wrappers = new Set<string>();
   return {
     name: 'plugin-monkey:worker',
@@ -27,7 +28,7 @@ export const workerFactory: PluginFactory = (getContext) => {
             format: 'es',
             plugins: () => [
               ...(plugins?.() ?? []),
-              externalImportsFactory(getContext),
+              externalImportsFactory(getConfig),
               createWorkerBuildPlugin((graph) => {
                 wrappers.add(graph.entry);
                 return encodeWorkerGraph(graph);
@@ -47,7 +48,7 @@ export const workerFactory: PluginFactory = (getContext) => {
     load: {
       order: 'pre',
       handler(id) {
-        const query = new URLSearchParams(id.split('?')[1]);
+        const query = requestQuery(id);
         if (query.has('sharedworker'))
           throw new Error(
             '[plugin-monkey] SharedWorker is not supported in userscript builds',
@@ -61,7 +62,7 @@ export const workerFactory: PluginFactory = (getContext) => {
     transform: {
       order: 'post',
       handler(code, id) {
-        const query = new URLSearchParams(id.split('?')[1]);
+        const query = requestQuery(id);
         if (!query.has('worker') || !query.has('inline')) return;
         const graph = getWorkerGraphMarker(code);
         if (!graph)

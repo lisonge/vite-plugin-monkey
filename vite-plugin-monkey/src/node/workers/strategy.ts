@@ -1,5 +1,5 @@
 import type { Rolldown } from 'vite';
-import { getProgramImportNodes } from '../utils/imports.ts';
+import { getProgramImportNodes } from '../ast/imports.ts';
 import { isResourceImport } from '../dependencies/import-resource-id.ts';
 
 export type WorkerStrategy =

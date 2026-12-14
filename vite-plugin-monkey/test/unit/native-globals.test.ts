@@ -6,7 +6,7 @@ import {
   injectGlobals,
   globalsFilter,
 } from '../../src/node/native-globals/inject.ts';
-import { createContext } from '../../src/node/config/context.ts';
+import { createContext } from '../support/metadata.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
 import { resolvePolyfill } from '../../src/node/native-globals/polyfill.ts';
 

@@ -2,16 +2,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'vitest';
 import { parseSync } from 'vite';
-import type { Rolldown } from 'vite';
 import {
   createAssetMarker,
   rewriteAssetMarkers,
 } from '../../src/node/assets/markers.ts';
 import { registerResource } from '../../src/node/assets/resources.ts';
-
-const context = {
-  parse: (code: string) => parseSync('fixture.js', code).program,
-} as Rolldown.PluginContext;
 
 test.for(['asset', 'worker-asset'])(
   'preserves strings, interpolation and resource suffixes for %s',
@@ -29,7 +24,8 @@ test.for(['asset', 'worker-asset'])(
       second +
       ' / ${2 + 3}`];';
     const names: string[] = [];
-    const transformed = rewriteAssetMarkers(context, code, {
+    const ast = parseSync('fixture.js', code).program;
+    const transformed = rewriteAssetMarkers(ast, code, {
       marker,
       resolve(name) {
         names.push(name);
@@ -37,7 +33,7 @@ test.for(['asset', 'worker-asset'])(
       },
     });
     const sandbox = vm.createContext({});
-    vm.runInContext(transformed, sandbox);
+    vm.runInContext(transformed.toString(), sandbox);
     assert.deepEqual(Array.from(sandbox.result), [
       'url("blob:images/图#标.svg?color=red#icon")\\nblob:fonts/a.woff2#font',
       'before blob:images/图#标.svg?color=red#icon / blob:fonts/a.woff2#font / 5',

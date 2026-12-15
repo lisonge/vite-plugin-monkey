@@ -7,7 +7,7 @@ import type { MonkeyContext } from '../config/context.ts';
 import { rewriteResourceImports } from '../dependencies/import-resources.ts';
 import { createResourceImporter } from '../runtime/import-resource.ts';
 import { getSafeIdentifier } from '../utils/code.ts';
-import { analyzeModule, type ModuleSource } from '../modules/transform.ts';
+import type { ModuleSource } from '../modules/transform.ts';
 import { nativeGlobalsBootstrapId } from '../native-globals/config.ts';
 import { buildNativeGlobals } from '../native-globals/build.ts';
 import { referencedGlobals } from '../native-globals/inject.ts';
@@ -19,12 +19,11 @@ export async function renderScript(
   context: MonkeyContext,
 ): Promise<string> {
   const sources = new Map<string, ModuleSource>();
-  const bindings = { ...globals, ...input.runtimeGlobals };
+  const bindings = { ...globals };
   const { names, source } = context.config.nativeGlobals;
   const imported = new Set<string>();
   const reserved: string[] = [];
-  for (const [name, { chunk }] of input.outputModules) {
-    const analysis = analyzeModule(chunk.code, name);
+  for (const [name, { analysis }] of input.outputModules) {
     sources.set(name, analysis);
     if (names.length) {
       reserved.push(analysis.names.source);
@@ -43,11 +42,10 @@ export async function renderScript(
     );
     if (imported.size) bindings[nativeGlobalsBootstrapId] = nativeName;
   }
-  const wrapped = only && (await wrapChunk(only, input.cssPrelude, bindings));
   let code =
-    wrapped === undefined
-      ? await renderRegistry(input, sources, bindings)
-      : wrapped;
+    only &&
+    (await wrapChunk(only, input.prelude, bindings, input.runtimeBindings));
+  code ??= await renderRegistry(input, sources, bindings);
   const rewritten = rewriteResourceImports(code, context, 'GM_getResourceText');
   if (rewritten?.loader)
     code = `(function () {\n'use strict';\nconst ${rewritten.loader} = (${createResourceImporter.toString()})(name => GM_getResourceText(name));\n${rewritten.code}\n})();`;

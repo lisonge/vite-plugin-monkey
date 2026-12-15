@@ -29,6 +29,7 @@ function registryAliases(
     aliases.set(id, shortId);
   };
   for (const id of Object.keys(globals)) add(id, runtimeAliases.get(id));
+  for (const id of input.runtimeBindings.keys()) add(id, shortVirtualId(id));
   for (const id of input.virtualModules.keys()) add(id, shortVirtualId(id));
   for (const [name, { chunk }] of input.outputModules) {
     // Shared chunks may have no facade. Never rename a mixed chunk.
@@ -59,5 +60,6 @@ export async function renderRegistry(
     entry.fileName,
     globals,
     registryAliases(input, globals),
+    input.runtimeBindings,
   );
 }

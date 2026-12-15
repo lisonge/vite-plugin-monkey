@@ -87,8 +87,7 @@ export const externalResourceFactory: PluginFactory = (getConfig) => {
       };
     },
     async load(id) {
-      if (id === resolvedLoaderId)
-        return loaderModuleCode(getConfig().cssInject);
+      if (id === resolvedLoaderId) return loaderModuleCode;
       const resource = parseResourceId(id);
       if (!resource) return;
       const { importName, dynamic } = resource;
@@ -111,12 +110,17 @@ export const externalResourceFactory: PluginFactory = (getConfig) => {
           this.environment.config.assetsInclude,
         );
       const mimeType =
-        lookup(urlPath) ?? lookup(resolvedFile) ?? 'application/octet-stream';
+        loader === 'url'
+          ? (lookup(urlPath) ??
+            lookup(resolvedFile) ??
+            'application/octet-stream')
+          : undefined;
       // Vite retains module metadata for unchanged modules across watch rebuilds.
       return {
         code: resourceModuleCode(loader, dynamic, resourceName, mimeType),
         meta: {
           monkeyResource: {
+            loader,
             name: resourceName,
             url: resourceUrl,
             grant:

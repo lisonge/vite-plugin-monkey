@@ -166,7 +166,7 @@ async function initialize(event) {
 `;
 }
 
-export function workerRuntimeModule(
+export function workerRuntimeExpression(
   features: WorkerRuntimeFeatures,
   bootstrap = workerBootstrap(features),
 ): string {
@@ -237,6 +237,6 @@ function createWorker(definition, options) {
   worker.postMessage(definition, [channel.port2]);
   return worker;
 }
-return { createWorker };
+return createWorker;
 })()`;
 }

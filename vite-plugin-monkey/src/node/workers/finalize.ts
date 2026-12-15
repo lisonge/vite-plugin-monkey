@@ -2,7 +2,7 @@ import type { ESTree, ResolvedConfig, Rolldown } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
 import type { MonkeyContext } from '../config/context.ts';
-import { getSafeIdentifier } from '../utils/code.ts';
+import { createInjector } from '../modules/injector.ts';
 import { assetMarker, registerAssetResource } from '../assets/resolve.ts';
 import { type WorkerBuildGraph } from './build.ts';
 import { parseSync } from 'vite';
@@ -76,11 +76,7 @@ export async function finalizeWorkers(
       continue;
     const result = new MagicString(code);
     const ast = parseSync('module.js', code, { sourceType: 'module' }).program;
-    const createName = getSafeIdentifier(
-      'createWorker',
-      collectNames(code, ast).source,
-    );
-    let changed = false;
+    const injector = createInjector(collectNames(code, ast).identifiers);
     const constructors: ESTree.NewExpression[] = [];
     new Visitor({
       NewExpression(node) {
@@ -119,19 +115,15 @@ export async function finalizeWorkers(
         continue;
       }
       const options = node.arguments[1];
+      const createName = injector.use(workerRuntimeId, 'createWorker');
       result.update(
         node.start,
         node.end,
         `${createName}(${JSON.stringify(await definition(graph, !!inline))}, ${options ? code.slice(options.start, options.end) : 'undefined'})`,
       );
-      changed = true;
     }
-    if (changed) {
-      result.prepend(
-        `import { createWorker as ${createName} } from ${JSON.stringify(workerRuntimeId)};\n`,
-      );
-    }
-    if (result.hasChanged()) chunk.code = result.toString();
+    if (result.hasChanged())
+      chunk.code = injector.imports() + result.toString();
     if (getWorkerUrl(chunk.code) || hasWorkerGraph(chunk.code))
       throw new Error(
         '[plugin-monkey] Worker URL escaped its constructor; use ?worker or new Worker(new URL(...))',

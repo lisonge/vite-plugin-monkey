@@ -54,6 +54,242 @@ test('custom CSS injection replaces the default and deduplicates lazy imports', 
   assert.match(events[2], /\.lazy/);
 });
 
+test.for([false, true])(
+  'local CSS deduplicates resolved modules, not text, with preserveModules=%s',
+  async (preserveModules, { project }) => {
+    const style = '.same { color: red; }';
+    await project.write({
+      'main.js': `import './a.css';
+        import './b.css';
+        globalThis.load = () => Promise.all([import('./dir/../a.css'), import('./b.css'),
+          import('./lazy.css'), import('./lazy.css'), import('./empty.css')]);`,
+      'a.css': style,
+      'b.css': style,
+      'lazy.css': style,
+      'empty.css': '',
+    });
+    const script = await project.buildScript(
+      {},
+      { build: { rolldownOptions: { output: { preserveModules } } } },
+    );
+    const styles: string[] = [];
+    const context = vm.createContext({
+      GM_addStyle: (css: string) => styles.push(css),
+    });
+    vm.runInContext(script.code, context);
+    assert.equal(styles.length, 2);
+    assert.equal(styles[0], styles[1]);
+    const pending = context.load();
+    assert.equal(styles.length, 3);
+    await Promise.all([pending, context.load()]);
+    assert.deepEqual(styles, Array(3).fill(styles[0]));
+    if (!preserveModules) {
+      assert.doesNotMatch(
+        script.code,
+        /new Set|Missing module registration|Cache/,
+      );
+      assert.match(script.code, /_css\([^,]+, \d+\)/);
+    }
+  },
+);
+
+test('static external CSS uses direct reads with and without a default binding', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import 'base'; import theme from 'theme'; globalThis.theme = theme;`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      base: { url: 'https://example.test/base.css' },
+      theme: { url: 'https://example.test/theme.css' },
+    },
+  });
+  assert.match(script.code, /_css\(_GM_getResourceText\("resource:base"\)\)/);
+  assert.doesNotMatch(
+    script.code,
+    /cssLoader|\.resource\b|__proto__|text\/css/,
+  );
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_getResourceText: (name: string) => name,
+    GM_addStyle: (css: string) => styles.push(css),
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(styles, ['resource:base', 'resource:theme']);
+  assert.equal(context.theme, styles[1]);
+});
+
+test('lazy external CSS only caches the import promise', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `globalThis.load = () => import('theme');`,
+  });
+  const script = await project.buildScript({
+    externalResources: { theme: { url: 'https://example.test/theme.css' } },
+  });
+  assert.doesNotMatch(script.code, /__proto__|text\/css/);
+  assert.equal(script.code.match(/\.then\(/g)?.length, 1);
+  let reads = 0;
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_getResourceText: () => {
+      reads++;
+      return '.theme{}';
+    },
+    GM_addStyle: (css: string) => styles.push(css),
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(reads, 0);
+  const first = context.load();
+  const second = context.load();
+  assert.equal(await first, await second);
+  assert.equal((await first).default, '.theme{}');
+  assert.equal(reads, 1);
+  assert.deepEqual(styles, ['.theme{}']);
+});
+
+test.for([false, true])(
+  'a lazy CSS resource can load before its static aliases in another chunk with minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `globalThis.load = () => import('theme'); globalThis.panel = () => import('./panel.js');`,
+      'panel.js': `import 'theme'; export { default } from 'alias';`,
+    });
+    const resource = { name: 'shared', url: 'https://example.test/theme.css' };
+    const script = await project.buildScript(
+      {
+        externalResources: { theme: resource, alias: resource },
+      },
+      { build: { minify } },
+    );
+    const reads: string[] = [];
+    const styles: string[] = [];
+    const context = vm.createContext({
+      GM_getResourceText: (name: string) => {
+        reads.push(name);
+        return '.theme{}';
+      },
+      GM_addStyle: (css: string) => styles.push(css),
+    });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(reads, []);
+    assert.equal((await context.load()).default, '.theme{}');
+    assert.equal((await context.panel()).default, '.theme{}');
+    assert.deepEqual(reads, ['shared']);
+    assert.deepEqual(styles, ['.theme{}']);
+  },
+);
+
+test.for([false, true])(
+  'extracted, local and external CSS share one injector with preserveModules=%s',
+  async (preserveModules, { project }) => {
+    await project.write({
+      'main.js': `import styles from './panel.module.css';
+        import './base.css';
+        import 'theme';
+        globalThis.panel = styles.panel;
+        globalThis.load = () => import('duplicate');
+        globalThis.theme = () => import('theme');`,
+      'panel.module.css': '.panel { color: red; }',
+      'base.css': '.base { color: blue; }',
+    });
+    const script = await project.buildScript(
+      {
+        externalResources: {
+          theme: { url: 'https://example.test/theme.css' },
+          duplicate: { url: 'https://example.test/duplicate.css' },
+        },
+      },
+      { build: { rolldownOptions: { output: { preserveModules } } } },
+    );
+    assert.equal(script.code.match(/createElement\("style"\)/g)?.length, 1);
+    assert.doesNotMatch(script.code, /virtual:monkey-|virtual_monkey_/);
+    if (!preserveModules) {
+      assert.match(
+        script.code,
+        /function\(_css\)\s*\{\s*"use strict";\s*_css\(/,
+      );
+      assert.doesNotMatch(script.code, /\._css\b/);
+      assert.doesNotMatch(script.code, /Missing module registration/);
+    }
+    assert.match(script.code, /@grant\s+GM_addStyle/);
+    const styles: string[] = [];
+    const reads: string[] = [];
+    const context = vm.createContext({
+      GM_addStyle: (css: string) => styles.push(css),
+      GM_getResourceText: (name: string) => {
+        reads.push(name);
+        return name === 'resource:theme' ? '.theme {}' : styles[1];
+      },
+    });
+    vm.runInContext(script.code, context);
+    assert.equal(styles.length, 3);
+    assert.ok(styles[0].includes('.' + context.panel));
+    assert.match(styles[1], /\.base/);
+    assert.equal(styles[2], '.theme {}');
+    assert.equal((await context.theme()).default, styles[2]);
+    assert.equal(styles.length, 3);
+    assert.equal((await context.load()).default, styles[1]);
+    await context.load();
+    assert.equal(styles.length, 4);
+    assert.equal(styles[3], styles[1]);
+    assert.deepEqual(reads, ['resource:theme', 'resource:duplicate']);
+  },
+);
+
+test.for([false, true])(
+  'CSS injector parameters and globals stay isolated from entry locals with minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import './base.css';
+        const _css = 1, GM_addStyle = 2, document = 3, Set = 4, add = 5;
+        globalThis.locals = [_css, GM_addStyle, document, Set, add];
+        globalThis.load = () => import('./lazy.css');`,
+      'base.css': '.base { color: blue; }',
+      'lazy.css': '.lazy { color: red; }',
+    });
+    for (const cssInject of [undefined, 'add']) {
+      const script = await project.buildScript(
+        { cssInject },
+        { build: { minify } },
+      );
+      const styles: string[] = [];
+      const context = vm.createContext({
+        [cssInject ?? 'GM_addStyle']: (css: string) => styles.push(css),
+      });
+      vm.runInContext(script.code, context);
+      assert.deepEqual(Array.from(context.locals), [1, 2, 3, 4, 5]);
+      assert.equal(styles.length, 1);
+      assert.match(styles[0], /\.base/);
+      await context.load();
+      assert.equal(styles.length, 2);
+      assert.match(styles[1], /\.lazy/);
+    }
+  },
+);
+
+test('extracted CSS alone runs before the entry without a module registry', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import styles from './panel.module.css';
+      const _css = styles.panel;
+      events.push(_css);`,
+    'panel.module.css': '.panel { color: red; }',
+  });
+  const script = await project.buildScript();
+  assert.doesNotMatch(script.code, /Missing module registration/);
+  const events: string[] = [];
+  vm.runInNewContext(script.code, {
+    events,
+    GM_addStyle: (css: string) => events.push(css),
+  });
+  assert.equal(events.length, 2);
+  assert.ok(events[0].includes('.' + events[1]));
+});
+
 test('cssInject function expressions handle CSS Modules and external styles', async ({
   project,
 }) => {
@@ -106,7 +342,9 @@ test('default CSS injection falls back to the DOM without GM_addStyle', async ({
   project,
 }) => {
   await project.write({
-    'main.js': `import './style.css';`,
+    'main.js': `import './style.css';
+      const document = null;
+      globalThis.localDocument = document;`,
     'style.css': 'body { color: red; }',
   });
   const result = await project.buildScript();

@@ -1,12 +1,17 @@
 import { staticString } from '../ast/imports.ts';
 import { lookup } from 'mrmime';
-import type { Rolldown } from 'vite';
+import type { ESTree, Rolldown } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { createAssetMarker, rewriteAssetMarkers } from './markers.ts';
 import { registerBuildResource } from './resources.ts';
+import { createInjector, type Injector } from '../modules/injector.ts';
+import { collectNames } from '../modules/names.ts';
 
 const marker = createAssetMarker('asset');
 export const assetMarker = marker.encode;
+export const assetModuleId = 'virtual:monkey-assets';
+export const assetRuntimeExpression = `(name, mime) =>
+  GM_getResourceURL(name).replace(/^data:application;base64,/, 'data:' + mime + ';base64,')`;
 
 export function registerAssetResource(
   name: string,
@@ -36,6 +41,7 @@ function resourceExpression(
   name: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
+  injector: Injector,
 ) {
   const mime = lookup(name) ?? 'application/octet-stream';
   if (!context.config.assetPublicPath) {
@@ -47,7 +53,8 @@ function resourceExpression(
     );
   }
   const resourceName = registerAssetResource(name, context, bundle);
-  return `GM_getResourceURL(${JSON.stringify(resourceName)}).replace(/^data:application;base64,/, ${JSON.stringify(`data:${mime};base64,`)})`;
+  const getUrl = injector.use(assetModuleId, 'getAssetUrl');
+  return `${getUrl}(${JSON.stringify(resourceName)}, ${JSON.stringify(mime)})`;
 }
 
 // Vite also renders URLs into CSS strings. Preserve the surrounding text and suffixes.
@@ -55,17 +62,24 @@ export const assetStringExpression = (
   value: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
+  injector: Injector,
 ): string =>
-  marker.expression(value, (name) => resourceExpression(name, context, bundle));
+  marker.expression(value, (name) =>
+    resourceExpression(name, context, bundle, injector),
+  );
 
 export const replaceAssetMarkers = (
-  pluginContext: Rolldown.PluginContext,
+  ast: ESTree.Program,
   code: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
-): string => {
-  const resolve = (name: string) => resourceExpression(name, context, bundle);
-  return rewriteAssetMarkers(pluginContext, code, {
+) => {
+  let injector: Injector | undefined;
+  const resolve = (name: string) => {
+    injector ??= createInjector(collectNames(code, ast).identifiers);
+    return resourceExpression(name, context, bundle, injector);
+  };
+  const result = rewriteAssetMarkers(ast, code, {
     marker,
     resolve,
     newExpression(node, result) {
@@ -83,4 +97,6 @@ export const replaceAssetMarkers = (
         );
     },
   });
+  if (injector) result.prepend(injector.imports());
+  return result;
 };

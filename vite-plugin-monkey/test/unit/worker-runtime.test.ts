@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import { test } from 'vitest';
 import {
   workerBootstrap,
-  workerRuntimeModule,
+  workerRuntimeExpression,
 } from '../../src/node/workers/runtime.ts';
 
 const features = {
@@ -27,7 +27,7 @@ test.each(['startup', 'resource'])(
     const bootstrap = bootstrapWithRegistry(
       `() => ({ register() {}, importModule() { throw ''; } })`,
     );
-    const runtime = workerRuntimeModule(features, bootstrap);
+    const runtime = workerRuntimeExpression(features, bootstrap);
     const self = Object.assign(new EventTarget(), { close() {} });
     vm.runInNewContext(bootstrap + '; bootstrap();', {
       globalThis: self,
@@ -73,7 +73,7 @@ test.each(['startup', 'resource'])(
         this.message = options.message;
       }
     }
-    const { createWorker } = vm.runInNewContext(runtime, {
+    const createWorker = vm.runInNewContext(runtime, {
       URL,
       Blob,
       MessageChannel: Channel,
@@ -157,7 +157,7 @@ test.each([null, undefined, ''])(
       terminate() {}
       postMessage() {}
     }
-    const { createWorker } = vm.runInNewContext(workerRuntimeModule(features), {
+    const createWorker = vm.runInNewContext(workerRuntimeExpression(features), {
       URL,
       Blob,
       MessageChannel: Channel,

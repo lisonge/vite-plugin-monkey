@@ -7,6 +7,41 @@ import { test } from '../support/fixture.ts';
 import { nextBuild } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
 
+test('CSS ids stay unique alongside cached static imports on watch rebuilds', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': "import './base.css'; import './dynamic.js';",
+    'base.css': '.base { color: red; }',
+    'added.css': '.added { color: green; }',
+    'dynamic.js': 'globalThis.ready = true;',
+  });
+  const watcher = await project.build({
+    build: { watch: {}, write: true },
+    plugins: [monkey({ entry: 'main.js', scriptFile: 'watch.user.js' })],
+  });
+  await nextBuild(watcher);
+  const rebuilt = nextBuild(watcher);
+  await project.write({
+    'dynamic.js':
+      "globalThis.load = () => Promise.all([import('./base.css'), import('./added.css')]);",
+  });
+  await rebuilt;
+  const code = await fs.readFile(
+    path.join(project.root, 'dist/watch.user.js'),
+    'utf8',
+  );
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_addStyle: (css: string) => styles.push(css),
+  });
+  vm.runInContext(code, context);
+  await context.load();
+  assert.equal(styles.length, 2);
+  assert.match(styles[0], /\.base/);
+  assert.match(styles[1], /\.added/);
+});
+
 test('each watch build resolves grants once before per-output transforms', async ({
   project,
 }) => {

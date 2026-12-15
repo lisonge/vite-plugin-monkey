@@ -1,6 +1,7 @@
 import { parseSync } from 'vite';
 import type { GmAddStyleType } from '../../client/types/addStyle.ts';
 import type { CssInject } from '../config/types.ts';
+import { getSafeIdentifier } from '../utils/code.ts';
 
 declare const GM_addStyle: GmAddStyleType | undefined;
 export const cssModuleId = 'virtual:monkey-css';
@@ -62,16 +63,48 @@ export function resolveCssInject(inject?: CssInject): string {
   return source;
 }
 
-export const getCssRuntimeCode = (inject: string): string =>
-  `
-const s = new Set;
-const _css = async (t) => {
-  if (s.has(t)) return;
-  s.add(t);
-  (
-    ${inject}
-  )(t);
-};
-`.trimStart();
-export const getCssModuleCode = (inject: string) =>
-  getCssRuntimeCode(inject) + '\nexport { _css };';
+export function cssRuntimeExpression(
+  inject: string,
+  resources?: { shared: ReadonlySet<string>; allShared: boolean },
+) {
+  const loaded = getSafeIdentifier('loaded', inject);
+  const id = getSafeIdentifier('id', inject);
+  const value = getSafeIdentifier('value', inject);
+  const fn = `async (${value}, ${id}) => {
+    if (!${value}) return;
+    if (${id} !== undefined) {
+      if (${loaded}[${id}]) return;
+      ${loaded}[${id}] = 1;
+    }
+    (
+      ${inject}
+    )(${value});
+  }`;
+  let body = `return ${fn};`;
+  if (resources) {
+    const css = getSafeIdentifier('inject', inject);
+    const styles = getSafeIdentifier('styles', inject);
+    const { shared, allShared } = resources;
+    // Only reserve keys when the same loader serves both shared and single-use resources.
+    const keys = allShared
+      ? ''
+      : Array.from(shared, (name) => `, [${JSON.stringify(name)}]: null`).join(
+          '',
+        );
+    body = `const ${css} = ${fn};
+    ${shared.size ? `const ${styles} = { __proto__: null${keys} };` : ''}
+    ${css}.resource = (read, name) => {
+      ${shared.size ? `if (${styles}[name] != null) return ${styles}[name];` : ''}
+      const text = read(name);
+      ${shared.size ? `${allShared ? '' : `if (name in ${styles}) `}${styles}[name] = text;` : ''}
+      ${css}(text);
+      return text;
+    };
+    return ${css};`;
+  }
+  return `(() => {
+  'use strict';
+  const ${loaded} = [];
+  ${body}
+})()`;
+}

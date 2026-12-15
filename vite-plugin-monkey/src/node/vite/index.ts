@@ -2,6 +2,7 @@ import type { PluginFactory } from './types.ts';
 import { buildBundleFactory } from './build/buildBundle.ts';
 import { configFactory } from './build/config.ts';
 import { cssFactory } from './build/css.ts';
+import { textFactory } from './build/text.ts';
 import { externalResourceFactory } from '../dependencies/resources-plugin.ts';
 import { externalImportsFactory } from '../dependencies/imports-plugin.ts';
 import { fixAssetUrlFactory } from './dev/fixAssetUrl.ts';
@@ -32,6 +33,7 @@ const factories: PluginFactory[] = [
   externalImportsFactory,
   externalResourceFactory,
   cssFactory,
+  textFactory,
   workerFactory,
   buildBundleFactory,
   nativeGlobalsFactory,

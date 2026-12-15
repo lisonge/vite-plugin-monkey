@@ -94,11 +94,14 @@ export function analyzeModule(code: string, filename = 'userscript.js') {
   // Keep just the names and import facts needed later, not every chunk's AST.
   const changed = source.hasChanged();
   if (changed) code = source.toString();
-  const names = collectNames(
-    code,
-    changed ? parseSync(filename, code, { sourceType: 'module' }).program : ast,
+  const program = changed
+    ? parseSync(filename, code, { sourceType: 'module' }).program
+    : ast;
+  const names = collectNames(code, program);
+  const declarations = program.body.filter(
+    (node) => node.type === 'ImportDeclaration',
   );
-  return { code, names, imports, asynchronous, needsRegistry };
+  return { code, names, imports, asynchronous, needsRegistry, declarations };
 }
 
 function isCall(node: ESTree.Node | null | undefined, name: string): boolean {

@@ -1,7 +1,7 @@
 import { staticString } from '../ast/imports.ts';
 import MagicString from 'magic-string';
 import { Visitor } from 'vite';
-import type { ESTree, Rolldown } from 'vite';
+import type { ESTree } from 'vite';
 
 export interface AssetMarker {
   encode(filename: string): string;
@@ -59,10 +59,10 @@ export function isImportMetaUrl(node: ESTree.Node): boolean {
 
 /** Share string-node rewriting while leaving host-specific syntax to its adapter. */
 export function rewriteAssetMarkers(
-  context: Rolldown.PluginContext,
+  ast: ESTree.Program,
   code: string,
   { marker, resolve, newExpression }: RewriteAssetMarkersOptions,
-): string {
+): MagicString {
   const result = new MagicString(code);
   new Visitor({
     'TemplateLiteral:exit'(node) {
@@ -108,6 +108,6 @@ export function rewriteAssetMarkers(
         result.remove(url.end, node.end - 1);
       newExpression?.(node, result);
     },
-  }).visit(context.parse(code));
-  return result.toString();
+  }).visit(ast);
+  return result;
 }

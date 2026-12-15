@@ -3,6 +3,59 @@ import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
 test.for([false, true])(
+  'literal raw and inline imports keep their namespaces without the registry with minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `globalThis.read = (aTxtRaw) => [aTxtRaw, import('./a.txt?raw'), import('./a.txt?raw'), import('./a.css?inline')];`,
+      'a.txt': 'hello',
+      'a.css': '.inline { color: red; }',
+    });
+    const script = await project.buildScript({}, { build: { minify } });
+    assert.doesNotMatch(
+      script.code,
+      /Missing module registration|GM_addStyle|GM_getResourceURL/,
+    );
+    const context = vm.createContext({});
+    vm.runInContext(script.code, context);
+    const [arg, first, second, style] = context.read('local');
+    assert.equal(arg, 'local');
+    assert.equal(typeof first.then, 'function');
+    const text = await first;
+    assert.equal(text, await second);
+    assert.equal(text, await context.read()[1]);
+    assert.equal(text.default, 'hello');
+    assert.match((await style).default, /\.inline/);
+  },
+);
+
+test('dynamic inline CSS reads external URLs only when requested', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `globalThis.load = () => import('./panel.css?inline');`,
+    'panel.css': '.panel { background: url("./image.svg"); }',
+    'image.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  });
+  const script = await project.buildScript({
+    assetPublicPath: 'https://example.test/',
+  });
+  let reads = 0;
+  const context = vm.createContext({
+    GM_getResourceURL() {
+      reads++;
+      return 'blob:https://example.test/image';
+    },
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(reads, 0);
+  assert.ok(
+    (await context.load()).default.includes('blob:https://example.test/image'),
+  );
+  await context.load();
+  assert.equal(reads, 1);
+});
+
+test.for([false, true])(
   'repeated dynamic imports keep the original evaluation failure with minify=%s',
   async (minify, { project }) => {
     await project.write({

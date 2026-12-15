@@ -7,28 +7,47 @@ import {
   type ModuleSource,
 } from './transform.ts';
 import { isNativeImport } from '../dependencies/import-resource-id.ts';
+import type { RuntimeBinding } from './injector.ts';
+import MagicString from 'magic-string';
 
 /** Wrap one chunk, optionally binding static imports to known globals. */
 export async function wrapChunk(
   source: ModuleSource,
   prelude = '',
   globals: Readonly<Record<string, string>> = {},
+  runtime: ReadonlyMap<string, RuntimeBinding> = new Map(),
 ): Promise<string | undefined> {
   const analysis = typeof source === 'string' ? analyzeModule(source) : source;
   let { code } = analysis;
   if (
     analysis.needsRegistry ||
     [...analysis.imports.keys()].some(
-      (id) => !Object.hasOwn(globals, id) && !isNativeImport(id),
+      (id) =>
+        !runtime.has(id) && !Object.hasOwn(globals, id) && !isNativeImport(id),
     )
   )
     return;
   const parameters: string[] = [];
   const values: string[] = [];
+  for (const { local, expression } of runtime.values()) {
+    parameters.push(local);
+    values.push(expression);
+  }
+  // Bind runtime functions directly, before rewriting other imports as namespaces.
+  let remaining = analysis.declarations.length;
+  if (runtime.size) {
+    const body = new MagicString(code);
+    for (const node of analysis.declarations) {
+      if (!runtime.has(node.source.value)) continue;
+      body.remove(node.start, node.end);
+      remaining--;
+    }
+    code = body.toString();
+  }
   let namespace: string | undefined;
   let asynchronous = analysis.asynchronous;
-  if (analysis.imports.size) {
-    const transformed = await transformModule(analysis);
+  if (remaining) {
+    const transformed = await transformModule({ ...analysis, code });
     const namespaces = new Set(
       transformed.imports
         .filter(
@@ -45,6 +64,7 @@ export async function wrapChunk(
         [
           analysis.names.source,
           ...Object.values(globals).map(identifierSource),
+          ...values.map(identifierSource),
         ].join('\n'),
       );
     const bindings = new Map<string, string>();

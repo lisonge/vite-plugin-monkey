@@ -1,11 +1,7 @@
 import type { ResourceLoader } from '../config/types.ts';
-import { getCssModuleCode } from '../runtime/css.ts';
-export const loaderModuleCode = (
-  inject: import('../config/resolved.ts').NormalizedConfig['cssInject'],
-) => `
+import { cssModuleId } from '../runtime/css.ts';
+export const loaderModuleCode = `
 import { GM_getResourceText, GM_getResourceURL } from '$';
-${getCssModuleCode(inject)}
-export const cssLoader = (name) => { const css = GM_getResourceText(name); _css(css); return css; };
 export const jsonLoader = (name) => JSON.parse(GM_getResourceText(name));
 export const rawLoader = (name) => GM_getResourceText(name);
 export const urlLoader = (name, type) => {
@@ -22,16 +18,27 @@ export const resourceModuleCode = (
   loader: ResourceLoader,
   dynamic: boolean,
   resourceName: string,
-  mimeType: string,
+  mimeType?: string,
 ): string => {
-  const name = loader + 'Loader';
-  const expression = `${name}(${JSON.stringify(resourceName)},${JSON.stringify(mimeType)})`;
-  return [
-    `import {${name}} from '${loaderModId}'`,
-    dynamic
-      ? `let cache; export const _ = () => cache ??= Promise.resolve().then(() => ${expression}).then(value => ({default: value}))`
-      : `const _ = ${expression}; export { _ as default }`,
-  ].join(';');
+  const name = JSON.stringify(resourceName);
+  const imports =
+    loader === 'css'
+      ? `import { _css } from '${cssModuleId}'; import { GM_getResourceText } from '$';`
+      : `import { ${loader}Loader } from '${loaderModId}';`;
+  const expression =
+    loader === 'css'
+      ? `_css.resource(GM_getResourceText, ${name})`
+      : loader === 'url'
+        ? `urlLoader(${name}, ${JSON.stringify(mimeType)})`
+        : `${loader}Loader(${name})`;
+  if (!dynamic)
+    return `${imports} const value = ${expression}; export default value;`;
+  return `${imports}
+let cache;
+export const _ = () => cache ??= Promise.resolve().then(() => {
+  const value = ${expression};
+  return { default: value };
+});`;
 };
 
 const resPrefix = 'virtual:monkey-resource:';

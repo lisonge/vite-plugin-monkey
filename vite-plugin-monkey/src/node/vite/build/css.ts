@@ -4,9 +4,10 @@ import { existFile } from '../../utils/files.ts';
 import { styleExts, requestQuery } from '../shared/requests.ts';
 import type { Rolldown } from 'vite';
 import { getProgramImportNodes } from '../../ast/imports.ts';
-import { getSafeIdentifier, getUpperCaseName } from '../../utils/code.ts';
-
-import { cssModuleId, getCssModuleCode } from '../../runtime/css.ts';
+import { getUpperCaseName } from '../../utils/code.ts';
+import { createInjector } from '../../modules/injector.ts';
+import { collectNames } from '../../modules/names.ts';
+import { cssModuleId } from '../../runtime/css.ts';
 
 const moduleExts = styleExts.map((ext) => '.module' + ext);
 const excluded = (id: string) =>
@@ -14,6 +15,16 @@ const excluded = (id: string) =>
 
 const staticCssIdSuffix = '.__monkey-css';
 export const cssFactory: PluginFactory = (getConfig) => {
+  // Watch rebuilds can reuse transformed modules containing earlier IDs.
+  const ids = new Map<string, number>();
+  function cssId(resolved: string) {
+    let id = ids.get(resolved);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(resolved, id);
+    }
+    return id;
+  }
   const resolveCssImport = async (
     pluginContext: Rolldown.TransformPluginContext,
     importer: string,
@@ -37,19 +48,18 @@ export const cssFactory: PluginFactory = (getConfig) => {
     apply: 'build',
     enforce: 'post',
     resolveId(source) {
-      if (source === cssModuleId) return source;
+      // Share the injector with CSS assets collected after Vite builds the chunks.
+      if (source === cssModuleId)
+        return { id: source, external: true, moduleSideEffects: false };
       if (source.endsWith(staticCssIdSuffix)) return source;
     },
     load(id) {
-      if (id === cssModuleId) return getCssModuleCode(getConfig().cssInject);
       // handle static css
       if (!id.endsWith(staticCssIdSuffix)) return;
       const staticId = id.slice(0, -staticCssIdSuffix.length);
-      // https://github.com/lisonge/vite-plugin-monkey/issues/249
-      const name = getUpperCaseName(staticId.split('/').at(-1)) || 'css';
-      return `import ${name} from ${JSON.stringify(staticId + '?inline')};
+      return `import css from ${JSON.stringify(staticId + '?inline')};
 import { _css } from '${cssModuleId}';
-${name} && _css(${name});
+_css(css, ${cssId(staticId)});
 export default undefined;
 `;
     },
@@ -57,9 +67,10 @@ export default undefined;
       if (requestQuery(id).has('inline')) return;
       if (!code.includes('import')) return;
       if (!styleExts.some((e) => code.includes(e))) return;
+      const ast = this.parse(code);
       const importedCssNodes = (
         await Promise.all(
-          getProgramImportNodes(this.parse(code))
+          getProgramImportNodes(ast)
             .filter(
               ({ node }) =>
                 node.type !== 'ImportDeclaration' || !node.specifiers.length,
@@ -72,29 +83,19 @@ export default undefined;
       ).filter((item) => item !== undefined);
       if (!importedCssNodes.length) return;
       const ms = new MagicString(code);
-      const loadName = getSafeIdentifier('_css', code);
-      const importList: string[] = [
-        `import {_css as ${loadName}} from '${cssModuleId}';`,
-      ];
-      const nameCache: Record<string, string> = {};
+      const injector = createInjector(collectNames(code, ast).identifiers);
       for (const n of importedCssNodes) {
         if (n.node.type === 'ImportExpression') {
-          const inlineCssId = n.value + '?inline';
-          if (!nameCache[inlineCssId]) {
-            const cssName = getSafeIdentifier(
-              getUpperCaseName(n.value) || 'css',
-              code,
-              importList,
-            );
-            nameCache[inlineCssId] = cssName;
-            importList.push(
-              `import ${cssName} from ${JSON.stringify(inlineCssId)};`,
-            );
-          }
+          const loadName = injector.use(cssModuleId, '_css');
+          const cssName = injector.use(
+            n.resolvedId + '?inline',
+            'default',
+            getUpperCaseName(n.value) || 'css',
+          );
           ms.update(
             n.node.start,
             n.node.end,
-            `${loadName}(${nameCache[inlineCssId]})`,
+            `${loadName}(${cssName}, ${cssId(n.resolvedId)})`,
           );
         } else {
           const staticCssId = n.resolvedId + staticCssIdSuffix;
@@ -105,7 +106,7 @@ export default undefined;
           );
         }
       }
-      ms.prepend(importList.join('\n'));
+      ms.prepend(injector.imports());
       return {
         code: ms.toString(),
         map: ms.generateMap(),

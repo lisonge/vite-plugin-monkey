@@ -37,7 +37,7 @@ function rewriteWorkerAssets(
   assets: WorkerBuildGraph['assets'],
   assetName: string,
 ) {
-  return rewriteAssetMarkers(pluginContext, code, {
+  return rewriteAssetMarkers(pluginContext.parse(code), code, {
     marker,
     resolve(name) {
       if (!Object.hasOwn(assets, name))
@@ -53,7 +53,7 @@ function rewriteWorkerAssets(
           'Nested Workers are not supported in userscript builds',
         );
     },
-  });
+  }).toString();
 }
 
 /** Capture Vite's Worker graph without rebuilding or compiling its modules. */

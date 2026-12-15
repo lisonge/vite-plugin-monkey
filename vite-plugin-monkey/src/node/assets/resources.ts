@@ -1,6 +1,8 @@
 import type { MonkeyContext } from '../config/context.ts';
+import type { ResourceLoader } from '../config/types.ts';
 
 export interface BuildResource {
+  loader?: ResourceLoader;
   name: string;
   url: string;
   grant: 'GM_getResourceText' | 'GM_getResourceURL';

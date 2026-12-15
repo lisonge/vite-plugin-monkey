@@ -23,7 +23,7 @@ export async function emitUserscript(
     : collectGrant(
         plugin,
         input.chunks,
-        input.virtualModules.get(cssModuleId) ?? '',
+        input.runtimeBindings.get(cssModuleId)?.expression,
         typeof config.userscript.grant === 'function',
       );
   const grants = resolveGrants(context, 'build', detected);

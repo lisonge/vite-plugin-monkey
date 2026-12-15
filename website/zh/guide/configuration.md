@@ -203,7 +203,15 @@ monkey({
 
 资源已有可用的 URL 时，用 `externalResources` 将导入名映射到该地址。插件按导入名精确匹配（包括 `?url` 等后缀），生成 `@resource`。你无需随脚本再发布一份该文件。如果要发布 Vite 构建生成的资源，见 [`assetPublicPath`](#worker)。
 
-`name` 可指定资源名，`loader` 可选 `css`、`json`、`raw` 或 `url`。带 `?raw` 或 `?url` 时可省略 `loader`。下面用 `loader: 'css'` 从 CDN 加载 Element Plus 样式表并自动注入页面。
+`name` 可指定资源名，`loader` 可选 `css`、`json`、`raw` 或 `url`。省略 `loader` 时，插件按以下顺序推断。
+
+1. 导入名带有 `?raw` 或 `?url` 时，分别使用 `raw` 或 `url`。
+2. 文件后缀为 `.css` 或 `.json` 时，分别使用 `css` 或 `json`。如果导入外部 CSS 时带有 `?inline`，插件会使用 `raw` 返回资源文本，不会编译或注入样式。
+3. Vite 识别的静态资源（如 `.svg`、`.woff2`、`.txt`）以及通过 [`assetsInclude`](https://cn.vite.dev/config/shared-options.html#assetsinclude) 添加的资源使用 `url`。如需读取文本内容，可用 `?raw`。
+
+插件优先检查资源 URL 的文件名。URL 没有后缀时，插件会检查解析出的包内文件名，使用固定 URL 时则检查导入名。如果仍无法推断，请显式指定 `loader`。
+
+下面的示例会自动识别 `.css`，从 CDN 加载 Element Plus 样式表并注入页面。
 
 ```sh
 pnpm add element-plus
@@ -216,7 +224,7 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalResources: {
-    'element-plus/dist/index.css': { loader: 'css', url: npmCdn.unpkg() },
+    'element-plus/dist/index.css': { url: npmCdn.unpkg() },
   },
 });
 ```

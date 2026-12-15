@@ -539,10 +539,9 @@ test('resource loaders accept built-in names only', async ({ project }) => {
         remote: { url: 'https://example.test/file', loader },
       },
     }) as MonkeyOptions;
-  for (const loader of ['css', 'json', 'raw', 'url'])
+  for (const loader of [undefined, 'css', 'json', 'raw', 'url'])
     await createContext(input(loader), project.root);
   for (const loader of [
-    undefined,
     null,
     [],
     '',
@@ -557,12 +556,13 @@ test('resource loaders accept built-in names only', async ({ project }) => {
     await assert.rejects(createContext(input(loader), project.root));
 });
 
-test('resource query loaders are inferred without overriding explicit loaders or mutating options', async ({
+test('resource loaders prefer explicit options and queries before file resolution', async ({
   project,
 }) => {
   const resources = {
-    'core?url': { url: 'https://example.test/core.js' },
-    'text?other&raw': { url: 'https://example.test/text' },
+    'core?url': { url: 'https://example.test/core.css' },
+    'text?other&raw': { url: 'https://example.test/data.json' },
+    icon: { url: 'https://example.test/icon.svg' },
     'data?raw': {
       url: 'https://example.test/data.json',
       loader: 'json' as const,
@@ -580,29 +580,21 @@ test('resource query loaders are inferred without overriding explicit loaders or
     Object.values(context.config.externalResources).map(
       (value) => value.loader,
     ),
-    ['url', 'raw', 'json', 'raw'],
+    ['url', 'raw', undefined, 'json', 'raw'],
   );
   assert.equal('loader' in resources['core?url'], false);
-  for (const name of [
-    'core',
-    'file.js',
-    'data.json',
-    'core?noturl',
-    'core?url&raw',
-  ]) {
-    await assert.rejects(
-      createContext(
-        {
-          entry: 'main.js',
-          externalResources: {
-            [name]: { url: 'https://example.test/file.js' },
-          },
+  await assert.rejects(
+    createContext(
+      {
+        entry: 'main.js',
+        externalResources: {
+          'core?url&raw': { url: 'https://example.test/file.svg' },
         },
-        project.root,
-      ),
-      /Missing resource loader/,
-    );
-  }
+      },
+      project.root,
+    ),
+    /Missing resource loader/,
+  );
 });
 
 test.for(['externalGlobals', 'externalResources', 'externalImports'] as const)(
@@ -639,7 +631,6 @@ test.for([
   ['externalGlobals', { type: 'global', name: 'Library', url: [] }],
   ['externalGlobals', { name: 'Library', loader: 'raw', url: [] }],
   ['externalResources', {}],
-  ['externalResources', { url: 'https://example.test/data.json' }],
   ['externalResources', { global: 'Library', url: [] }],
   [
     'externalResources',

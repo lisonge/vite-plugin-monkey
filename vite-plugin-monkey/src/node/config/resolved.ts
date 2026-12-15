@@ -18,12 +18,7 @@ export interface NormalizedConfig {
   readonly metaFile?: string;
   readonly assetPublicPath?: string;
   readonly externalGlobals: Readonly<Record<string, GlobalDependency>>;
-  readonly externalResources: Readonly<
-    Record<
-      string,
-      ResourceDependency & Required<Pick<ResourceDependency, 'loader'>>
-    >
-  >;
+  readonly externalResources: Readonly<Record<string, ResourceDependency>>;
   readonly externalImports: Readonly<Record<string, ImportDependency>>;
   readonly cssInject: string;
   readonly autoImportGmApi: boolean;

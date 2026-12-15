@@ -22,21 +22,23 @@ export function assertKnownKeys(
 function resolveResourceLoader(
   name: string,
   loader: ResourceLoader | undefined,
-): ResourceLoader {
-  if (loader === undefined) {
-    const query = new URLSearchParams(name.split('?')[1]?.split('#')[0]);
-    const inferred = (['url', 'raw'] as const).filter((value) =>
-      query.has(value),
-    );
-    if (inferred.length === 1) return inferred[0];
+): ResourceLoader | undefined {
+  if (loader !== undefined) {
+    if (!['css', 'json', 'raw', 'url'].includes(loader))
+      throw new Error('[plugin-monkey] Invalid resource loader ' + name);
+    return loader;
+  }
+  const query = new URLSearchParams(name.split('?')[1]?.split('#')[0]);
+  const inferred = (['url', 'raw'] as const).filter((value) =>
+    query.has(value),
+  );
+  if (inferred.length === 1) return inferred[0];
+  if (inferred.length > 1)
     throw new Error(
       `[plugin-monkey] Missing resource loader ${name}; specify loader or use an unambiguous ?url or ?raw query`,
     );
-  }
-  if (!['css', 'json', 'raw', 'url'].includes(loader))
-    throw new Error('[plugin-monkey] Invalid resource loader ' + name);
-  return loader;
 }
+
 function validateUserscript(userscript: Userscript) {
   assertKnownKeys(userscript, Object.keys(fields), 'userscript');
   const grant = userscript.grant;

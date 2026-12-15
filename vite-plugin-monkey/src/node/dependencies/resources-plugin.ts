@@ -1,9 +1,13 @@
+import { extname } from 'node:path';
+import type { ResolvedConfig } from 'vite';
 import type { BuildResource } from '../assets/resources.ts';
+import type { ResourceLoader } from '../config/types.ts';
 import type { PluginFactory } from '../vite/types.ts';
 import MagicString from 'magic-string';
 import { lookup } from 'mrmime';
 import { getProgramImportNodes } from '../ast/imports.ts';
 import { getSafeIdentifier, getUpperCaseName } from '../utils/code.ts';
+import { requestQuery } from '../vite/shared/requests.ts';
 import {
   createDependencyResolver,
   type DependencyResolver,
@@ -17,6 +21,23 @@ import {
   resolveResourceId,
   parseResourceId,
 } from './resource-modules.ts';
+
+function inferResourceFileLoader(
+  name: string,
+  file: string,
+  assetsInclude: ResolvedConfig['assetsInclude'],
+): ResourceLoader {
+  switch (extname(file).toLowerCase()) {
+    case '.css':
+      return requestQuery(name).has('inline') ? 'raw' : 'css';
+    case '.json':
+      return 'json';
+  }
+  if (assetsInclude(file)) return 'url';
+  throw new Error(
+    `[plugin-monkey] Missing resource loader ${name}; specify loader or use ?url or ?raw`,
+  );
+}
 
 export const externalResourceFactory: PluginFactory = (getConfig) => {
   let resolveDependency: DependencyResolver;
@@ -78,26 +99,28 @@ export const externalResourceFactory: PluginFactory = (getConfig) => {
         resOption.url,
       );
       const resourceName = resOption.name ?? 'resource:' + importName;
+      const urlPath = URL.canParse(resourceUrl)
+        ? new URL(resourceUrl).pathname
+        : resourceUrl.split(/[?#]/)[0];
+      const resolvedFile = (pkg?.resolveName ?? importName).split(/[?#]/)[0];
+      const loader =
+        resOption.loader ??
+        inferResourceFileLoader(
+          importName,
+          extname(urlPath) ? urlPath : resolvedFile,
+          this.environment.config.assetsInclude,
+        );
       const mimeType =
-        lookup(resourceUrl.split(/[?#]/)[0]) ??
-        lookup(pkg?.resolveName ?? importName.split('?')[0]) ??
-        'application/octet-stream';
+        lookup(urlPath) ?? lookup(resolvedFile) ?? 'application/octet-stream';
       // Vite retains module metadata for unchanged modules across watch rebuilds.
       return {
-        code: resourceModuleCode(
-          resOption.loader,
-          dynamic,
-          resourceName,
-          mimeType,
-        ),
+        code: resourceModuleCode(loader, dynamic, resourceName, mimeType),
         meta: {
           monkeyResource: {
             name: resourceName,
             url: resourceUrl,
             grant:
-              resOption.loader === 'url'
-                ? 'GM_getResourceURL'
-                : 'GM_getResourceText',
+              loader === 'url' ? 'GM_getResourceURL' : 'GM_getResourceText',
           } satisfies BuildResource,
         },
       };

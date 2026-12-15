@@ -47,7 +47,7 @@ export type ResourceLoader = 'css' | 'json' | 'raw' | 'url';
 export interface ResourceDependency {
   name?: string;
   url: DependencyUrl;
-  /** Inferred from ?url or ?raw when omitted. */
+  /** Inferred from ?url or ?raw, then from .css (?inline returns text), .json or Vite's assetsInclude (url). */
   loader?: ResourceLoader;
 }
 export interface MonkeyOptions {

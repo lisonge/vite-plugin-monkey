@@ -62,15 +62,17 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
           '.': './dist/core.js',
           './wasm': './dist/core.wasm',
           './text': './dist/text.txt',
+          './font': './dist/font.woff2',
         },
       }),
       'node_modules/@fixture/core/dist/core.js': 'export default 42;',
       'node_modules/@fixture/core/dist/core.wasm': 'wasm',
       'node_modules/@fixture/core/dist/text.txt': 'text',
+      'node_modules/@fixture/core/dist/font.woff2': 'font',
       'main.js': `import coreURL from '@fixture/core?url';
         import text from '@fixture/core/text?raw';
-        globalThis.result = Promise.all([import('@fixture/core/wasm?url'), import('@fixture/core/wasm?url')])
-          .then(([a, b]) => [coreURL, a.default, text, a === b]);`,
+        globalThis.result = Promise.all([import('@fixture/core/wasm?url'), import('@fixture/core/wasm?url'), import('@fixture/core/font')])
+          .then(([a, b, font]) => [coreURL, a.default, text, a === b, font.default]);`,
     });
     const url = (extension: string) =>
       mode === 'cdn'
@@ -85,6 +87,7 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
         '@fixture/core?url': { url: url('js') },
         '@fixture/core/wasm?url': { url: url('wasm') },
         '@fixture/core/text?raw': { url: url('txt') },
+        '@fixture/core/font': { url: url('woff2') },
       },
     });
     const calls: string[] = [];
@@ -102,10 +105,12 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
       'data:application/wasm;base64,TEST',
       'resource text',
       true,
+      'data:font/woff2;base64,TEST',
     ]);
     assert.deepEqual(calls, [
       'resource:@fixture/core?url',
       'resource:@fixture/core/wasm?url',
+      'resource:@fixture/core/font',
     ]);
     if (mode === 'cdn')
       assert.ok(
@@ -121,6 +126,143 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
       );
   },
 );
+
+test('Vite default and custom assets infer URL loaders and grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import icon from 'icon.json';
+      import text from 'readme.txt';
+      import model from 'model';
+      import mesh from 'mesh';
+      globalThis.result = [icon, text, model, mesh];`,
+  });
+  const script = await project.buildScript(
+    {
+      externalResources: {
+        'icon.json': { url: 'https://example.test/icon.svg?v=1#data.json' },
+        'readme.txt': { url: 'https://example.test' },
+        model: { url: 'https://example.test/scene.custom?v=1' },
+        mesh: { url: 'https://example.test/models/scene.mesh?v=1' },
+      },
+    },
+    { assetsInclude: ['**/*.custom', /^\/models\/.*\.mesh$/] },
+  );
+  assert.match(script.code, /@grant\s+GM_getResourceURL/);
+  assert.doesNotMatch(script.code, /@grant\s+GM_getResourceText/);
+  const context = vm.createContext({
+    GM_getResourceURL: () => 'data:application;base64,TEST',
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(context.result), [
+    'data:image/svg+xml;base64,TEST',
+    'data:text/plain;base64,TEST',
+    'data:application/octet-stream;base64,TEST',
+    'data:model/mesh;base64,TEST',
+  ]);
+});
+
+test('CSS and JSON loaders take precedence over assetsInclude', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import 'theme.json'; import data from 'data.json'; globalThis.result = data.value;`,
+  });
+  const script = await project.buildScript(
+    {
+      externalResources: {
+        'theme.json': { url: 'https://example.test/style.css?v=1#data.json' },
+        'data.json': { url: 'https://example.test/download' },
+      },
+    },
+    { assetsInclude: ['**/*.css', '**/*.json'] },
+  );
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_addStyle: (css: string) => styles.push(css),
+    GM_getResourceText: (name: string) =>
+      name.endsWith('theme.json') ? '.theme {}' : '{"value":42}',
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(context.result, 42);
+  assert.deepEqual(styles, ['.theme {}']);
+});
+
+test.for(['core', 'file.js', 'data.json', 'core?noturl'])(
+  'unknown resource files still require a loader for %s',
+  async (name, { project }) => {
+    await project.write({ 'main.js': `import '${name}';` });
+    await assert.rejects(
+      project.buildScript({
+        externalResources: {
+          [name]: { url: 'https://example.test/file.js' },
+        },
+      }),
+      /Missing resource loader/,
+    );
+  },
+);
+
+test('resource loaders follow resolved package files and explicit CDN paths', async ({
+  project,
+}) => {
+  await project.write({
+    'node_modules/fixture-lib/package.json': JSON.stringify({
+      name: 'fixture-lib',
+      version: '1.0.0',
+      exports: { './theme': './dist/theme.css', './data': './dist/data.json' },
+    }),
+    'node_modules/fixture-lib/dist/theme.css': '',
+    'node_modules/fixture-lib/dist/data.json': '{}',
+    'main.js': `import 'fixture-lib/theme';
+      import raw from 'fixture-lib/theme?raw';
+      import data from 'fixture-lib/data';
+      globalThis.result = import('fixture-lib/extra.css')
+        .then(extra => [raw, data.value, extra.default.value]);`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      'fixture-lib/theme': { url: npmCdn.jsdelivr() },
+      'fixture-lib/theme?raw': { url: npmCdn.jsdelivr() },
+      'fixture-lib/data': { url: () => 'https://example.test/opaque' },
+      'fixture-lib/extra.css': { url: npmCdn.unpkg({ path: 'extra.json' }) },
+    },
+  });
+  const styles: string[] = [];
+  const context = vm.createContext({
+    GM_addStyle: (css: string) => styles.push(css),
+    GM_getResourceText(name: string) {
+      if (name.endsWith('?raw')) return '.raw {}';
+      if (name.endsWith('/theme')) return '.theme {}';
+      return JSON.stringify({ value: name });
+    },
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(await context.result), [
+    '.raw {}',
+    'resource:fixture-lib/data',
+    'resource:fixture-lib/extra.css',
+  ]);
+  assert.deepEqual(styles, ['.theme {}']);
+});
+
+test('unrecognized CDN file extensions still require a resource loader', async ({
+  project,
+}) => {
+  await project.write({
+    'node_modules/fixture-lib/package.json':
+      '{"name":"fixture-lib","version":"1.0.0"}',
+    'main.js': "import 'fixture-lib';",
+  });
+  await assert.rejects(
+    project.buildScript({
+      externalResources: {
+        'fixture-lib': { url: npmCdn.jsdelivr({ path: 'index.js' }) },
+      },
+    }),
+    /Missing resource loader fixture-lib/,
+  );
+});
 
 test('resource URL MIME follows the selected file before the import name', async ({
   project,

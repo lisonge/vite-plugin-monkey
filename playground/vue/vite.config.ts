@@ -33,10 +33,7 @@ export default defineConfig(({ mode }) => ({
       externalResources:
         mode === 'external'
           ? {
-              'element-plus/dist/index.css': {
-                loader: 'css',
-                url: npmCdn.jsdelivr(),
-              },
+              'element-plus/dist/index.css': { url: npmCdn.jsdelivr() },
             }
           : undefined,
     }),

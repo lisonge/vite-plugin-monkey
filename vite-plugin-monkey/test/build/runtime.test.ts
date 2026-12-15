@@ -260,7 +260,7 @@ test('external globals preserve static and dynamic imports without bundling the 
   assert.match(script.code, /@require\s+https:\/\/example.test\/library.js/);
   assert.doesNotMatch(script.code, /must remain external/);
 });
-test('external CSS, raw, inline and URL resources use the declared GM loaders', async ({
+test('external CSS infers raw, inline and URL loaders without injecting their contents', async ({
   project,
 }) => {
   await project.write({
@@ -281,13 +281,7 @@ test('external CSS, raw, inline and URL resources use the declared GM loaders', 
   ];
   const script = await project.buildScript({
     externalResources: Object.fromEntries(
-      imports.map((name, index) => [
-        name,
-        {
-          url: 'https://example.test/style.css',
-          loader: (['css', 'raw', 'raw', 'url'] as const)[index],
-        },
-      ]),
+      imports.map((name) => [name, { url: 'https://example.test/style.css' }]),
     ),
   });
   const styles: string[] = [];
@@ -296,6 +290,8 @@ test('external CSS, raw, inline and URL resources use the declared GM loaders', 
     GM_addStyle: (css: string) => styles.push(css),
     GM_getResourceText: (name: string) => {
       reads.push(name);
+      if (name.endsWith('?inline')) return '.inline {}';
+      if (name.endsWith('?raw')) return '.raw {}';
       return '.fixture { color: red; }';
     },
     GM_getResourceURL: (name: string) => {
@@ -313,11 +309,28 @@ test('external CSS, raw, inline and URL resources use the declared GM loaders', 
       .sort(),
   );
   assert.deepEqual(Array.from(context.result), [
-    '.fixture { color: red; }',
-    '.fixture { color: red; }',
+    '.raw {}',
+    '.inline {}',
     'data:text/css;base64,YQ==',
   ]);
   assert.equal(script.code.match(/@resource\s/g)?.length, 4);
+});
+test('lazy inline CSS returns external text without requesting style injection', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `globalThis.result = import('theme?v=1&inline').then(m => m.default);`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      'theme?v=1&inline': { url: 'https://example.test/theme.css' },
+    },
+  });
+  assert.match(script.code, /@grant\s+GM_getResourceText/);
+  assert.doesNotMatch(script.code, /@grant\s+GM_addStyle/);
+  const context = vm.createContext({ GM_getResourceText: () => '.theme {}' });
+  vm.runInContext(script.code, context);
+  assert.equal(await context.result, '.theme {}');
 });
 test('CSS, lazy Sass, empty Sass and style imports preserve their side effects', async ({
   project,

@@ -201,9 +201,9 @@ monkey({
 
 ### externalResources {#external-resources}
 
-用 `loader: 'css'` 从 CDN 加载 Element Plus 样式表并自动注入页面。
+资源已有可用的 URL 时，用 `externalResources` 将导入名映射到该地址。插件按导入名精确匹配（包括 `?url` 等后缀），生成 `@resource`。你无需随脚本再发布一份该文件。如果要发布 Vite 构建生成的资源，见 [`assetPublicPath`](#worker)。
 
-`name` 可指定资源名，`loader` 可选 `css`、`json`、`raw` 或 `url`。带 `?raw` 或 `?url` 时可省略 `loader`。
+`name` 可指定资源名，`loader` 可选 `css`、`json`、`raw` 或 `url`。带 `?raw` 或 `?url` 时可省略 `loader`。下面用 `loader: 'css'` 从 CDN 加载 Element Plus 样式表并自动注入页面。
 
 ```sh
 pnpm add element-plus
@@ -249,7 +249,17 @@ pnpm exec vite build --watch
 
 ### assetPublicPath {#worker}
 
-图片、字体、WASM 和 Worker 默认内联。WASM 或 Worker 较大时，用 `assetPublicPath` 单独发布资源，减小 `.user.js` 体积。
+图片、字体、WASM 和 Worker 默认内联到 `.user.js`。如果项目包含较大的 WASM、Worker 或多份字体，可以将 `assetPublicPath` 设为发布资源的绝对 HTTP(S) 目录地址。插件会把这些资源单独输出到 `dist`，用目录地址和构建后的文件名自动生成 `@resource`，减小 `.user.js` 体积。
+
+可以同时使用 `externalResources` 和 `assetPublicPath`，例如从 CDN 加载样式表，同时随脚本发布本地字体和 Worker。
+
+| 使用场景 | 配置 |
+| --- | --- |
+| 为 `import font from './font.woff2?url'` 指定已有的字体地址 | [`externalResources`](#external-resources)，键为 `./font.woff2?url` |
+| 随脚本发布本地 CSS 中 `url('./font.woff2')` 或 `new URL('./font.woff2', import.meta.url)` 引用的字体 | `assetPublicPath` |
+| 随脚本发布 Worker、它的 JS 分块及引用的静态资源 | `assetPublicPath` |
+
+主线程通过 `import('./lazy.ts')` 动态导入的本地 JS 仍打包在 `.user.js` 中。`?inline` 和 `?raw` 保留原有行为，`?worker&inline` 只强制内联 Worker 代码，Worker 引用的资源仍可单独输出。
 
 ```ts
 // vite.config.ts
@@ -259,7 +269,7 @@ monkey({
 });
 ```
 
-将 `dist` 中的脚本和资源按原文件名发布到标签为 `v1.0.0` 的 GitHub Release。插件用上面的地址和文件名生成 `@resource`。
+使用上面的配置时，将 `dist` 中的脚本和资源按原文件名上传到标签为 `v1.0.0` 的 GitHub Release。若显式配置 [`userscript.grant`](#grants)，需包含 `GM_getResourceURL` 才能读取这些资源。
 
 Worker 单独发布后仍用 `?worker` 导入。
 
@@ -276,8 +286,6 @@ worker.postMessage(21);
 // src/worker.ts
 self.onmessage = ({ data }) => self.postMessage(data * 2);
 ```
-
-外置 Worker 分块时，显式配置的 [`userscript.grant`](#grants) 需包含 `GM_getResourceURL`。
 
 ### transformMetadata {#transform-metadata}
 

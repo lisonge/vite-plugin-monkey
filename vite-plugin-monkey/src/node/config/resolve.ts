@@ -82,7 +82,9 @@ export async function normalizeConfig(
     externalImports: input.externalImports ?? {},
     cssInject,
     autoImportGmApi: input.autoImportGmApi ?? false,
-    nativeGlobals: [...new Set(input.nativeGlobals ?? [])],
-    nativeGlobalsSource: input.nativeGlobalsSource ?? 'iframe',
+    nativeGlobals: {
+      names: [...new Set(input.nativeGlobals?.names ?? [])],
+      source: input.nativeGlobals?.source ?? 'iframe',
+    },
   });
 }

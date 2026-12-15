@@ -4,7 +4,7 @@ import type {
   GlobalDependency,
   ResourceDependency,
   ImportDependency,
-  NativeGlobalsSource,
+  NativeGlobalsOptions,
 } from './types.ts';
 export interface NormalizedConfig {
   readonly entry: string;
@@ -27,6 +27,5 @@ export interface NormalizedConfig {
   readonly externalImports: Readonly<Record<string, ImportDependency>>;
   readonly cssInject: string;
   readonly autoImportGmApi: boolean;
-  readonly nativeGlobals: readonly string[];
-  readonly nativeGlobalsSource: NativeGlobalsSource;
+  readonly nativeGlobals: Readonly<Required<NativeGlobalsOptions>>;
 }

@@ -20,13 +20,13 @@ export async function renderScript(
 ): Promise<string> {
   const sources = new Map<string, ModuleSource>();
   const bindings = { ...globals, ...input.runtimeGlobals };
-  const { nativeGlobals, nativeGlobalsSource } = context.config;
+  const { names, source } = context.config.nativeGlobals;
   const imported = new Set<string>();
   const reserved: string[] = [];
   for (const [name, { chunk }] of input.outputModules) {
     const analysis = analyzeModule(chunk.code, name);
     sources.set(name, analysis);
-    if (nativeGlobals.length) {
+    if (names.length) {
       reserved.push(analysis.names.source);
       for (const key of analysis.imports.get(nativeGlobalsBootstrapId)?.names ??
         [])
@@ -35,11 +35,11 @@ export async function renderScript(
   }
   const only = sources.size === 1 ? sources.values().next().value : undefined;
   let nativeName = '';
-  if (nativeGlobals.length) {
+  if (names.length) {
     nativeName = getSafeIdentifier(
       '_nativeGlobals',
       reserved.join('\n'),
-      nativeGlobals,
+      names,
     );
     if (imported.size) bindings[nativeGlobalsBootstrapId] = nativeName;
   }
@@ -51,19 +51,17 @@ export async function renderScript(
   const rewritten = rewriteResourceImports(code, context, 'GM_getResourceText');
   if (rewritten?.loader)
     code = `(function () {\n'use strict';\nconst ${rewritten.loader} = (${createResourceImporter.toString()})(name => GM_getResourceText(name));\n${rewritten.code}\n})();`;
-  if (nativeGlobals.length) {
+  if (names.length) {
     const runtimeNames = referencedGlobals(
       parseSync('userscript.js', code, { sourceType: 'module' }).program,
-      nativeGlobals,
+      names,
     );
     // Imports in user modules refer to nativeName. Bind free references in the
     // generated loader too, without changing the page or the polyfills.
     if (runtimeNames.size || imported.size) {
       const initializer = await buildNativeGlobals(
-        nativeGlobals.filter(
-          (name) => imported.has(name) || runtimeNames.has(name),
-        ),
-        nativeGlobalsSource,
+        names.filter((name) => imported.has(name) || runtimeNames.has(name)),
+        source,
         config.root,
       );
       const declarations = runtimeNames.size

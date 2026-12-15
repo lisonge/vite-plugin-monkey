@@ -10,24 +10,26 @@ test('all newly audited exports work through dependency optimization without an 
   await project.copy('native-globals-audit');
   await project.linkDependencies(['core-js-pure']);
   const { origin, server } = await project.serve({
-    nativeGlobals: [
-      'Error',
-      'EvalError',
-      'RangeError',
-      'ReferenceError',
-      'SyntaxError',
-      'TypeError',
-      'URIError',
-      'RegExp',
-      'JSON',
-      'Reflect',
-      'globalThis',
-      'self',
-      'Observable',
-      'compositeKey',
-      'compositeSymbol',
-    ],
-    nativeGlobalsSource: 'polyfill',
+    nativeGlobals: {
+      names: [
+        'Error',
+        'EvalError',
+        'RangeError',
+        'ReferenceError',
+        'SyntaxError',
+        'TypeError',
+        'URIError',
+        'RegExp',
+        'JSON',
+        'Reflect',
+        'globalThis',
+        'self',
+        'Observable',
+        'compositeKey',
+        'compositeSymbol',
+      ],
+      source: 'polyfill',
+    },
   });
   expect(
     server.config.optimizeDeps.include?.filter(
@@ -71,7 +73,7 @@ if (import.meta.hot) import.meta.hot.accept();`,
     });
     if (source === 'polyfill') await project.linkDependencies(['core-js-pure']);
     const { origin } = await project.serve(
-      { nativeGlobals: ['Map', 'Set', 'Object'], nativeGlobalsSource: source },
+      { nativeGlobals: { names: ['Map', 'Set', 'Object'], source } },
       {
         base: '/dev/',
         optimizeDeps: { include: ['fixture-dependency'] },
@@ -122,15 +124,17 @@ xhr.send();`,
     });
     if (source === 'polyfill') await project.linkDependencies(['core-js-pure']);
     const { origin } = await project.serve({
-      nativeGlobals: [
-        'Map',
-        'console',
-        'XMLHttpRequest',
-        'fetch',
-        'getComputedStyle',
-        'parseInt',
-      ],
-      nativeGlobalsSource: source,
+      nativeGlobals: {
+        names: [
+          'Map',
+          'console',
+          'XMLHttpRequest',
+          'fetch',
+          'getComputedStyle',
+          'parseInt',
+        ],
+        source,
+      },
     });
     await page.evaluate(() => {
       window.console = {} as Console;

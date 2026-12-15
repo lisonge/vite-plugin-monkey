@@ -22,6 +22,14 @@
 
 删除 bundled dev 配置。将自定义资源 loader 的处理逻辑移到脚本中。
 
+如果之前用数组配置 [`nativeGlobals`](./configuration#runtime)，请将数组移到 `nativeGlobals.names`，并将顶层的 `nativeGlobalsSource` 移到 `nativeGlobals.source`。使用默认的 `'iframe'` 时可省略 `source`。
+
+```diff
+- nativeGlobals: ['Map', 'Set'],
+- nativeGlobalsSource: 'polyfill',
++ nativeGlobals: { names: ['Map', 'Set'], source: 'polyfill' },
+```
+
 ## 迁移后的配置 {#configuration}
 
 ```ts

@@ -129,32 +129,46 @@ test('native globals default to an empty list and iframe; names are deduplicated
   project,
 }) => {
   const empty = await createContext({ entry: 'main.js' }, project.root);
-  assert.deepEqual(empty.config.nativeGlobals, []);
-  assert.equal(empty.config.nativeGlobalsSource, 'iframe');
+  assert.deepEqual(empty.config.nativeGlobals, { names: [], source: 'iframe' });
   const { config } = await createContext(
-    { entry: 'main.js', nativeGlobals: ['Map', 'Map', 'console'] },
+    { entry: 'main.js', nativeGlobals: { names: ['Map', 'Map', 'console'] } },
     project.root,
   );
-  assert.deepEqual(config.nativeGlobals, ['Map', 'console']);
+  assert.deepEqual(config.nativeGlobals, {
+    names: ['Map', 'console'],
+    source: 'iframe',
+  });
 });
 
 test.for([
-  { nativeGlobals: 'Map' },
-  { nativeGlobals: [1] },
-  { nativeGlobals: ['window.Map'] },
-  { nativeGlobals: ['class'] },
-  { nativeGlobals: ['GM_getValue'], autoImportGmApi: true },
-  { nativeGlobalsSource: 'core-js' },
-  { nativeGlobalsSource: 'core-js-pure' },
-])(
+  [{ nativeGlobals: ['Map'] }, /nativeGlobals must be an object/],
+  [{ nativeGlobalsSource: 'iframe' }, /Unknown options.nativeGlobalsSource/],
+  [{ nativeGlobals: { source: 'iframe' } }, /nativeGlobals.names/],
+  [{ nativeGlobals: { names: 'Map' } }, /nativeGlobals.names/],
+  [{ nativeGlobals: { names: [1] } }, /nativeGlobals.names/],
+  [{ nativeGlobals: { names: ['window.Map'] } }, /nativeGlobals.names/],
+  [{ nativeGlobals: { names: ['class'] } }, /nativeGlobals.names/],
+  [
+    { nativeGlobals: { names: [], extra: true } },
+    /Unknown nativeGlobals.extra/,
+  ],
+  [
+    { nativeGlobals: { names: ['Map'], source: 'core-js-pure' } },
+    /nativeGlobals.source/,
+  ],
+  [
+    { nativeGlobals: { names: ['GM_getValue'] }, autoImportGmApi: true },
+    /autoImportGmApi/,
+  ],
+] as const)(
   'rejects invalid native globals options: %j',
-  async (options, { project }) => {
+  async ([options, error], { project }) => {
     await assert.rejects(
       createContext(
-        { entry: 'main.js', ...options } as MonkeyOptions,
+        { entry: 'main.js', ...options } as unknown as MonkeyOptions,
         project.root,
       ),
-      /nativeGlobals/,
+      error,
     );
   },
 );

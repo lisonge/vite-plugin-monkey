@@ -11,24 +11,26 @@ test('all newly audited exports survive bundling and minification without an ifr
   await project.linkDependencies(['core-js-pure']);
   const script = await project.buildScript(
     {
-      nativeGlobals: [
-        'Error',
-        'EvalError',
-        'RangeError',
-        'ReferenceError',
-        'SyntaxError',
-        'TypeError',
-        'URIError',
-        'RegExp',
-        'JSON',
-        'Reflect',
-        'globalThis',
-        'self',
-        'Observable',
-        'compositeKey',
-        'compositeSymbol',
-      ],
-      nativeGlobalsSource: 'polyfill',
+      nativeGlobals: {
+        names: [
+          'Error',
+          'EvalError',
+          'RangeError',
+          'ReferenceError',
+          'SyntaxError',
+          'TypeError',
+          'URIError',
+          'RegExp',
+          'JSON',
+          'Reflect',
+          'globalThis',
+          'self',
+          'Observable',
+          'compositeKey',
+          'compositeSymbol',
+        ],
+        source: 'polyfill',
+      },
     },
     { build: { minify: true } },
   );
@@ -85,31 +87,33 @@ export const read = () => new Map([['value', new Set([value()]).values().next().
         await project.linkDependencies(['core-js-pure']);
       const script = await project.buildScript(
         {
-          nativeGlobals: [
-            'Map',
-            'Set',
-            ...(mode === 'mixed'
-              ? [
-                  'console',
-                  'XMLHttpRequest',
-                  'fetch',
-                  'Array',
-                  'Object',
-                  'String',
-                  'Date',
-                  'RegExp',
-                  'Error',
-                  'Math',
-                  'JSON',
-                  'Reflect',
-                  'DataView',
-                  'ArrayBuffer',
-                  'parseInt',
-                  'Iterator',
-                ]
-              : []),
-          ],
-          nativeGlobalsSource: source,
+          nativeGlobals: {
+            names: [
+              'Map',
+              'Set',
+              ...(mode === 'mixed'
+                ? [
+                    'console',
+                    'XMLHttpRequest',
+                    'fetch',
+                    'Array',
+                    'Object',
+                    'String',
+                    'Date',
+                    'RegExp',
+                    'Error',
+                    'Math',
+                    'JSON',
+                    'Reflect',
+                    'DataView',
+                    'ArrayBuffer',
+                    'parseInt',
+                    'Iterator',
+                  ]
+                : []),
+            ],
+            source,
+          },
         },
         { build: { minify: !dynamic } },
       );

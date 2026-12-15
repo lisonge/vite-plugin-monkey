@@ -84,14 +84,16 @@ export function validateOptions(input: MonkeyOptions) {
       'metaFile',
       'cssInject',
       'nativeGlobals',
-      'nativeGlobalsSource',
     ],
     'options',
   );
   if (!input.entry || typeof input.entry !== 'string')
     throw new Error('[plugin-monkey] entry must be a file path');
   if (input.userscript !== undefined) validateUserscript(input.userscript);
-  validateNativeGlobals(input);
+  if (input.nativeGlobals !== undefined) {
+    assertKnownKeys(input.nativeGlobals, ['names', 'source'], 'nativeGlobals');
+    validateNativeGlobals(input.nativeGlobals, input.autoImportGmApi);
+  }
   const scalar = (value: unknown, type: string, name: string) => {
     if (value !== undefined && typeof value !== type)
       throw new Error('[plugin-monkey] Invalid ' + name);

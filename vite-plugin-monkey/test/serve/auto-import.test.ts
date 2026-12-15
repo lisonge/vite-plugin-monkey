@@ -18,7 +18,7 @@ test('GM auto-imports are opt-in and respect local bindings and property keys', 
   assert.doesNotMatch(plain, /import \{/);
   const { origin } = await project.serve({
     autoImportGmApi: true,
-    nativeGlobals: ['console'],
+    nativeGlobals: { names: ['console'] },
   });
   const code = await (await fetch(origin + '/main.ts')).text();
   assert.match(code, /import \{ console \} from .*monkey-native-globals/);

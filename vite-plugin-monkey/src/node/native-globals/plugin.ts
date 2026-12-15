@@ -61,19 +61,18 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
     config: {
       order: 'post',
       handler(userConfig, environment) {
-        const config = getConfig();
+        const { nativeGlobals, autoImportGmApi } = getConfig();
         building = environment.command === 'build';
         sources = [];
-        if (config.nativeGlobals.length)
+        if (nativeGlobals.names.length)
           sources.push({
             from: nativeGlobalsBootstrapId,
-            imports: config.nativeGlobals,
+            imports: nativeGlobals.names,
           });
-        if (config.autoImportGmApi)
-          sources.push({ from: '$', imports: gmApiNames });
+        if (autoImportGmApi) sources.push({ from: '$', imports: gmApiNames });
         entries =
-          config.nativeGlobalsSource === 'polyfill'
-            ? resolvePolyfillEntries(config.nativeGlobals, userConfig.root)
+          nativeGlobals.source === 'polyfill'
+            ? resolvePolyfillEntries(nativeGlobals.names, userConfig.root)
             : [];
         if (!sources.length) return;
         filter = globalsFilter(sources.flatMap((source) => source.imports));
@@ -122,8 +121,8 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
     },
     load(id) {
       if (!building && id === resolvedNativeGlobalsId) {
-        const { nativeGlobals, nativeGlobalsSource } = getConfig();
-        return nativeGlobalsModule(nativeGlobals, nativeGlobalsSource);
+        const { names, source } = getConfig().nativeGlobals;
+        return nativeGlobalsModule(names, source);
       }
       return loadFacade(id);
     },

@@ -16,6 +16,12 @@ export type TransformMetadata = (
 ) => Awaitable<MetadataEntry[] | string>;
 export type CssInject = string | ((css: string) => void);
 export type NativeGlobalsSource = 'iframe' | 'polyfill';
+export interface NativeGlobalsOptions {
+  /** Global identifiers to replace. An empty list disables replacement. */
+  names: readonly string[];
+  /** Defaults to 'iframe'. 'polyfill' falls back to iframe for names without a compatible entry. */
+  source?: NativeGlobalsSource;
+}
 export interface PackageContext {
   name: string;
   version: string;
@@ -77,7 +83,5 @@ export interface MonkeyOptions {
   /** Import unbound GM APIs, userWindow and unsafeWindow from '$'. Defaults to false. */
   autoImportGmApi?: boolean;
   /** Replace unbound references with imports from a shared native-globals module. */
-  nativeGlobals?: string[];
-  /** Defaults to 'iframe'. 'polyfill' falls back to iframe for names without a compatible entry. */
-  nativeGlobalsSource?: NativeGlobalsSource;
+  nativeGlobals?: NativeGlobalsOptions;
 }

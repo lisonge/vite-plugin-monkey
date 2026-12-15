@@ -22,6 +22,14 @@ Remove the `server` and `build` groups from `monkey()`. Keep Vite options in `de
 
 Remove bundled development settings. Move custom resource loader logic into the script.
 
+If you used the earlier array form of [`nativeGlobals`](./configuration#runtime), move the array to `nativeGlobals.names` and the top-level `nativeGlobalsSource` to `nativeGlobals.source`. Omit `source` to keep the default `'iframe'`.
+
+```diff
+- nativeGlobals: ['Map', 'Set'],
+- nativeGlobalsSource: 'polyfill',
++ nativeGlobals: { names: ['Map', 'Set'], source: 'polyfill' },
+```
+
 ## Updated configuration {#configuration}
 
 ```ts

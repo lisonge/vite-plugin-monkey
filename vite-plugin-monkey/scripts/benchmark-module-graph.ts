@@ -40,7 +40,7 @@ const output = await build({
         ).length;
       },
     },
-    monkey({ entry, nativeGlobals: native ? ['Math'] : [] }),
+    monkey({ entry, nativeGlobals: native ? { names: ['Math'] } : undefined }),
   ],
 });
 const ms = Math.round(performance.now() - start);

@@ -309,14 +309,17 @@ monkey({
 
 一些网站使用了不符合规范的 polyfill，覆盖了浏览器原生的 `Map`、`Set` 等全局对象，导致依赖这些对象的用户脚本运行异常。
 
-例如，配置 `nativeGlobals: ['Map']` 后，脚本中的 `new Map()` 会使用独立 iframe 提供的原生 `Map`。
+用 `nativeGlobals` 指定要替换的全局标识符。下面的配置让 `new Map()` 使用独立 iframe 提供的原生 `Map`。显式访问的 `window.Map` 和局部声明的同名变量不受影响。
 
 ```ts
 // vite.config.ts
-monkey({ entry: 'src/main.ts', nativeGlobals: ['Map'] });
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: { names: ['Map'] },
+});
 ```
 
 | 选项 | 默认值 | 用法 |
 | --- | --- | --- |
-| `nativeGlobals` | `[]` | 指定要替换的全局变量名。显式访问 `window.Map` 时仍使用网页的实现 |
-| `nativeGlobalsSource` | `'iframe'` | 设为 `'polyfill'` 时优先使用 `core-js-pure`，未覆盖的对象从 iframe 获取 |
+| `nativeGlobals.names` | 必填 | 指定要替换的全局标识符。省略 `nativeGlobals` 或设为 `names: []` 时禁用替换 |
+| `nativeGlobals.source` | `'iframe'` | 默认从 iframe 获取。设为 `'polyfill'` 时优先使用 `core-js-pure`，未覆盖的对象从 iframe 获取 |

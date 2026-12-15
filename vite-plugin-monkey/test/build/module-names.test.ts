@@ -41,7 +41,7 @@ test('CSS, Worker and native global aliases work alongside ordinary chunks', asy
     'task.js': 'self.onmessage = () => self.postMessage(42);',
   });
   const script = await project.buildScript({
-    nativeGlobals: ['XMLHttpRequest'],
+    nativeGlobals: { names: ['XMLHttpRequest'] },
   });
   assert.match(script.code, /"virtual:css-entry"/);
   assert.match(script.code, /"virtual:css"/);

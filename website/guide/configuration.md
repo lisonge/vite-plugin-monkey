@@ -309,14 +309,17 @@ monkey({
 
 Some sites load polyfills that replace built-in globals such as `Map` and `Set`. If a polyfill deviates from the JavaScript specification, userscripts that rely on those globals may fail only on those sites.
 
-For example, set `nativeGlobals: ['Map']` to use an iframe’s native `Map` whenever your script calls `new Map()`.
+Use `nativeGlobals` to select the identifiers to replace. In this example, `new Map()` uses the native `Map` from an iframe. Explicit references to `window.Map` and locally declared variables keep their original meaning.
 
 ```ts
 // vite.config.ts
-monkey({ entry: 'src/main.ts', nativeGlobals: ['Map'] });
+monkey({
+  entry: 'src/main.ts',
+  nativeGlobals: { names: ['Map'] },
+});
 ```
 
 | Option | Default | Usage |
 | --- | --- | --- |
-| `nativeGlobals` | `[]` | List the globals to replace. Explicit references to `window.Map` still use the page’s implementation |
-| `nativeGlobalsSource` | `'iframe'` | `'polyfill'` uses `core-js-pure` when available and an iframe for other names |
+| `nativeGlobals.names` | Required | List the global identifiers to replace. Omit `nativeGlobals` or set `names: []` to disable replacement |
+| `nativeGlobals.source` | `'iframe'` | Use an iframe for all names. Set `'polyfill'` to use `core-js-pure` for supported names and an iframe for the rest |

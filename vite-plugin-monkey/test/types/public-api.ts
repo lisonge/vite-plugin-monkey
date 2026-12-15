@@ -33,23 +33,33 @@ monkey({ entry: 'main.ts', dev: { grant: [] } });
 monkey({ entry: 'main.ts', userscript: () => ({ name: 'Dynamic' }) });
 import monkey from '../../src/node/index.ts';
 import type { Grant, MonkeyOptions } from '../../src/node/index.ts';
-import type { NativeGlobalsSource } from '../../src/node/index.ts';
+import type {
+  NativeGlobalsOptions,
+  NativeGlobalsSource,
+} from '../../src/node/index.ts';
 expectTypeOf<NativeGlobalsSource>().toEqualTypeOf<'iframe' | 'polyfill'>();
+expectTypeOf<MonkeyOptions['nativeGlobals']>().toEqualTypeOf<
+  NativeGlobalsOptions | undefined
+>();
 monkey({ entry: 'main.ts', autoImportGmApi: true });
 // @ts-expect-error autoImportGmApi accepts a boolean
 monkey({ entry: 'main.ts', autoImportGmApi: ['GM_getValue'] });
-monkey({ entry: 'main.ts', nativeGlobals: ['Map', 'XMLHttpRequest'] });
+const names = ['Map', 'XMLHttpRequest'] as const;
+monkey({ entry: 'main.ts', nativeGlobals: { names } });
 monkey({
   entry: 'main.ts',
-  nativeGlobals: ['Map'],
-  nativeGlobalsSource: 'polyfill',
+  nativeGlobals: { names, source: 'polyfill' },
 });
-// @ts-expect-error nativeGlobals accepts a list of names
-monkey({ entry: 'main.ts', nativeGlobals: 'Map' });
-// @ts-expect-error use the polyfill source instead of the former package name
-monkey({ entry: 'main.ts', nativeGlobalsSource: 'core-js-pure' });
+// @ts-expect-error the array shorthand was removed
+monkey({ entry: 'main.ts', nativeGlobals: ['Map'] });
+// @ts-expect-error source belongs inside nativeGlobals
+monkey({ entry: 'main.ts', nativeGlobalsSource: 'iframe' });
+// @ts-expect-error names is required
+monkey({ entry: 'main.ts', nativeGlobals: { source: 'iframe' } });
+// @ts-expect-error names must be a list
+monkey({ entry: 'main.ts', nativeGlobals: { names: 'Map' } });
 // @ts-expect-error package names are invalid sources
-monkey({ entry: 'main.ts', nativeGlobalsSource: 'core-js' });
+monkey({ entry: 'main.ts', nativeGlobals: { names, source: 'core-js-pure' } });
 import type { GM } from '$';
 import type { Plugin } from 'vite';
 import type { InlinePreset } from 'unimport';

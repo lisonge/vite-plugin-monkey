@@ -13,10 +13,7 @@ export default defineConfig({
         match: ['https://www.google.com/*'],
       },
       externalGlobals: {
-        vue: {
-          name: 'Vue',
-          url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-        },
+        vue: npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' }),
       },
     }),
   ],

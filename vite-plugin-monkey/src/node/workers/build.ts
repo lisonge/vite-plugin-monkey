@@ -2,49 +2,54 @@ import { isOutside } from '../utils/files.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { lookup } from 'mrmime';
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite';
-import { createAssetMarker, rewriteAssetMarkers } from '../assets/markers.ts';
-import { identifierSource, moduleIdentifiers } from '../modules/names.ts';
-import { getSafeIdentifier } from '../utils/code.ts';
-import { formatScript } from '../build/minify.ts';
-import { selectWorkerStrategy, type WorkerStrategy } from './strategy.ts';
-
-export interface WorkerBuildAsset {
-  source: string | Uint8Array;
-  mime: string;
-}
+import { Visitor } from 'vite';
+import { createAssetMarker } from '../assets/markers.ts';
+import { getProgramImportNodes } from '../ast/imports.ts';
+import { isResourceImport } from '../dependencies/import-resource-id.ts';
 
 export interface WorkerBuildGraph {
-  registerName: string;
-  assetName: string;
   /** Vite entry filename; carries graph metadata until main-bundle finalization. */
   entry: string;
-  /** Original self-contained ESM, for Vite's explicit inline Worker wrapper. */
-  inlineSource?: string;
-  strategy: WorkerStrategy;
-  /** ESM chunks with local asset lookups, compiled only when the adapter is used. */
-  chunks: Record<string, string>;
-  assets: Record<string, WorkerBuildAsset>;
+  code: string;
+  /** External files keep only their key. Inline files carry Base64 data. */
+  assets: Record<string, string>;
 }
 
-const marker = createAssetMarker('worker-asset');
-export const workerAssetMarker = marker.encode;
+export const workerAssetMarker = createAssetMarker('worker-asset');
 
-function rewriteWorkerAssets(
+/** Capture the single ESM entry and its assets for finalization. */
+function createGraph(
   pluginContext: Rolldown.PluginContext,
-  code: string,
-  assets: WorkerBuildGraph['assets'],
-  assetName: string,
-) {
-  return rewriteAssetMarkers(pluginContext.parse(code), code, {
-    marker,
-    resolve(name) {
-      if (!Object.hasOwn(assets, name))
-        throw new Error(`Missing Worker asset: ${name}`);
-      return `${assetName}(${JSON.stringify(name)})`;
-    },
-    newExpression(node) {
+  rawBundle: Rolldown.OutputBundle,
+  publicAssets: Record<string, Buffer>,
+  external: boolean,
+): WorkerBuildGraph {
+  const chunks = Object.values(rawBundle).filter(
+    (item) => item.type === 'chunk',
+  );
+  assert.ok(
+    chunks.length === 1 && chunks[0].isEntry,
+    '[plugin-monkey] Expected one Worker entry chunk',
+  );
+  const entry = chunks[0];
+  const encode = (source: string | Uint8Array) =>
+    external ? '' : Buffer.from(source).toString('base64');
+  const assets: WorkerBuildGraph['assets'] = Object.create(null);
+  for (const item of Object.values(rawBundle))
+    if (item.type === 'asset') assets[item.fileName] = encode(item.source);
+  for (const [name, source] of Object.entries(publicAssets)) {
+    const existing = rawBundle[name];
+    if (
+      existing?.type === 'asset' &&
+      !source.equals(Buffer.from(existing.source))
+    )
+      throw new Error(`Conflicting Worker public asset: ${name}`);
+    assets[name] = encode(source);
+  }
+  const ast = pluginContext.parse(entry.code);
+  new Visitor({
+    NewExpression(node) {
       if (
         node.callee.type === 'Identifier' &&
         ['Worker', 'SharedWorker'].includes(node.callee.name)
@@ -53,77 +58,31 @@ function rewriteWorkerAssets(
           'Nested Workers are not supported in userscript builds',
         );
     },
-  }).toString();
-}
-
-/** Capture Vite's Worker graph without rebuilding or compiling its modules. */
-function createGraph(
-  pluginContext: Rolldown.PluginContext,
-  rawBundle: Rolldown.OutputBundle,
-  publicAssets: WorkerBuildGraph['assets'],
-): WorkerBuildGraph {
-  const chunks = Object.values(rawBundle).filter(
-    (item) => item.type === 'chunk',
-  );
-  const entries = chunks.filter((item) => item.isEntry);
-  assert.equal(entries.length, 1, 'Expected exactly one Vite Worker entry');
-  const assets: WorkerBuildGraph['assets'] = Object.fromEntries(
-    Object.values(rawBundle)
-      .filter((item) => item.type === 'asset')
-      .map((item) => [
-        item.fileName,
-        {
-          source: item.source,
-          mime: lookup(item.fileName) ?? 'application/octet-stream',
-        },
-      ]),
-  );
-  for (const [name, asset] of Object.entries(publicAssets)) {
-    if (
-      assets[name] &&
-      !Buffer.from(assets[name].source).equals(Buffer.from(asset.source))
-    ) {
-      throw new Error(`Conflicting Worker public asset: ${name}`);
-    }
-    assets[name] = asset;
+  }).visit(ast);
+  for (const { value } of getProgramImportNodes(ast, true)) {
+    if (isResourceImport(value)) continue;
+    if (!/^(?:https?:|data:|blob:)/i.test(value))
+      throw new Error(
+        '[plugin-monkey] Unresolved module: ' +
+          value +
+          ' from ' +
+          entry.fileName,
+      );
   }
-  const reserved = chunks
-    .map((chunk) => identifierSource(chunk.code))
-    .join('\n');
-  const registerName = getSafeIdentifier(moduleIdentifiers.register, reserved);
-  const assetName = getSafeIdentifier('assetUrl', reserved);
-  const modules = Object.fromEntries(
-    chunks.map((chunk) => [
-      chunk.fileName,
-      rewriteWorkerAssets(pluginContext, chunk.code, assets, assetName),
-    ]),
-  );
-  const strategy = selectWorkerStrategy(
-    pluginContext,
-    chunks,
-    Object.keys(assets).length > 0,
-  );
   return {
-    registerName,
-    assetName,
-    entry: entries[0].fileName,
-    inlineSource:
-      strategy.kind === 'native' && strategy.inline
-        ? chunks[0].code
-        : undefined,
-    strategy,
-    chunks: modules,
+    entry: entry.fileName,
+    code: entry.code,
     assets,
   };
 }
 
 /** Install through worker.plugins, after user Worker plugins. */
 export function createWorkerBuildPlugin(
+  external: boolean,
   onGraph: (graph: WorkerBuildGraph) => string | Promise<string>,
 ): Plugin {
   const publicFiles = new Set<string>();
   let publicDir = '';
-  let viteConfig: ResolvedConfig;
   return {
     name: 'plugin-monkey:worker-build',
     apply: 'build',
@@ -132,14 +91,14 @@ export function createWorkerBuildPlugin(
       publicFiles.clear();
     },
     configResolved(config) {
-      viteConfig = config;
       publicDir = config.publicDir;
       const renderBuiltUrl = config.experimental.renderBuiltUrl;
       // The worker config initially shares this object with the main config.
       const experimental: ResolvedConfig['experimental'] = {
         ...config.experimental,
         renderBuiltUrl(filename, context) {
-          if (context.type === 'asset') return workerAssetMarker(filename);
+          if (context.type === 'asset')
+            return workerAssetMarker.encode(filename);
           if (context.type === 'public') {
             // Public URLs include suffixes; emitted asset filenames do not.
             const suffixIndex = filename.search(/[?#]/);
@@ -147,7 +106,7 @@ export function createWorkerBuildPlugin(
               suffixIndex < 0 ? filename : filename.slice(0, suffixIndex);
             publicFiles.add(file);
             return (
-              workerAssetMarker(file) +
+              workerAssetMarker.encode(file) +
               (suffixIndex < 0 ? '' : filename.slice(suffixIndex))
             );
           }
@@ -198,7 +157,7 @@ export function createWorkerBuildPlugin(
     generateBundle: {
       order: 'post',
       async handler(_, rawBundle) {
-        const publicAssets: WorkerBuildGraph['assets'] = {};
+        const publicAssets: Record<string, Buffer> = {};
         if (publicFiles.size) {
           assert.ok(publicDir, 'Worker public assets require publicDir');
           const root = await fs.realpath(publicDir);
@@ -215,35 +174,19 @@ export function createWorkerBuildPlugin(
             checkPath(resolved);
             this.addWatchFile(target);
             this.addWatchFile(resolved);
-            const source = await fs.readFile(resolved);
-            publicAssets[filename] = {
-              source,
-              mime: lookup(filename) ?? 'application/octet-stream',
-            };
+            publicAssets[filename] = await fs.readFile(resolved);
           }
         }
-        const graph = createGraph(this, rawBundle, publicAssets);
-        if (graph.inlineSource !== undefined && !viteConfig.build.minify)
-          graph.inlineSource = await formatScript(graph.inlineSource);
+        const graph = createGraph(this, rawBundle, publicAssets, external);
         const entry = rawBundle[graph.entry];
         assert.ok(entry?.type === 'chunk');
         entry.code = await onGraph(graph);
         entry.imports = [];
         entry.dynamicImports = [];
         entry.map = null;
-        for (const [filename, output] of Object.entries(rawBundle)) {
-          if (output.type === 'chunk' && output !== entry)
-            delete rawBundle[filename];
-        }
-        for (const [fileName, source] of Object.entries(graph.chunks)) {
-          // The entry transports the graph through Vite. Finalization replaces
-          // it with registered code for resource mode, or removes it for inline mode.
-          if (fileName === graph.entry) continue;
-          this.emitFile({ type: 'asset', fileName, source });
-        }
-        for (const [fileName, asset] of Object.entries(publicAssets)) {
+        for (const [fileName, source] of Object.entries(publicAssets)) {
           if (!rawBundle[fileName])
-            this.emitFile({ type: 'asset', fileName, source: asset.source });
+            this.emitFile({ type: 'asset', fileName, source });
         }
       },
     },

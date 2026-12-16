@@ -1,10 +1,6 @@
 import { normalizePath, type Plugin, type Rolldown } from 'vite';
 import type { PluginFactory } from '../vite/types.ts';
-import {
-  nativeGlobalsBootstrapId,
-  nativeGlobalsId,
-  resolvedNativeGlobalsId,
-} from './config.ts';
+import { nativeGlobalsId, resolvedNativeGlobalsId } from './config.ts';
 import {
   globalStatements,
   globalsFilter,
@@ -15,6 +11,8 @@ import { gmApiNames } from '../permissions/names.ts';
 import { clientId } from '../vite/build/redirectClient.ts';
 import { nativeGlobalsModule } from './module.ts';
 import { polyfillModulePattern, resolvePolyfillEntries } from './polyfill.ts';
+
+const providerId = resolvedNativeGlobalsId + '/nativeGlobals.js';
 
 function eligible(code: string, id: string, filter: RegExp) {
   return (
@@ -42,11 +40,10 @@ function checkExcluded(entries: string[], excluded: string[] = []) {
 
 export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
   let entries: string[] = [];
-  let building = false;
   let sources: GlobalSource[];
   let filter: RegExp;
-  const resolveBundled = (id: string) => {
-    if (id === nativeGlobalsBootstrapId)
+  const resolveOptimized = (id: string) => {
+    if (id === nativeGlobalsId)
       return { id, external: true, moduleSideEffects: false as const };
     if (id.startsWith(nativeGlobalsId + '?')) return '\0' + id;
   };
@@ -62,11 +59,10 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
       order: 'post',
       handler(userConfig, environment) {
         const { nativeGlobals, autoImportGmApi } = getConfig();
-        building = environment.command === 'build';
         sources = [];
         if (nativeGlobals.names.length)
           sources.push({
-            from: nativeGlobalsBootstrapId,
+            from: nativeGlobalsId,
             imports: nativeGlobals.names,
           });
         if (autoImportGmApi) sources.push({ from: '$', imports: gmApiNames });
@@ -76,7 +72,7 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
             : [];
         if (!sources.length) return;
         filter = globalsFilter(sources.flatMap((source) => source.imports));
-        if (building) return;
+        if (environment.command === 'build') return;
         const optimize = (userConfig.optimizeDeps ??= {});
         if (entries.length)
           optimize.include = [
@@ -86,7 +82,7 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
         // the optimizer places them in shared chunks with other dependencies.
         const optimizer: Rolldown.Plugin = {
           name: 'plugin-monkey:native-globals-deps',
-          resolveId: resolveBundled,
+          resolveId: resolveOptimized,
           load: loadFacade,
           transform: {
             order: 'post',
@@ -112,15 +108,12 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
         checkExcluded(entries, resolved.optimizeDeps.exclude);
     },
     resolveId(id) {
-      if (
-        !building &&
-        (id === nativeGlobalsId || id === nativeGlobalsBootstrapId)
-      )
-        return resolvedNativeGlobalsId;
-      return resolveBundled(id);
+      if (id === nativeGlobalsId)
+        return { id: providerId, moduleSideEffects: false };
+      if (id.startsWith(nativeGlobalsId + '?')) return '\0' + id;
     },
     load(id) {
-      if (!building && id === resolvedNativeGlobalsId) {
+      if (id === providerId) {
         const { names, source } = getConfig().nativeGlobals;
         return nativeGlobalsModule(names, source);
       }
@@ -129,6 +122,7 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
     transform(code, id, options) {
       if (
         options?.ssr ||
+        (entries.length && id === '\0rolldown/runtime.js') ||
         !sources.length ||
         ('depsOptimizer' in this.environment &&
           this.environment.depsOptimizer?.isOptimizedDepFile(id)) ||

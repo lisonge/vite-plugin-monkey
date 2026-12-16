@@ -5,9 +5,9 @@ import { buildOutput, userScript } from '../../support/project.ts';
 type ProbeWindow = Window &
   typeof globalThis & { __inlineResult: Promise<unknown> };
 
-for (const split of [false, true])
+for (const dynamic of [false, true])
   for (const inlineFirst of [false, true]) {
-    test(`shared cached Worker entry supports inline and resource loading: split=${split}, inlineFirst=${inlineFirst}`, async ({
+    test(`shared cached Worker entry supports inline and resource loading: dynamic=${dynamic}, inlineFirst=${inlineFirst}`, async ({
       project,
       page,
       userscript,
@@ -35,7 +35,7 @@ for (const split of [false, true])
           import * as shared from 'cached';
           self.onmessage = async ({ data }) => {
             const same = shared === await import('cached');
-            const answer = ${split ? "(await import('./lazy.js')).answer" : '42'};
+            const answer = ${dynamic ? "(await import('./lazy.js')).answer" : '42'};
             self.postMessage({ same, count: shared.increment(), answer, data });
           };
         `,
@@ -53,13 +53,15 @@ for (const split of [false, true])
       });
       const script = userScript(result);
       const output = buildOutput(result);
-      if (split && !inlineFirst)
-        expect(script.code).not.toMatch(
-          /const staticUrls|bindingUrl|definition\.staticImports|definition\.bindings/,
+      if (!inlineFirst) {
+        expect(script.code).toMatch(
+          /\bid:\s*\d+,\s*code:\s*\{\s*resource:\s*"asset:/,
         );
-      expect(output.filter((item) => item.type === 'asset')).toHaveLength(
-        split ? 2 : 1,
-      );
+        expect(script.code).not.toMatch(
+          /"(?:id|code|resource|dependencies)"\s*:/,
+        );
+      }
+      expect(output.filter((item) => item.type === 'asset')).toHaveLength(1);
       await userscript.runBuilt(script, output, {
         cachedResources: {
           [url]: 'let count = 0; export const increment = () => ++count;',
@@ -74,6 +76,98 @@ for (const split of [false, true])
       expect(diagnostics.errors).toEqual([]);
     });
   }
+
+for (const external of [false, true]) {
+  test(`distinct Workers share a MIME lookup by extension and cache only requested assets: external=${external}`, async ({
+    project,
+    page,
+    userscript,
+    diagnostics,
+  }) => {
+    const shared = '<svg>shared</svg>';
+    const icon = '<svg>icon</svg>';
+    const conflicts = Array.from(
+      { length: 10 },
+      (_, i) => 'asset:shared.svg:' + i,
+    );
+    await project.write({
+      'main.js': `import A from './a.js?worker&inline';
+        import B from './b.js?worker&inline';
+        function run(W) {
+          return new Promise((resolve, reject) => {
+            const worker = new W();
+            worker.onerror = reject;
+            worker.onmessage = ({data}) => {worker.terminate(); resolve(data)};
+          });
+        }
+        globalThis.first = run(A);
+        globalThis.next = () => run(B);`,
+      'a.js': `import shared from '/shared.svg?url';
+        self.postMessage([shared, 'asset:shared.svg', ${JSON.stringify(conflicts)}]);`,
+      'b.js': `import shared from '/shared.svg?url';
+        import icon from '/icon.SVG?url';
+        self.postMessage([shared, icon]);`,
+      'public/shared.svg': shared,
+      'public/icon.SVG': icon,
+    });
+    const result = await project.build({
+      build: { minify: false },
+      plugins: [
+        monkey({
+          entry: 'main.js',
+          assetPublicPath: external
+            ? 'https://example.test/assets/'
+            : undefined,
+        }),
+      ],
+    });
+    const script = userScript(result);
+    expect(script.code.match(/image\/svg\+xml/g)).toHaveLength(1);
+    expect(script.code).toMatch(/\bsvg:\s*"image\/svg\+xml"/);
+    if (!external) expect(script.code).toMatch(/"asset:shared\.svg:10":\s*"/);
+    const lists = [
+      ...script.code.matchAll(/\bdependencies:\s*(\[[^\]]+\])/g),
+    ].map(([, list]) => JSON.parse(list));
+    expect(lists).toContainEqual(['asset:shared.svg:10']);
+    expect(lists).toContainEqual(['asset:icon.SVG', 'asset:shared.svg:10']);
+    for (const svg of [shared, icon]) {
+      expect(
+        script.code.split(Buffer.from(svg).toString('base64')).length - 1,
+      ).toBe(external ? 0 : 1);
+    }
+    const manager = await userscript.runBuilt(script, buildOutput(result));
+    const [first, literal, untouched] =
+      await page.evaluate<[string, string, string[]]>('first');
+    expect(untouched).toEqual(conflicts);
+    expect(literal).toBe('asset:shared.svg');
+    expect(await manager.calls()).toEqual(
+      external ? ['asset:shared.svg:10'] : [],
+    );
+    const [second, other] = await page.evaluate<string[]>('next()');
+    expect(second).toBe(first);
+    expect(await manager.calls()).toEqual(
+      external ? ['asset:shared.svg:10', 'asset:icon.SVG'] : [],
+    );
+    const contents = await page.evaluate(
+      (urls) =>
+        Promise.all(
+          urls.map(async (url) => {
+            const response = await fetch(url);
+            return [
+              response.headers.get('content-type'),
+              await response.text(),
+            ];
+          }),
+        ),
+      [second, other],
+    );
+    expect(contents).toEqual([
+      ['image/svg+xml', shared],
+      ['image/svg+xml', icon],
+    ]);
+    expect(diagnostics.errors).toEqual([]);
+  });
+}
 
 for (const tla of [false, true]) {
   test(`native inline Worker preserves embedded assets and module semantics: tla=${tla}`, async ({

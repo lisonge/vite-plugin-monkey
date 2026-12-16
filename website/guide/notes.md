@@ -14,37 +14,35 @@ If Chrome lists **Loopback network** separately, allow that permission for `loca
 
 ## Why can’t Element Plus find Vue when mixing IIFE and UMD scripts? {#mixed-iife-and-umd-at-require}
 
-In [`externalGlobals`](./configuration#cdn), use `scriptDataUrl` to run `globalThis.Vue = Vue` after Vue loads and before Element Plus loads.
+In [`externalGlobals`](./configuration#cdn), set Vue’s `after` option to run `globalThis.Vue = Vue` after Vue loads and before Element Plus loads.
 
 Vue’s IIFE build can declare `var Vue` in the userscript’s local scope. The Element Plus UMD build reads `globalThis.Vue` and can fail with `Cannot read properties of undefined (reading 'defineComponent')` if it is missing.
 
 ```ts
 // vite.config.ts
-import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
+import monkey, { npmCdn } from 'vite-plugin-monkey';
 
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
-    vue: {
+    vue: npmCdn.jsdelivr({
       name: 'Vue',
-      url: [
-        npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-        scriptDataUrl(';globalThis.Vue = Vue;'),
-      ],
-    },
-    'element-plus': {
+      path: 'dist/vue.global.prod.js',
+      after: 'globalThis.Vue = Vue;',
+    }),
+    'element-plus': npmCdn.jsdelivr({
       name: 'ElementPlus',
-      url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
-    },
+      path: 'dist/index.full.min.js',
+    }),
   },
 });
 ```
 
 If the Vue `@require` entry is missing from `.user.js`, check that your code imports `vue`.
 
-If the UMD file reads `window.Vue`, use `scriptDataUrl(';window.Vue = Vue;')` instead. See [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5).
+If the UMD file reads `window.Vue`, set `after: 'window.Vue = Vue;'`. See [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5).
 
-`scriptDataUrl(fn, ...args)` accepts JSON values and top-level `undefined`. The function cannot capture variables from the config.
+For a manual `url` array, use `scriptDataUrl(fn, ...args)` to pass JSON values or top-level `undefined`. The function cannot capture variables from the config.
 
 ## Where should `monkey()` go in the plugin list? {#work-with-other-plugins}
 

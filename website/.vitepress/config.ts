@@ -8,6 +8,10 @@ const viteConfigPath = fileURLToPath(
   new URL('../vite.config.ts', import.meta.url),
 );
 
+const editPattern =
+  'https://github.com/lisonge/vite-plugin-monkey/edit/main/website/:path';
+const formatOptions = { dateStyle: 'medium', timeStyle: 'short' } as const;
+
 function sidebar(locale: 'en' | 'zh') {
   const prefix = locale === 'zh' ? '/zh' : '';
   const page = (slug: string, en: string, zh: string) => ({
@@ -50,22 +54,17 @@ export default defineConfig({
     root: {
       label: 'English',
       lang: 'en-US',
-      title: 'vite-plugin-monkey',
       description: 'Develop and build userscripts with Vite.',
       themeConfig: {
         sidebar: sidebar('en'),
         outline: { label: 'On this page', level: [2, 4] },
         editLink: {
-          pattern:
-            'https://github.com/lisonge/vite-plugin-monkey/edit/main/website/:path',
+          pattern: editPattern,
           text: 'Edit this page on GitHub',
         },
         lastUpdated: {
           text: 'Last updated',
-          formatOptions: {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          },
+          formatOptions,
         },
         docFooter: {
           prev: 'Previous',
@@ -83,22 +82,17 @@ export default defineConfig({
       label: '简体中文',
       lang: 'zh-CN',
       link: '/zh/',
-      title: 'vite-plugin-monkey',
       description: '使用 Vite 开发并构建用户脚本。',
       themeConfig: {
         sidebar: sidebar('zh'),
         outline: { label: '本页内容', level: [2, 4] },
         editLink: {
-          pattern:
-            'https://github.com/lisonge/vite-plugin-monkey/edit/main/website/:path',
+          pattern: editPattern,
           text: '在 GitHub 上编辑此页',
         },
         lastUpdated: {
           text: '最后更新',
-          formatOptions: {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          },
+          formatOptions,
         },
         docFooter: {
           prev: '上一页',

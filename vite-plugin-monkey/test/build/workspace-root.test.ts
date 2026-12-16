@@ -68,10 +68,10 @@ test('resolves project data and modules from Vite root', async ({
   const script = await project.buildScript({
     entry: 'src/main.ts',
     externalGlobals: {
-      'fixture-pkg/private.js': {
+      'fixture-pkg/private.js': npmCdn.jsdelivr({
         name: 'Fixture',
-        url: npmCdn.jsdelivr({ path: 'private.js' }),
-      },
+        path: 'private.js',
+      }),
     },
   });
   assert.ok(

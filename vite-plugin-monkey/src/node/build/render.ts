@@ -1,16 +1,10 @@
-import { parseSync, type ResolvedConfig } from 'vite';
+import type { ResolvedConfig } from 'vite';
 import type { PreparedBuild } from './prepare.ts';
-import { renderRegistry } from './registry.ts';
-import { wrapChunk } from '../modules/wrap.ts';
+import { linkChunk, wrapChunk } from '../modules/wrap.ts';
 import { minifyScript } from './minify.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import { rewriteResourceImports } from '../dependencies/import-resources.ts';
-import { createResourceImporter } from '../runtime/import-resource.ts';
-import { getSafeIdentifier } from '../utils/code.ts';
-import type { ModuleSource } from '../modules/transform.ts';
-import { nativeGlobalsBootstrapId } from '../native-globals/config.ts';
-import { buildNativeGlobals } from '../native-globals/build.ts';
-import { referencedGlobals } from '../native-globals/inject.ts';
+import { createRuntimeHelpers } from '../runtime/helpers.ts';
 
 export async function renderScript(
   input: PreparedBuild,
@@ -18,55 +12,15 @@ export async function renderScript(
   config: Pick<ResolvedConfig, 'build' | 'root'>,
   context: MonkeyContext,
 ): Promise<string> {
-  const sources = new Map<string, ModuleSource>();
-  const bindings = { ...globals };
-  const { names, source } = context.config.nativeGlobals;
-  const imported = new Set<string>();
-  const reserved: string[] = [];
-  for (const [name, { analysis }] of input.outputModules) {
-    sources.set(name, analysis);
-    if (names.length) {
-      reserved.push(analysis.names.source);
-      for (const key of analysis.imports.get(nativeGlobalsBootstrapId)?.names ??
-        [])
-        imported.add(key);
-    }
-  }
-  const only = sources.size === 1 ? sources.values().next().value : undefined;
-  let nativeName = '';
-  if (names.length) {
-    nativeName = getSafeIdentifier(
-      '_nativeGlobals',
-      reserved.join('\n'),
-      names,
-    );
-    if (imported.size) bindings[nativeGlobalsBootstrapId] = nativeName;
-  }
-  let code =
-    only &&
-    (await wrapChunk(only, input.prelude, bindings, input.runtimeBindings));
-  code ??= await renderRegistry(input, sources, bindings);
-  const rewritten = rewriteResourceImports(code, context, 'GM_getResourceText');
-  if (rewritten?.loader)
-    code = `(function () {\n'use strict';\nconst ${rewritten.loader} = (${createResourceImporter.toString()})(name => GM_getResourceText(name));\n${rewritten.code}\n})();`;
-  if (names.length) {
-    const runtimeNames = referencedGlobals(
-      parseSync('userscript.js', code, { sourceType: 'module' }).program,
-      names,
-    );
-    // Imports in user modules refer to nativeName. Bind free references in the
-    // generated loader too, without changing the page or the polyfills.
-    if (runtimeNames.size || imported.size) {
-      const initializer = await buildNativeGlobals(
-        names.filter((name) => imported.has(name) || runtimeNames.has(name)),
-        source,
-        config.root,
-      );
-      const declarations = runtimeNames.size
-        ? `const { ${[...runtimeNames].join(', ')} } = ${nativeName};`
-        : '';
-      code = `(function (${nativeName}) {\n${declarations}\n${code}\n})(${initializer});`;
-    }
-  }
-  return minifyScript(code, config);
+  const { analysis } = input;
+  const helpers = createRuntimeHelpers(analysis, globals, input.runtime);
+  const chunk = await linkChunk(analysis, globals, helpers);
+  const body = helpers.loader
+    ? rewriteResourceImports(chunk.code, context, helpers.loader)
+    : chunk.code;
+  const entry = chunk.render(body, input.beforeEntry);
+  const polyfill = input.polyfill
+    ? (await wrapChunk(input.polyfill.code)) + '\n'
+    : '';
+  return minifyScript(polyfill + entry, config);
 }

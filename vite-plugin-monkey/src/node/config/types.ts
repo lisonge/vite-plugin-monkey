@@ -29,24 +29,37 @@ export interface PackageContext {
   /** Package-relative file selected by Vite, or the explicit npmCdn path. */
   resolveName: string;
 }
-export type DependencyUrlResolver = (
-  context: PackageContext,
-) => Awaitable<string>;
-export type DependencyUrl = string | DependencyUrlResolver;
+export interface CdnLink {
+  /** Package-relative file, or the entry resolved by Vite when omitted. */
+  path?: string;
+  /** Defaults to true. Set to false if the CDN file differs from the local npm package file. */
+  local?: boolean;
+  resolve: (context: PackageContext) => Awaitable<string>;
+}
+export type DependencyUrl = string | CdnLink;
 export interface ImportDependency {
   url: DependencyUrl;
-  /** Cache a self-contained ESM file through @resource. */
-  resource?: boolean;
+  name?: never;
+  loader?: never;
+  /**
+   * Defaults to 'auto': inspect the local package file or fetch the URL if missing.
+   * Cache self-contained modules through @resource when GM_getResourceText is allowed.
+   * true requires that grant and forces caching. false skips inspection and caching.
+   */
+  resource?: boolean | 'auto';
 }
 export interface GlobalDependency {
   /** Global variable name or dotted path, e.g. 'Vue' or 'window.Vue'. */
   name: string;
   url: DependencyUrl | DependencyUrl[];
+  resource?: never;
+  loader?: never;
 }
 export type ResourceLoader = 'css' | 'json' | 'raw' | 'url';
 export interface ResourceDependency {
   name?: string;
   url: DependencyUrl;
+  resource?: never;
   /** Inferred from ?url or ?raw, then from .css (?inline returns text), .json or Vite's assetsInclude (url). */
   loader?: ResourceLoader;
 }
@@ -70,7 +83,10 @@ export interface MonkeyOptions {
   assetPublicPath?: string;
   externalGlobals?: Record<string, GlobalDependency>;
   externalResources?: Record<string, ResourceDependency>;
-  /** Build-only mappings for static and dynamic imports to native ESM URLs. */
+  /**
+   * Build-only mappings for static and dynamic imports to native ESM URLs.
+   * If a name also appears in externalGlobals, only Workers use its ESM URL.
+   */
   externalImports?: Record<string, ImportDependency>;
   /**
    * Replaces CSS injection in the built userscript. Defaults to GM_addStyle

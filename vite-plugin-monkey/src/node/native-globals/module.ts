@@ -16,19 +16,9 @@ export function nativeGlobalsModule(
     else iframeNames.push(name);
   }
   if (!iframeNames.length) return exports.join('\n');
-  // Internal bindings must not collide with requested export names.
+  // Each export is independently removable, including the shared iframe when unused.
   return `${exports.join('\n')}
-const _native = ${iframeGlobalsExpression(iframeNames)};
-${iframeNames
-  .map(
-    (name, index) =>
-      `const _value${index} = _native[${JSON.stringify(name)}];\nexport { _value${index} as ${name} };`,
-  )
-  .join('\n')}`;
-}
-
-export function iframeGlobalsExpression(names: readonly string[]) {
-  return `(() => {
+const read = /* @__PURE__ */ (() => {
   let cleanWindow = globalThis;
   // Workers already have their own globals and cannot create an iframe.
   if (typeof document !== 'undefined') {
@@ -39,11 +29,16 @@ export function iframeGlobalsExpression(names: readonly string[]) {
     // Keep the document active for APIs such as XMLHttpRequest.
     cleanWindow = frame.contentWindow;
   }
-  const read = name => {
+  return name => {
     const value = cleanWindow[name];
     // Window methods such as fetch need their receiver; constructors retain their prototype.
     return typeof value === 'function' && !('prototype' in value) ? value.bind(cleanWindow) : value;
   };
-  return { ${names.map((name) => `${JSON.stringify(name)}: read(${JSON.stringify(name)})`).join(', ')} };
-})()`;
+})();
+${iframeNames
+  .map(
+    (name) =>
+      `const _${name} = /* @__PURE__ */ read(${JSON.stringify(name)});\nexport { _${name} as ${name} };`,
+  )
+  .join('\n')}`;
 }

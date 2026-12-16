@@ -10,7 +10,7 @@ interface ProbeMessage {
   value?: unknown;
 }
 
-// Test-only protocol bookkeeping, independent of the plugin's Worker bridge.
+// Test-only bookkeeping for application requests.
 // Keep this function self-contained so the standalone prototype can serialize it.
 export function createWorkerRequests(label = 'Worker') {
   let sequence = 0;

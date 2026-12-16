@@ -1,3 +1,4 @@
+import { nativeGlobalsAudit } from '../../support/native-globals-audit.ts';
 import { test, expect } from '../../support/browser.ts';
 
 test('all newly audited exports work through dependency optimization without an iframe', async ({
@@ -7,30 +8,9 @@ test('all newly audited exports work through dependency optimization without an 
   diagnostics,
 }) => {
   void host;
-  await project.copy('native-globals-audit');
-  await project.linkDependencies(['core-js-pure']);
-  const { origin, server } = await project.serve({
-    nativeGlobals: {
-      names: [
-        'Error',
-        'EvalError',
-        'RangeError',
-        'ReferenceError',
-        'SyntaxError',
-        'TypeError',
-        'URIError',
-        'RegExp',
-        'JSON',
-        'Reflect',
-        'globalThis',
-        'self',
-        'Observable',
-        'compositeKey',
-        'compositeSymbol',
-      ],
-      source: 'polyfill',
-    },
-  });
+  const { origin, server } = await project.serve(
+    await nativeGlobalsAudit(project),
+  );
   expect(
     server.config.optimizeDeps.include?.filter(
       (name) => name === 'core-js-pure/actual/error',

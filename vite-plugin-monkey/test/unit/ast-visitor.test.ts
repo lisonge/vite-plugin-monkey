@@ -12,16 +12,10 @@ const context = {
 const chunk = (code: string, fileName = 'main.js') =>
   ({ type: 'chunk', fileName, code, modules: {} }) as Rolldown.OutputChunk;
 
-test('grant detection follows renamed imports and escaped APIs across chunks', () => {
-  const chunks = [
-    chunk("import { a as api } from './shared.js'; api.getValue('key');"),
-    chunk(
-      "import { G\\u004d as guarded } from '$'; export { guarded as a };",
-      'shared.js',
-    ),
-    chunk("w\\u0069ndow.close(); G\\u004d_setValue('key', 1);", 'other.js'),
-  ];
-  assert.deepEqual([...collectGrant(context, chunks, undefined)].sort(), [
+test('grant detection follows renamed imports and escaped APIs', () => {
+  const code = String.raw`import { G\u004d as api } from '$';
+    api.getValue('key'); w\u0069ndow.close(); G\u004d_setValue('key', 1);`;
+  assert.deepEqual([...collectGrant(context, chunk(code), undefined)].sort(), [
     'GM.getValue',
     'GM_setValue',
     'window.close',
@@ -37,7 +31,7 @@ test('local, hoisted and nested bindings do not request GM permissions', () => {
     const local = function GM_getValue() { return GM_getValue(); };
     const GM = {}; GM.getValue();
   `;
-  assert.deepEqual([...collectGrant(context, [chunk(code)], undefined)], []);
+  assert.deepEqual([...collectGrant(context, chunk(code), undefined)], []);
 });
 test('renamed GM imports and guarded aliases retain their permissions', () => {
   const code = `
@@ -47,7 +41,7 @@ test('renamed GM imports and guarded aliases retain their permissions', () => {
     generated.deleteValue('key');
   `;
   assert.deepEqual(
-    [...collectGrant(context, [chunk(code)], undefined)].sort(),
+    [...collectGrant(context, chunk(code), undefined)].sort(),
     ['GM.deleteValue', 'GM.getValue', 'GM_setValue'].sort(),
   );
 });
@@ -64,7 +58,7 @@ test('grant traversal distinguishes references from bindings and property names'
     userWindow.GM_xmlhttpRequest({});
   `;
   assert.deepEqual(
-    [...collectGrant(context, [chunk(code)], undefined)].sort(),
+    [...collectGrant(context, chunk(code), undefined)].sort(),
     [
       'GM.setValue',
       'GM_getValue',
@@ -104,7 +98,7 @@ test('grant members match exact API objects and their generated aliases', () => 
     (() => window)().GM_getValue('key');
   `;
   assert.deepEqual(
-    [...collectGrant(context, [chunk(code)], undefined)].sort(),
+    [...collectGrant(context, chunk(code), undefined)].sort(),
     [
       'GM.setValue',
       'GM.getValues',
@@ -123,14 +117,14 @@ test('redeclared var aliases retain provenance and static blocks isolate var bin
     'class Example { static { var GM = {}; GM.getValue(); } } GM.getValue();',
   ])
     assert.deepEqual(
-      [...collectGrant(context, [chunk(code)], undefined)],
+      [...collectGrant(context, chunk(code), undefined)],
       ['GM.getValue'],
     );
   assert.deepEqual(
     [
       ...collectGrant(
         context,
-        [chunk('_GM.getValue(); sandbox.close(); _GM[name]();')],
+        chunk('_GM.getValue(); sandbox.close(); _GM[name]();'),
         undefined,
       ),
     ],

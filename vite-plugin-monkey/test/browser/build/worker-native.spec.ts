@@ -105,7 +105,7 @@ test('runtime Worker URL overrides accept absolute URLs without inventing a modu
   expect(diagnostics.errors).toEqual([]);
 });
 
-test('native Worker initialization failures close the resource bridge', async ({
+test('native Worker reports errors from an external entry', async ({
   project,
   page,
   userscript,
@@ -126,18 +126,7 @@ test('native Worker initialization failures close the resource bridge', async ({
       }),
     ],
   });
-  await page.evaluate(() => {
-    const NativeWorker = Worker;
-    (globalThis as any).terminated = false;
-    window.Worker = class extends NativeWorker {
-      terminate() {
-        (globalThis as any).terminated = true;
-        super.terminate();
-      }
-    };
-  });
   await userscript.runBuilt(userScript(result), buildOutput(result));
   expect(await page.evaluate('result')).toContain('native entry failed');
-  await expect.poll(() => page.evaluate('terminated')).toBe(true);
   expect(diagnostics.errors).toEqual([]);
 });

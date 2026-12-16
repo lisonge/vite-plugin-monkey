@@ -10,21 +10,18 @@ for (const mode of ['global', 'resource', 'imports'] as const) {
     mode === 'global'
       ? {
           externalGlobals: {
-            [id]: {
-              name: 'Fixture',
-              url: npmCdn.jsdelivr({ path: cdnPath }),
-            },
+            [id]: npmCdn.jsdelivr({ name: 'Fixture', path: cdnPath }),
           },
         }
       : mode === 'imports'
         ? {
             externalImports: {
-              [id]: { url: npmCdn.jsdelivr({ path: cdnPath }) },
+              [id]: npmCdn.jsdelivr({ path: cdnPath, resource: false }),
             },
           }
         : {
             externalResources: {
-              [id]: { loader: 'raw', url: npmCdn.jsdelivr({ path: cdnPath }) },
+              [id]: npmCdn.jsdelivr({ loader: 'raw', path: cdnPath }),
             },
           };
   const source = (id: string) =>
@@ -199,14 +196,58 @@ test('default CDN paths respect exports instead of falling back to private files
   await assert.rejects(
     project.buildScript({
       externalResources: {
-        'fixture-lib/private.json': { loader: 'json', url: npmCdn.jsdelivr() },
+        'fixture-lib/private.json': npmCdn.jsdelivr({ loader: 'json' }),
       },
     }),
     /not exported|Missing .*specifier|Package subpath/i,
   );
 });
 
-test('expanded CDN globals retain explicit paths alongside default URL callbacks', async ({
+test('custom CDN links resolve explicit paths and validate the ESM URL', async ({
+  project,
+}) => {
+  await project.write({
+    'node_modules/fixture-lib/package.json': JSON.stringify({
+      name: 'fixture-lib',
+      version: '1.0.0',
+      exports: {},
+    }),
+    'main.js': "globalThis.load = () => import('fixture-lib');",
+  });
+  const script = await project.buildScript({
+    externalImports: {
+      'fixture-lib': {
+        resource: false,
+        url: {
+          path: 'dist/module.js',
+          resolve: async ({ name, version, resolveName }) =>
+            `https://example.test/${name}@${version}/${resolveName}`,
+        },
+      },
+    },
+  });
+  assert.ok(
+    script.code.includes(
+      'https://example.test/fixture-lib@1.0.0/dist/module.js',
+    ),
+  );
+  await assert.rejects(
+    project.buildScript({
+      externalImports: {
+        'fixture-lib': {
+          url: {
+            path: 'remote.js',
+            local: false,
+            resolve: () => './relative.js',
+          },
+        },
+      },
+    }),
+    /absolute HTTP/,
+  );
+});
+
+test('expanded CDN globals retain explicit paths alongside links using the package entry', async ({
   project,
 }) => {
   await project.write({
@@ -220,24 +261,26 @@ test('expanded CDN globals retain explicit paths alongside default URL callbacks
     'main.js':
       "import { value } from 'fixture-lib'; globalThis.result = value;",
   });
-  const global = {
+  const global = npmCdn.jsdelivr({
     name: 'Fixture',
-    url: npmCdn.jsdelivr({ path: 'private/global.js' }),
-  };
+    path: 'private/global.js',
+  });
   const script = await project.buildScript({
     externalGlobals: {
       'fixture-lib': {
         ...global,
         url: [
           global.url,
-          ({ name, version, resolveName }) =>
-            `https://example.test/${name}@${version}/${resolveName}`,
+          {
+            resolve: ({ name, version, resolveName }) =>
+              `https://example.test/${name}@${version}/${resolveName}`,
+          },
         ],
       },
-      'unused-global': { name: 'Unused', url: npmCdn.jsdelivr() },
+      'unused-global': npmCdn.jsdelivr({ name: 'Unused' }),
     },
     externalResources: {
-      unused: { loader: 'raw', url: npmCdn.jsdelivr() },
+      unused: npmCdn.jsdelivr({ loader: 'raw' }),
     },
   });
   assert.ok(

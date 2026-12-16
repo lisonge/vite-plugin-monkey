@@ -1,6 +1,5 @@
-import http from 'node:http';
 import monkey from '../../../src/node/index.ts';
-import { test as base, expect } from '../../support/browser.ts';
+import { withRemoteModules, expect } from '../../support/browser.ts';
 import { buildOutput, userScript } from '../../support/project.ts';
 
 const sources: Record<string, string> = {
@@ -13,33 +12,7 @@ const sources: Record<string, string> = {
   '/failure.js': `throw new Error('lazy dependency failed');`,
 };
 
-const test = base.extend<{ remote: { origin: string; requests: string[] } }>({
-  remote: async ({ disposables }, use) => {
-    const requests: string[] = [];
-    const server = http.createServer((req, res) => {
-      requests.push(req.url!);
-      res.writeHead(200, {
-        'Content-Type': 'text/javascript',
-        'Access-Control-Allow-Origin': '*',
-      });
-      res.end(sources[req.url!]);
-    });
-    await new Promise<void>((resolve) =>
-      server.listen(0, '127.0.0.1', resolve),
-    );
-    disposables.defer(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-          server.closeAllConnections();
-        }),
-    );
-    const address = server.address();
-    if (!address || typeof address === 'string')
-      throw new Error('Missing address');
-    await use({ origin: `http://127.0.0.1:${address.port}`, requests });
-  },
-});
+const test = withRemoteModules((path) => sources[path]);
 
 for (const cached of [false, true])
   for (const resource of [false, true])
@@ -52,16 +25,17 @@ for (const cached of [false, true])
         remote,
       }) => {
         if (minify === 'terser') await project.linkDependencies(['terser']);
+        const inline = minify === true;
         await project.write({
-          'main.js': `import W from './worker.js?worker${minify === true ? '&inline' : ''}';
+          'main.js': `import W from './worker.js?worker${inline ? '&inline' : ''}';
             const worker = ${minify === 'terser' ? "new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })" : 'new W()'};
             const url = URL.createObjectURL(new Blob(['export default 7;'], { type: 'text/javascript' }));
             globalThis.call = action => new Promise((resolve, reject) => {
               worker.onmessage = ({ data }) => resolve(data);
               worker.onerror = event => reject(new Error(event.message));
-              worker.postMessage({ action, url });
+              if (action) worker.postMessage({ action, url });
             });
-            globalThis.result = call('ready');
+            globalThis.result = call();
             globalThis.stop = () => { worker.terminate(); URL.revokeObjectURL(url); };`,
           'worker.js': `import { count, increment, receiver } from 'shared';
             import * as ns from 'shared';
@@ -69,11 +43,9 @@ for (const cached of [false, true])
             export * as shared from 'shared';
             const importResource = 'user binding';
             await new Promise(resolve => setTimeout(resolve, 30));
+            // Native Workers can receive messages during top-level await.
+            self.postMessage({ count, lazy: self.lazyEvaluations ?? 0 });
             self.onmessage = async ({ data }) => {
-              if (data.action === 'ready') {
-                self.postMessage({ count, lazy: self.lazyEvaluations ?? 0 });
-                return;
-              }
               increment();
               const same = ns === await import('shared');
               const [a, b] = await Promise.all([import('lazy'), import('lazy')]);
@@ -118,6 +90,7 @@ for (const cached of [false, true])
         });
         const script = userScript(result);
         expect(script.code).not.toContain('createModuleRegistry');
+        expect(script.code).not.toMatch(/MessageChannel|bootstrap/);
         const manager = await userscript.runBuilt(script, buildOutput(result), {
           cachedResources: Object.fromEntries(
             Object.entries(sources).map(([path, source]) => [
@@ -129,7 +102,9 @@ for (const cached of [false, true])
         expect(await page.evaluate('result')).toEqual({ count: 0, lazy: 0 });
         expect(
           (await manager.calls()).filter((name) => name.startsWith('import:')),
-        ).toEqual(cached ? ['import:shared'] : []);
+        ).toEqual(
+          cached ? ['import:failure', 'import:lazy', 'import:shared'] : [],
+        );
         expect(remote.requests).toEqual(cached ? [] : ['/shared.js']);
         const expected = {
           count: 1,
@@ -155,7 +130,7 @@ for (const cached of [false, true])
         expect(
           (await manager.calls()).filter((name) => name.startsWith('import:')),
         ).toEqual(
-          cached ? ['import:shared', 'import:lazy', 'import:failure'] : [],
+          cached ? ['import:failure', 'import:lazy', 'import:shared'] : [],
         );
         expect(remote.requests).toEqual(
           cached ? [] : ['/shared.js', '/lazy.js', '/failure.js'],
@@ -174,7 +149,8 @@ test('cached static imports fail during native linking when a named export is mi
   await project.write({
     'main.js': `import W from './worker.js?worker'; const worker = new W();
       globalThis.result = new Promise(resolve => {
-        worker.onerror = event => { event.preventDefault(); resolve(event.message); };
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = event => { event.preventDefault(); resolve(event.type); };
       });`,
     'worker.js': `import { missing } from 'cached'; self.postMessage(missing);`,
   });
@@ -184,11 +160,10 @@ test('cached static imports fail during native linking when a named export is mi
   });
   await userscript.runBuilt(script, [script], {
     cachedResources: {
-      [url]: `throw new Error('must not evaluate'); export const answer = 42;`,
+      [url]: `self.postMessage('must not evaluate'); export const answer = 42;`,
     },
   });
-  expect(await page.evaluate('result')).toContain(
-    "does not provide an export named 'missing'",
-  );
+  // A native linking failure may dispatch a plain Event without a message.
+  expect(await page.evaluate('result')).toBe('error');
   expect(diagnostics.errors).toEqual([]);
 });

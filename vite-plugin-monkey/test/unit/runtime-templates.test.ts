@@ -2,7 +2,34 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'vitest';
 import { serverInjectFn } from '../../src/node/runtime/templates.ts';
-import { stringifyFunction } from '../../src/node/runtime/serialize.ts';
+import {
+  stringifyFunction,
+  stringifyLiteral,
+} from '../../src/node/runtime/serialize.ts';
+
+test('generated literals shorten only valid JS property names and preserve string contents', () => {
+  const value = {
+    id: 0,
+    code: { resource: 'asset:entry.js' },
+    dependencies: undefined,
+    items: [null, true, undefined, { default: 1, $key: 2, 中文: 3 }],
+    'asset:icon.svg': '{"key":"quoted"}\n\\path',
+    'a-b': 'text',
+    '01': 'leading zero',
+    ['__proto__']: 'own property',
+  };
+  const source = stringifyLiteral(value);
+  assert.match(source, /^\{id:0,code:\{resource:"asset:entry.js"\}/);
+  assert.match(source, /\{default:1,\$key:2,中文:3\}/);
+  assert.doesNotMatch(source, /dependencies/);
+  assert.ok(source.includes('"asset:icon.svg":'));
+  assert.ok(source.includes('"a-b":'));
+  assert.ok(source.includes('"01":'));
+  assert.equal(
+    JSON.stringify(vm.runInNewContext('(' + source + ')')),
+    JSON.stringify(value),
+  );
+});
 
 test.each([false, true])(
   'serialized sandbox injection retains GM access and Trusted Types=%s',

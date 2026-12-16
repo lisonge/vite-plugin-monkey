@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
+import { resolveObjectURL } from 'node:buffer';
 import { mergeConfig } from 'vite';
 import type { InlineConfig, Rolldown } from 'vite';
 import monkey from '../../src/node/index.ts';
-import type { WorkerDefinition } from '../../src/node/workers/graph.ts';
 import type { MonkeyOptions } from '../../src/node/types.ts';
 import { test } from '../support/fixture.ts';
 import {
@@ -121,8 +121,7 @@ test.for([false, 'oxc'] as const)(
     assert.ok(blob);
     assert.equal(
       await blob.text(),
-      'URL.revokeObjectURL(import.meta.url);' +
-        original.replace(/^\/\/#(?:end)?region[^\n]*(?:\n|$)/gm, ''),
+      original.replace(/^\/\/#(?:end)?region[^\n]*(?:\n|$)/gm, ''),
     );
     assert.equal(workerOptions?.type, 'module');
     assert.equal(workerOptions?.name, 'native-inline');
@@ -244,7 +243,7 @@ test('resource Workers require permissions while inline Workers permit grant non
   });
   await assert.rejects(
     buildWorker(project, { userscript: { grant: 'none' } }),
-    /require.*GM_getResourceURL|remove grant/,
+    /require.*GM_getResourceText|remove grant/,
   );
   const { output, script } = await buildWorker(project, {
     userscript: { grant: 'none' },
@@ -252,58 +251,61 @@ test('resource Workers require permissions while inline Workers permit grant non
   });
   assert.match(script.code, /@grant\s+none/);
   assert.equal(resources(script.code).size, 0);
-  assert.match(script.code, /MessageChannel/);
-  assert.doesNotMatch(script.code, /GM_getResourceURL|AbortController|fetch\(/);
+  assert.doesNotMatch(
+    script.code,
+    /bootstrap|MessageChannel|GM_getResourceURL|AbortController|fetch\(/,
+  );
   assert.deepEqual(
     output.map((item) => item.fileName),
     ['worker.user.js'],
   );
 });
 
-test.for(['?worker', '?worker&inline'])(
-  'embeds Worker modules as JavaScript strings: %s',
+test.for(['?worker', '?worker&inline', 'constructor'])(
+  'embeds one ESM Worker with a local dynamic import: %s',
   async (query, { project }) => {
     await project.write({
-      'main.js': `import W from './worker.js${query}'; globalThis.worker = new W();`,
+      'main.js':
+        query === 'constructor'
+          ? `globalThis.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });`
+          : `import W from './worker.js${query}'; globalThis.worker = new W();`,
       'worker.js': `self.onmessage = async () => self.postMessage((await import('./lazy.js')).answer);`,
       'lazy.js': `export const answer = 42;`,
     });
     const { output, script } = await buildWorker(
       project,
-      query === '?worker' ? { assetPublicPath: undefined } : {},
+      query === '?worker&inline' ? {} : { assetPublicPath: undefined },
     );
-    let definition: WorkerDefinition | undefined;
+    assert.doesNotMatch(
+      script.code,
+      /bootstrap|MessageChannel|GM_getResourceURL/,
+    );
+    let url: string | undefined;
     const context = vm.createContext({
       URL,
       Blob,
-      MessageChannel,
-      AbortController,
       Worker: class extends EventTarget {
-        terminate() {}
-        postMessage(value: WorkerDefinition) {
-          definition = value;
+        constructor(blob: string, options: WorkerOptions) {
+          super();
+          assert.equal(options.type, 'module');
+          url = blob;
         }
       },
     });
+    context.self = context;
     try {
       vm.runInContext(script.code, context);
-      assert.ok(definition);
-      assert.ok('modules' in definition);
-      const modules = Object.values(definition.modules);
-      assert.equal(modules.length, 2);
-      for (const module of modules) {
-        assert.equal(module.resource, undefined);
-        assert.ok(module.source);
-        assert.match(module.source, /register/);
-        assert.doesNotMatch(module.source, /globalThis\["register/);
-        new vm.Script(module.source);
-      }
+      assert.ok(url);
+      const source = await resolveObjectURL(url)?.text();
+      assert.ok(source);
+      assert.doesNotMatch(source, /register\(|import\(.*lazy/);
+      assert.match(source, /postMessage/);
       assert.deepEqual(
         output.map((item) => item.fileName),
         ['worker.user.js'],
       );
     } finally {
-      context.worker?.terminate();
+      if (url) URL.revokeObjectURL(url);
     }
   },
 );
@@ -331,14 +333,13 @@ test('Worker publicDir URL and import resources retain bytes and metadata', asyn
     .filter((item) => item.fileName.endsWith('.js'))
     .map((item) => item.source.toString())
     .join('\n');
-  assert.match(workerCode, /assetUrl/);
-  assert.doesNotMatch(
-    workerCode,
-    /__monkey-worker-asset-start__|__VITE_PUBLIC_ASSET__/,
-  );
+  assert.match(workerCode, /["']asset:public\.svg["']/);
+  assert.doesNotMatch(workerCode, /location\.hash|workerUrls/);
+  assert.doesNotMatch(workerCode, /__monkey-worker-asset-start__/);
+  assert.doesNotMatch(workerCode, /assetUrl\(|__VITE_PUBLIC_ASSET__/);
 });
 
-test('a single inline Worker chunk still uses the bridge for external assets', async ({
+test('an inline Worker with external assets needs only GM_getResourceURL', async ({
   project,
 }) => {
   await project.write({
@@ -350,7 +351,11 @@ test('a single inline Worker chunk still uses the bridge for external assets', a
     ),
   });
   const { output, script } = await buildWorker(project);
-  assert.match(script.code, /MessageChannel/);
+  assert.match(script.code, /@grant\s+GM_getResourceURL/);
+  assert.doesNotMatch(
+    script.code,
+    /MessageChannel|bootstrap|GM_getResourceText/,
+  );
   assert.doesNotMatch(script.code, /createModuleRegistry|\benroll\b/);
   const files = output.filter((item) => item.type === 'asset');
   assert.equal(files.length, 1);
@@ -408,34 +413,58 @@ test('Worker assets distinguish emitted filenames containing # from URL fragment
   assert.equal(modules.length, 1);
   const worker = modules[0];
   assert.ok(worker.type === 'asset');
-  const names: string[] = [];
-  let result: string[] = [];
-  vm.runInNewContext(Buffer.from(worker.source).toString(), {
-    URL,
-    assetUrl(name: string) {
-      names.push(name);
-      assert.ok(name === emittedName || name === 'public.svg');
-      return name === emittedName
-        ? 'blob:https://example.test/emitted'
-        : 'blob:https://example.test/public';
+  const urls = new Map<string, Blob>();
+  const context = vm.createContext({
+    Blob,
+    atob,
+    GM_getResourceText: () => worker.source.toString(),
+    GM_getResourceURL: () =>
+      'data:application;base64,' + Buffer.from(svg).toString('base64'),
+    URL: {
+      createObjectURL(blob: Blob) {
+        const url = 'blob:https://example.test/' + urls.size;
+        urls.set(url, blob);
+        return url;
+      },
     },
+    Worker: class extends EventTarget {
+      constructor(url: string) {
+        super();
+        assert.ok(!url.includes('#'));
+        context.entry = urls.get(url);
+      }
+    },
+  });
+  context.self = context;
+  vm.runInContext(script.code, context);
+  const source = await context.entry.text();
+  assert.match(
+    worker.source.toString(),
+    /["']asset:public\.svg["']\s*\+\s*["']#symbol["']/,
+  );
+  assert.doesNotMatch(source, /asset:public\.svg|location\.hash/);
+  assert.doesNotMatch(source, /__monkey-worker-asset|assetUrl\(/);
+  let result: string[] = [];
+  vm.runInNewContext(source, {
+    URL,
     self: {
       postMessage(values: string[]) {
         result = Array.from(values);
       },
     },
   });
-  assert.deepEqual(new Set(names), new Set([emittedName, 'public.svg']));
+  assert.equal(urls.size, 3);
+  assert.notEqual(result[0], result[2]);
   assert.deepEqual(result, [
-    'blob:https://example.test/emitted',
-    'blob:https://example.test/emitted#symbol',
-    'blob:https://example.test/public',
-    'blob:https://example.test/public#symbol',
+    result[0],
+    result[0] + '#symbol',
+    result[2],
+    result[2] + '#symbol',
   ]);
 });
 
 test.for(['iife', 'es'] as const)(
-  'preserves custom worker naming and split modules with worker.format %s',
+  'emits one Worker module with custom naming with worker.format %s',
   async (format, { project }) => {
     let viteModuleNames: string[] = [];
     await project.write({
@@ -463,6 +492,7 @@ test.for(['iife', 'es'] as const)(
           ],
           rolldownOptions: {
             output: {
+              codeSplitting: true,
               entryFileNames: 'workers/[name]-[hash].mjs',
               chunkFileNames: 'chunks/[name]-[hash].mjs',
               assetFileNames: () => 'media/[name]-[hash][extname]',
@@ -473,8 +503,8 @@ test.for(['iife', 'es'] as const)(
       },
     );
     const metadata = resources(script.code);
-    assert.equal(metadata.size, 3);
-    assert.equal(viteModuleNames.length, 2);
+    assert.equal(metadata.size, 2);
+    assert.equal(viteModuleNames.length, 1);
     assert.deepEqual(
       output
         .filter((item) => item.fileName.endsWith('.mjs'))
@@ -485,9 +515,9 @@ test.for(['iife', 'es'] as const)(
     for (const name of viteModuleNames) {
       const module = output.find((item) => item.fileName === name);
       assert.ok(module?.type === 'asset');
-      assert.match(module.source.toString(), /register/);
+      assert.match(module.source.toString(), /postMessage/);
     }
-    for (const directory of ['workers/', 'chunks/', 'media/']) {
+    for (const directory of ['workers/', 'media/']) {
       const filename = [...metadata.keys()].find((name) =>
         name.startsWith('asset:' + directory),
       );
@@ -520,10 +550,10 @@ test.for([false, true])(
     );
     assert.equal(
       files.filter((item) => item.fileName.endsWith('.js')).length,
-      2,
+      1,
     );
-    assert.equal(metadata.size, 3);
-    assert.equal([...script.code.matchAll(/@resource\s/g)].length, 3);
+    assert.equal(metadata.size, 2);
+    assert.equal([...script.code.matchAll(/@resource\s/g)].length, 2);
     for (const file of files)
       assert.equal(
         metadata.get('asset:' + file.fileName),
@@ -533,7 +563,7 @@ test.for([false, true])(
 );
 
 test(
-  'watch switches inline Workers between native and resource-adapted output',
+  'watch adds and removes the Worker asset reader',
   { timeout: 20_000 },
   async ({ project }) => {
     const nativeWorker = 'self.onmessage = () => self.postMessage(42);';
@@ -590,7 +620,8 @@ test(
       `import image from './picture.svg'; self.onmessage = () => self.postMessage(image);`,
     );
     await changedWorker;
-    assert.match(script(), /MessageChannel/);
+    assert.match(script(), /GM_getResourceURL/);
+    assert.doesNotMatch(script(), /MessageChannel|bootstrap/);
     assert.doesNotMatch(script(), /createModuleRegistry/);
     assert.equal(resources(script()).size, 1);
     const restoredWorker = nextBuild(watcher);

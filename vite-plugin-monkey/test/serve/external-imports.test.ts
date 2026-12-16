@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from '../support/fixture.ts';
 
-test.for([false, true])(
+test.for([false, true, 'auto'] as const)(
   'development resolves mapped static and dynamic imports locally: resource=%s',
   async (resource, { project }) => {
     await project.write({
@@ -14,8 +14,11 @@ test.for([false, true])(
       externalImports: {
         'fixture-lib': {
           resource,
-          url: () => {
-            throw new Error('build-only resolver called in dev');
+          url: {
+            local: false,
+            resolve: () => {
+              throw new Error('build-only resolver called in dev');
+            },
           },
         },
       },

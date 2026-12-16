@@ -16,9 +16,7 @@ test('configured but unused globals do not add a production initializer', async 
   );
 });
 
-test('split output omits unused globals while protecting the registry', async ({
-  project,
-}) => {
+test('lazy modules omit unused native globals', async ({ project }) => {
   await project.write({
     'main.js': "globalThis.load = () => import('./lazy.js');",
     'lazy.js': 'export const value = 42;',
@@ -33,8 +31,10 @@ test('split output omits unused globals while protecting the registry', async ({
   const protectedScript = await project.buildScript({
     nativeGlobals: { names: ['Map', 'XMLHttpRequest'] },
   });
-  assert.match(protectedScript.code, /read\(["']Map["']\)/);
-  assert.doesNotMatch(protectedScript.code, /XMLHttpRequest/);
+  assert.doesNotMatch(
+    protectedScript.code,
+    /iframe|_nativeGlobals|XMLHttpRequest/,
+  );
 });
 
 test('a retained core-js import does not initialize unused iframe globals', async ({
@@ -49,6 +49,23 @@ test('a retained core-js import does not initialize unused iframe globals', asyn
     script.code,
     /XMLHttpRequest|createElement\(["']iframe["']\)/,
   );
+});
+
+test('unused polyfills disappear when only an iframe API survives', async ({
+  project,
+}) => {
+  await project.linkDependencies(['core-js-pure']);
+  await project.write({
+    'main.js': "globalThis.request = () => fetch('/data');",
+  });
+  const build = (names: string[]) =>
+    project.buildScript({ nativeGlobals: { names, source: 'polyfill' } });
+  const direct = await build(['fetch']);
+  const mixed = await build(['Map', 'fetch', 'Set']);
+  assert.equal(mixed.code, direct.code);
+  assert.match(mixed.code, /\("fetch"\)/);
+  assert.match(mixed.code, /createElement\("iframe"\)/);
+  assert.doesNotMatch(mixed.code, /_rt|\.native\b/);
 });
 
 test('iframe-only selections bypass the core-js bundle', async ({
@@ -92,5 +109,7 @@ test('CommonJS dependencies only retain the globals they require', async ({
     nativeGlobals: { names: ['Map', 'XMLHttpRequest'] },
   });
   assert.match(script.code, /read\(["']Map["']\)/);
+  assert.match(script.code, /\(function\(\) \{/);
+  assert.doesNotMatch(script.code, /\b_rt\b|\b_nativeGlobals\b|prelude/);
   assert.doesNotMatch(script.code, /XMLHttpRequest/);
 });

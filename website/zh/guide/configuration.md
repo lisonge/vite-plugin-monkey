@@ -147,13 +147,37 @@ shadow.append(createStyle());
 | 浏览器可直接导入的 ES 模块 | [`externalImports`](#external-imports) | 原生 `import`，可选 `@resource` 缓存 |
 | 样式表、JSON、文本或二进制资源 | [`externalResources`](#external-resources) | `@resource` |
 
-同一个导入名只能选一种方式。`url` 可以直接写地址，用 `npmCdn` 按本地安装的版本生成，或传入自定义函数 `({ name, version, importName, resolveName }) => string | Promise<string>`。
+同一个导入名可以同时配置在 `externalGlobals` 和 `externalImports` 中。构建时，主脚本优先使用 `externalGlobals`，Worker 使用 `externalImports`。这条规则同时适用于静态导入和动态导入。`externalResources` 的导入名不能与这两项重复。
+
+`npmCdn.jsdelivr()` 等方法直接返回完整的依赖配置。将返回值赋给导入名即可，无需再包一层 `{ url: … }`。用 `path` 指定包内文件，省略时使用 Vite 解析的包入口。
+
+- `externalGlobals` 用 `name` 指定全局变量名，例如 `npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' })`。
+- `externalImports` 可用 `resource` 控制缓存，例如 `npmCdn.unpkg({ resource: false })`。
+- `externalResources` 可用 `name` 和 `loader` 指定资源名和加载方式，例如 `npmCdn.jsdelivr({ name: 'theme', loader: 'css' })`。
+
+手动配置时，`url` 接受字符串或 `CdnLink` 对象。`externalGlobals` 的 `url` 还支持数组，可用 `npmCdn.jsdelivr({ path }).url` 取出单个链接。
+
+自定义 CDN 时，将下面的 `vueLink` 用在 `{ url: vueLink }` 中。`resolve` 接收 `{ name, version, importName, resolveName }`，返回字符串或 `Promise<string>`。`resolveName` 是指定的 `path` 或 Vite 解析的包内路径。
+
+```ts
+import type { CdnLink } from 'vite-plugin-monkey';
+
+const vueLink: CdnLink = {
+  path: 'dist/vue.esm-browser.prod.js',
+  resolve: ({ name, version, resolveName }) =>
+    `https://cdn.example.com/${name}@${version}/${resolveName}`,
+};
+```
+
+`local` 默认为 `true`。如果 CDN 文件与本地 npm 包内的文件路径或内容不同，请设置 `local: false`。内置方法中只有 `npmCdn.cdnjs()` 设置了此选项。手动解析地址时使用 `npmCdn.jsdelivr().url.resolve(context)`。
 
 ### externalGlobals {#cdn}
 
 用 `@require` 加载 Vue 后，`import { version } from 'vue'` 读取的是 `Vue.version`。`url` 数组按顺序加载。
 
 `name` 支持全局变量名（如 `Vue`）和点分路径（如 `window.Vue`），不支持其他 JavaScript 表达式。
+
+在 `externalGlobals` 中，`npmCdn` 的 `before` 和 `after` 接受 JavaScript 源码字符串。插件将它们转换为 Data URL，按 `before`、CDN 脚本、`after` 的顺序生成 `@require`。可以只写其中一项。未使用该依赖时，两段脚本也会省略。见 [Vue 和 Element Plus 混合加载示例](./notes#mixed-iife-and-umd-at-require)。
 
 ```sh
 pnpm add vue
@@ -166,10 +190,7 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
-    vue: {
-      name: 'Vue',
-      url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-    },
+    vue: npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' }),
   },
 });
 ```
@@ -185,7 +206,9 @@ Element Plus 找不到 Vue 时，参见 [IIFE 和 UMD 混用](./notes#mixed-iife
 
 ### externalImports {#external-imports}
 
-按需加载 Vue 时，用 `externalImports` 替换 `externalGlobals.vue`，在使用处调用 `import('vue')`。单文件 ESM 可设 `resource: true` 通过 `@resource` 缓存。
+主脚本和每个 Worker 各自将本地 JavaScript 打包成一个文件。即使某个本地模块通过 `import()` 延迟执行，其中静态导入的外部模块仍可能在启动时加载。要推迟请求，请直接对外部模块使用 `import()`。
+
+如果主脚本需要按需加载 Vue，请移除 `externalGlobals.vue`，使用下面的配置并在使用处调用 `import('vue')`。如果保留上面的 `externalGlobals.vue`，主脚本和 Worker 都可以写 `import { version } from 'vue'`，只有 Worker 会加载下面的 ESM 文件。
 
 ```ts
 // vite.config.ts
@@ -194,10 +217,20 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalImports: {
-    vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) },
+    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
   },
 });
 ```
+
+`resource` 决定是否通过 `@resource` 缓存模块。
+
+- `'auto'`（默认值）在构建时检查模块源码。只要包含静态导入、动态导入（包括 `import(variable)`）、从其他模块再导出或 `import.meta`，就保留原始 URL。其余模块在权限允许时使用缓存。
+- `false` 跳过检测，直接导入原始 URL。要避免构建时请求 CDN，可使用此选项。
+- `true` 跳过检测，强制缓存。适用于已确认可以从 Blob URL 独立运行的模块。
+
+缓存需要 `GM_getResourceText`。省略 `userscript.grant` 时，插件会按需添加该权限。在自动模式下，设置 `grant: 'none'` 或指定的权限数组不包含该权限时，插件会跳过检测，直接导入原始 URL。权限回调会收到包含候选缓存权限的列表，如果回调移除了该权限，自动模式也会回退到原始 URL。显式设置 `resource: true` 或其他资源仍需该权限时，缺少权限会导致构建失败。
+
+自动检测只检查构建后保留的导入，主脚本和 Worker 共享同一 URL 的检测结果。对于 `local: true` 的 CDN 链接，插件优先读取已安装的 npm 包内的对应文件，文件不存在时才请求 CDN。固定 URL 和 `local: false` 的链接直接通过 `fetch` 检测。读取、请求或解析失败时，插件会发出警告并保留原始 URL。检测不改变 `@resource` 使用的 CDN 地址。
 
 ### externalResources {#external-resources}
 
@@ -224,7 +257,7 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalResources: {
-    'element-plus/dist/index.css': { url: npmCdn.unpkg() },
+    'element-plus/dist/index.css': npmCdn.unpkg(),
   },
 });
 ```
@@ -265,7 +298,7 @@ pnpm exec vite build --watch
 | --- | --- |
 | 为 `import font from './font.woff2?url'` 指定已有的字体地址 | [`externalResources`](#external-resources)，键为 `./font.woff2?url` |
 | 随脚本发布本地 CSS 中 `url('./font.woff2')` 或 `new URL('./font.woff2', import.meta.url)` 引用的字体 | `assetPublicPath` |
-| 随脚本发布 Worker、它的 JS 分块及引用的静态资源 | `assetPublicPath` |
+| 随脚本发布 Worker 及其引用的静态资源 | `assetPublicPath` |
 
 主线程通过 `import('./lazy.ts')` 动态导入的本地 JS 仍打包在 `.user.js` 中。`?inline` 和 `?raw` 保留原有行为，`?worker&inline` 只强制内联 Worker 代码，Worker 引用的资源仍可单独输出。
 
@@ -278,6 +311,18 @@ monkey({
 ```
 
 使用上面的配置时，将 `dist` 中的脚本和资源按原文件名上传到标签为 `v1.0.0` 的 GitHub Release。若显式配置 [`userscript.grant`](#grants)，需包含 `GM_getResourceURL` 才能读取这些资源。
+
+所有 Worker 均以原生 Module Worker 运行。创建 Worker 时，主线程通过 `GM_getResourceText` 读取单独发布的入口和缓存的外部模块，通过 `GM_getResourceURL` 读取单独发布的静态资源。如果手动配置了 `userscript.grant`，请按需添加对应权限。
+
+同一页面内，脚本会缓存 Worker 入口和依赖的 Blob URL，各个 Worker 实例的模块状态相互独立。创建 Worker 入口 Blob 前，主线程会将入口源码中静态资源和缓存模块的占位符替换为对应的 Blob URL。缓存模块支持静态导入、再导出和动态导入。
+
+如果占位符与某个 Worker 中的字符串冲突，插件会给本次构建自动生成的所有资源名加上相同的后缀（例如 `:0`）。`@resource` 声明和 GM 调用使用相同的名称。资源发布地址以及通过 `userscript.resource` 或 `externalResources.name` 指定的名称保持不变。
+
+对于 `externalImports` 中通过 `@resource` 缓存的模块，即使只通过 `import()` 动态导入，也会在创建 Worker 时读取 GM 缓存。资源缺失可能导致 `new Worker()` 同步抛错。仅动态导入的模块仍在首次导入时执行。
+
+插件使用 `GM_getResourceURL(name, false)` 读取静态资源。对于 Data URL，插件按构建时推断的文件类型修正 MIME。对于 Blob URL，插件直接复用原地址。如果脚本管理器返回的 Blob 类型不是 `application/wasm`，WASM 流式加载会失败。
+
+原生 Worker 在顶层 `await` 期间就可能收到消息。如果 Worker 在异步初始化后才注册消息监听器，请等它发出就绪信号后再发送第一条请求。
 
 Worker 单独发布后仍用 `?worker` 导入。
 

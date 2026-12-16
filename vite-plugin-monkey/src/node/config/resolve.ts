@@ -39,6 +39,19 @@ export async function normalizeConfig(
   validateOptions(input);
   const cssInject = resolveCssInject(input.cssInject);
   const externalResources = resolveResources(input.externalResources);
+  const grant = input.userscript?.grant;
+  const canCache =
+    grant === undefined ||
+    typeof grant === 'function' ||
+    (Array.isArray(grant) && grant.includes('GM_getResourceText'));
+  const externalImports = Object.fromEntries(
+    Object.entries(input.externalImports ?? {}).map(
+      ([name, { url, resource = 'auto' }]) => [
+        name,
+        { url, resource: resource === 'auto' && !canCache ? false : resource },
+      ],
+    ),
+  );
   const project = await getProjectPkg(root);
   let publicPath: string | undefined;
   if (input.assetPublicPath !== undefined) {
@@ -79,7 +92,7 @@ export async function normalizeConfig(
     assetPublicPath: publicPath,
     externalGlobals: input.externalGlobals ?? {},
     externalResources,
-    externalImports: input.externalImports ?? {},
+    externalImports,
     cssInject,
     autoImportGmApi: input.autoImportGmApi ?? false,
     nativeGlobals: {

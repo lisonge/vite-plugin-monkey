@@ -3,9 +3,7 @@ import { pathToFileURL } from 'node:url';
 import type { MonkeyContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
 import { resolveGrants } from '../permissions/grants.ts';
-import { collectGrant } from '../permissions/detect.ts';
 import type { PreparedBuild } from './prepare.ts';
-import { cssModuleId } from '../runtime/css.ts';
 
 export async function emitUserscript(
   plugin: Rolldown.PluginContext,
@@ -16,28 +14,17 @@ export async function emitUserscript(
   localScriptPath?: string,
 ) {
   const { config } = context;
-  for (const { key } of input.outputModules.values())
-    if (input.firstEntryChunk !== bundle[key]) delete bundle[key];
-  const detected = Array.isArray(config.userscript.grant)
-    ? undefined
-    : collectGrant(
-        plugin,
-        input.chunks,
-        input.runtimeBindings.get(cssModuleId)?.expression,
-        typeof config.userscript.grant === 'function',
-      );
-  const grants = resolveGrants(context, 'build', detected);
+  if (input.polyfill) delete bundle[input.polyfill.fileName];
+  const grants = resolveGrants(
+    context,
+    'build',
+    input.detected,
+    input.selectedGrants,
+  );
   const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
-  if (input.firstEntryChunk) {
-    input.firstEntryChunk.fileName = config.scriptFile;
-    input.firstEntryChunk.code = source;
-  } else
-    plugin.emitFile({
-      type: 'asset',
-      fileName: config.scriptFile,
-      source,
-    });
+  input.entry.fileName = config.scriptFile;
+  input.entry.code = source;
   if (config.metaFile)
     plugin.emitFile({
       type: 'asset',

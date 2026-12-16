@@ -1,4 +1,9 @@
-import type { MonkeyOptions, ResourceLoader, Userscript } from './types.ts';
+import type {
+  DependencyUrl,
+  MonkeyOptions,
+  ResourceLoader,
+  Userscript,
+} from './types.ts';
 import { isGrantValue } from '../permissions/grants.ts';
 import { fields } from '../metadata/schema.ts';
 import { validateNativeGlobals } from '../native-globals/config.ts';
@@ -110,12 +115,16 @@ export function validateOptions(input: MonkeyOptions) {
     assertKnownKeys(value, ['url', 'resource'], 'externalImports.' + name);
     if (!isUrl(value.url))
       throw new Error('[plugin-monkey] Invalid external import ' + name);
-    scalar(value.resource, 'boolean', 'externalImports.' + name + '.resource');
-    for (const field of ['externalGlobals', 'externalResources'] as const)
-      if (Object.hasOwn(input[field] ?? {}, name))
-        throw new Error(
-          `[plugin-monkey] Import ${name} cannot appear in both externalImports and ${field}`,
-        );
+    if (value.resource !== 'auto')
+      scalar(
+        value.resource,
+        'boolean',
+        'externalImports.' + name + '.resource',
+      );
+    if (Object.hasOwn(input.externalResources ?? {}, name))
+      throw new Error(
+        `[plugin-monkey] Import ${name} cannot appear in both externalImports and externalResources`,
+      );
     if (typeof value.url === 'string') validateImportUrl(value.url);
   }
   for (const [name, value] of Object.entries(input.externalGlobals ?? {})) {
@@ -157,9 +166,16 @@ export function resolveResources(
   );
 }
 
-const isUrl = (value: unknown) =>
-  typeof value === 'function' ||
-  (typeof value === 'string' && value.length > 0);
+function isUrl(value: DependencyUrl) {
+  if (typeof value === 'string') return value.length > 0;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  assertKnownKeys(value, ['path', 'local', 'resolve'], 'CdnLink');
+  return (
+    (value.path === undefined || typeof value.path === 'string') &&
+    (value.local === undefined || typeof value.local === 'boolean') &&
+    typeof value.resolve === 'function'
+  );
+}
 
 export function validateImportUrl(value: unknown): asserts value is string {
   if (

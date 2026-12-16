@@ -1,22 +1,6 @@
-export const getSafeIdentifier = (
-  prefix: string,
-  code: string | ReadonlySet<string>,
-  others?: readonly string[],
-  decimalSuffix = false,
-): string => {
-  let n = 0;
-  let identifier = prefix;
-  while (
-    (typeof code === 'string'
-      ? code.includes(identifier)
-      : code.has(identifier)) ||
-    (others && others.some((c) => c.includes(identifier)))
-  ) {
-    n++;
-    identifier = `${prefix}${n.toString(decimalSuffix ? 10 : 16)}`;
-  }
-  return identifier;
-};
+// Escape both quote styles so the same content works inside either JS literal.
+export const quoteString = (value: string, quote: string) =>
+  quote + JSON.stringify(value).slice(1, -1).replaceAll("'", "\\'") + quote;
 
 const nameReg = /[0-9a-zA-Z_]+/g;
 const autoPreUnderline = (v: string): string => {

@@ -18,147 +18,30 @@ const cwd = process.cwd();
 
 type ColorFunc = (str: string | number) => string;
 type Framework = {
-  name: string;
   display: string;
   color: ColorFunc;
-  variants: FrameworkVariant[];
-};
-type FrameworkVariant = {
-  name: string;
-  display: string;
-  color: ColorFunc;
+  variants: ReturnType<typeof variants>;
 };
 
+function variants(name: string, suffix = '') {
+  return [
+    { name, display: 'JavaScript' + suffix, color: yellow },
+    { name: name + '-ts', display: 'TypeScript' + suffix, color: blue },
+  ];
+}
+
 const FRAMEWORKS: Framework[] = [
+  { display: 'Empty', color: yellow, variants: variants('empty') },
+  { display: 'Vanilla', color: yellow, variants: variants('vanilla') },
+  { display: 'Vue', color: green, variants: variants('vue') },
   {
-    name: 'empty',
-    display: 'Empty',
-    color: yellow,
-    variants: [
-      {
-        name: 'empty',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'empty-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
-  {
-    name: 'vanilla',
-    display: 'Vanilla',
-    color: yellow,
-    variants: [
-      {
-        name: 'vanilla',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'vanilla-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
-  {
-    name: 'vue',
-    display: 'Vue',
-    color: green,
-    variants: [
-      {
-        name: 'vue',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'vue-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
-  {
-    name: 'react',
     display: 'React',
     color: cyan,
-    variants: [
-      {
-        name: 'react',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'react-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-      {
-        name: 'react-swc',
-        display: 'JavaScript + SWC',
-        color: yellow,
-      },
-      {
-        name: 'react-swc-ts',
-        display: 'TypeScript + SWC',
-        color: blue,
-      },
-    ],
+    variants: [...variants('react'), ...variants('react-swc', ' + SWC')],
   },
-  {
-    name: 'preact',
-    display: 'Preact',
-    color: magenta,
-    variants: [
-      {
-        name: 'preact',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'preact-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
-  {
-    name: 'svelte',
-    display: 'Svelte',
-    color: red,
-    variants: [
-      {
-        name: 'svelte',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'svelte-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
-  {
-    name: 'solid',
-    display: 'Solid',
-    color: red,
-    variants: [
-      {
-        name: 'solid',
-        display: 'JavaScript',
-        color: yellow,
-      },
-      {
-        name: 'solid-ts',
-        display: 'TypeScript',
-        color: blue,
-      },
-    ],
-  },
+  { display: 'Preact', color: magenta, variants: variants('preact') },
+  { display: 'Svelte', color: red, variants: variants('svelte') },
+  { display: 'Solid', color: red, variants: variants('solid') },
 ];
 
 const TEMPLATES = FRAMEWORKS.flatMap((f) => f.variants.map((v) => v.name));
@@ -168,6 +51,7 @@ const defaultTargetDir = 'vite-project';
 async function init() {
   const argTargetDir = formatTargetDir(argv._[0]);
   const argTemplate = argv.template || argv.t;
+  const validTemplate = !!argTemplate && TEMPLATES.includes(argTemplate);
 
   let targetDir = argTargetDir || defaultTargetDir;
   const getProjectName = () =>
@@ -217,36 +101,29 @@ async function init() {
             isValidPackageName(dir) || 'Invalid package.json name',
         },
         {
-          type:
-            argTemplate && TEMPLATES.includes(argTemplate) ? null : 'select',
+          type: validTemplate ? null : 'select',
           name: 'framework',
           message:
-            typeof argTemplate === 'string' && !TEMPLATES.includes(argTemplate)
+            typeof argTemplate === 'string' && !validTemplate
               ? reset(
                   `"${argTemplate}" isn't a valid template. Please choose from below: `,
                 )
               : reset('Select a framework:'),
           initial: 0,
-          choices: FRAMEWORKS.map((framework) => {
-            const frameworkColor = framework.color;
-            return {
-              title: frameworkColor(framework.display || framework.name),
-              value: framework,
-            };
-          }),
+          choices: FRAMEWORKS.map((framework) => ({
+            title: framework.color(framework.display),
+            value: framework,
+          })),
         },
         {
           type: (framework: Framework) => (framework ? 'select' : null),
           name: 'variant',
           message: reset('Select a variant:'),
           choices: (framework: Framework) =>
-            framework.variants.map((variant) => {
-              const variantColor = variant.color;
-              return {
-                title: variantColor(variant.display || variant.name),
-                value: variant.name,
-              };
-            }),
+            framework.variants.map(({ name, display, color }) => ({
+              title: color(display),
+              value: name,
+            })),
         },
       ],
       {

@@ -1,7 +1,7 @@
 import MagicString from 'magic-string';
 import { getProgramImportNodes, staticString } from '../../ast/imports.ts';
 import { createInjector } from '../../modules/injector.ts';
-import { collectNames } from '../../modules/names.ts';
+import { createNameAllocator } from '../../ast/names.ts';
 import { getUpperCaseName } from '../../utils/code.ts';
 import { existFile } from '../../utils/files.ts';
 import { isStyleRequest } from '../shared/requests.ts';
@@ -23,7 +23,7 @@ export const textFactory: PluginFactory = () => ({
           (value.endsWith('?inline') && isStyleRequest(value))),
     );
     if (!candidates.length) return;
-    const injector = createInjector(collectNames(code, ast).identifiers);
+    const injector = createInjector(createNameAllocator(ast));
     const result = new MagicString(code);
     for (const { node, value } of candidates) {
       const resolved = await this.resolve(value, id);

@@ -5,6 +5,58 @@ import { test } from '../support/fixture.ts';
 import { getProgramImportNodes } from '../../src/node/ast/imports.ts';
 import { npmCdn } from '../../src/node/index.ts';
 
+test('main globals skip matching ESM resolvers and Worker grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import { answer } from 'shared';
+      globalThis.read = async () => [answer, (await import('shared')).answer];`,
+  });
+  const script = await project.buildScript({
+    externalGlobals: {
+      shared: { name: 'Shared', url: 'https://example.test/global.js' },
+    },
+    externalImports: {
+      shared: {
+        resource: true,
+        url: {
+          local: false,
+          resolve: () => {
+            throw new Error('Worker-only URL');
+          },
+        },
+      },
+    },
+  });
+  assert.match(script.code, /@require\s+https:\/\/example\.test\/global\.js/);
+  assert.doesNotMatch(script.code, /@resource|GM_getResourceText/);
+  const context = vm.createContext({ Shared: { answer: 7 } });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(await context.read()), [7, 7]);
+});
+
+test('Worker-only imports do not add a matching global to @require', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import W from './worker.js?worker&inline'; globalThis.start = () => new W();`,
+    'worker.js': `import { answer } from 'shared'; self.postMessage(answer);`,
+  });
+  const script = await project.buildScript({
+    externalGlobals: {
+      shared: { name: 'Shared', url: 'https://example.test/global.js' },
+    },
+    externalImports: {
+      shared: { url: 'https://example.test/module.js', resource: true },
+    },
+  });
+  assert.doesNotMatch(script.code, /@require|global\.js/);
+  assert.match(
+    script.code,
+    /@resource\s+import:shared\s+https:\/\/example\.test\/module\.js/,
+  );
+});
+
 test.for([undefined, 'none', [], ['GM_getResourceText']] as const)(
   'resource imports declare permissions and validate explicit grants: %j',
   async (grant, { project }) => {
@@ -18,10 +70,10 @@ test.for([undefined, 'none', [], ['GM_getResourceText']] as const)(
         grant: grant === undefined || grant === 'none' ? grant : [...grant],
       },
       externalImports: {
-        'fixture-lib': {
+        'fixture-lib': npmCdn.jsdelivr({
           resource: true,
-          url: npmCdn.jsdelivr({ path: 'dist/browser.js' }),
-        },
+          path: 'dist/browser.js',
+        }),
       },
     };
     if (grant === 'none' || (Array.isArray(grant) && !grant.length)) {
@@ -94,17 +146,24 @@ test.for([false, true, 'terser'] as const)(
       {
         externalImports: {
           'fixture-lib': {
-            url: async (context) => {
-              assert.equal(context.name, 'fixture-lib');
-              assert.equal(context.version, '1.2.3');
-              assert.equal(context.resolveName, 'index.js');
-              calls++;
-              return url;
+            resource: false,
+            url: {
+              local: false,
+              resolve: async (context) => {
+                assert.equal(context.name, 'fixture-lib');
+                assert.equal(context.version, '1.2.3');
+                assert.equal(context.resolveName, 'index.js');
+                calls++;
+                return url;
+              },
             },
           },
           unused: {
-            url: () => {
-              throw new Error('unused resolver');
+            url: {
+              local: false,
+              resolve: () => {
+                throw new Error('unused resolver');
+              },
             },
           },
         },
@@ -137,7 +196,10 @@ test('remote-only imports use the direct wrapper and need no installed package o
   });
   const script = await project.buildScript({
     externalImports: {
-      'not-installed': { url: 'https://example.test/module.js' },
+      'not-installed': {
+        url: 'https://example.test/module.js',
+        resource: false,
+      },
     },
   });
   assert.match(
@@ -161,7 +223,10 @@ test('static-only imports resolve native URLs in an async direct wrapper', async
   });
   const script = await project.buildScript({
     externalImports: {
-      'fixture-lib': { url: () => 'https://example.test/static.js' },
+      'fixture-lib': {
+        url: { local: false, resolve: () => 'https://example.test/static.js' },
+        resource: false,
+      },
     },
   });
   assert.match(script.code, /async function/);
@@ -183,7 +248,11 @@ test('URL resolver results must be absolute HTTP(S) URLs', async ({
   });
   await assert.rejects(
     project.buildScript({
-      externalImports: { 'fixture-lib': { url: () => './relative.js' } },
+      externalImports: {
+        'fixture-lib': {
+          url: { local: false, resolve: () => './relative.js' },
+        },
+      },
     }),
     /absolute HTTP\(S\) URLs/,
   );

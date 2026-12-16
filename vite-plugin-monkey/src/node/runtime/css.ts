@@ -1,21 +1,15 @@
 import { parseSync } from 'vite';
-import type { GmAddStyleType } from '../../client/types/addStyle.ts';
 import type { CssInject } from '../config/types.ts';
-import { getSafeIdentifier } from '../utils/code.ts';
+import { createNameAllocator } from '../ast/names.ts';
 
-declare const GM_addStyle: GmAddStyleType | undefined;
 export const cssModuleId = 'virtual:monkey-css';
+export const cssResourceModuleId = 'virtual:monkey-css-resource';
 
-const defaultCssInject = (css: string) => {
-  if (typeof GM_addStyle === 'function') {
-    GM_addStyle(css);
-  } else {
-    // see #262
-    (document.head || document.documentElement)
-      .appendChild(document.createElement('style'))
-      .append(css);
-  }
-};
+// The document head may not exist at document-start (see #262).
+const defaultInjection = `typeof GM_addStyle === 'function'
+  ? GM_addStyle(value)
+  : (document.head || document.documentElement).appendChild(document.createElement('style')).append(value)`;
+const defaultCssInject = `value => ${defaultInjection}`;
 
 function parseExpression(source: string) {
   const { program, errors } = parseSync('cssInject.js', `(${source}\n)`, {
@@ -32,7 +26,7 @@ function parseExpression(source: string) {
 }
 
 export function resolveCssInject(inject?: CssInject): string {
-  if (inject === undefined) return defaultCssInject.toString();
+  if (inject === undefined) return defaultCssInject;
   const message =
     '[plugin-monkey] Invalid cssInject: expected a function or a callable JavaScript expression';
   if (typeof inject !== 'function' && typeof inject !== 'string')
@@ -63,48 +57,42 @@ export function resolveCssInject(inject?: CssInject): string {
   return source;
 }
 
-export function cssRuntimeExpression(
-  inject: string,
-  resources?: { shared: ReadonlySet<string>; allShared: boolean },
-) {
-  const loaded = getSafeIdentifier('loaded', inject);
-  const id = getSafeIdentifier('id', inject);
-  const value = getSafeIdentifier('value', inject);
-  const fn = `async (${value}, ${id}) => {
-    if (!${value}) return;
-    if (${id} !== undefined) {
-      if (${loaded}[${id}]) return;
-      ${loaded}[${id}] = 1;
-    }
-    (
-      ${inject}
-    )(${value});
-  }`;
-  let body = `return ${fn};`;
-  if (resources) {
-    const css = getSafeIdentifier('inject', inject);
-    const styles = getSafeIdentifier('styles', inject);
-    const { shared, allShared } = resources;
-    // Only reserve keys when the same loader serves both shared and single-use resources.
-    const keys = allShared
-      ? ''
-      : Array.from(shared, (name) => `, [${JSON.stringify(name)}]: null`).join(
-          '',
-        );
-    body = `const ${css} = ${fn};
-    ${shared.size ? `const ${styles} = { __proto__: null${keys} };` : ''}
-    ${css}.resource = (read, name) => {
-      ${shared.size ? `if (${styles}[name] != null) return ${styles}[name];` : ''}
-      const text = read(name);
-      ${shared.size ? `${allShared ? '' : `if (name in ${styles}) `}${styles}[name] = text;` : ''}
-      ${css}(text);
-      return text;
-    };
-    return ${css};`;
-  }
-  return `(() => {
-  'use strict';
-  const ${loaded} = [];
-  ${body}
-})()`;
+export interface CssRuntimeOptions {
+  inject: string;
+  calls?: { local: boolean; ids: boolean; resources: boolean; shared: boolean };
+  extracted: boolean;
+}
+
+export function cssRuntime({ inject, calls, extracted }: CssRuntimeOptions) {
+  const names = createNameAllocator();
+  const custom = inject !== defaultCssInject;
+  if (custom) names.reserveExpressions([inject]);
+  const loaded = names.allocate('loaded');
+  const id = names.allocate('id');
+  const value = names.allocate('value');
+  const css = names.allocate('css');
+  const ids = calls?.ids;
+  const shared = calls?.shared;
+  const cache = ids || shared ? `const ${loaded} = {};` : '';
+  const action = custom ? `(${inject}\n)(${value})` : defaultInjection;
+  // Preserve the void result even if a custom injector returns a value.
+  const fn = ids
+    ? `async (${value}, ${id}) => {
+        if (!${value} || ${loaded}[${id}]) return;
+        if (${id} !== undefined) ${loaded}[${id}] = 1;
+        ${action};
+      }`
+    : `async ${value} => void (${value} && (${action}))`;
+  if (!calls?.resources) return { declarations: cache, css: fn };
+
+  // Return the CSS text synchronously, and cache it before invoking user code.
+  const cached = `${loaded}[key]`;
+  const read = 'GM_getResourceText(name)';
+  return {
+    declarations: `${cache}\nconst ${css} = ${fn};`,
+    css: calls.local || extracted ? css : undefined,
+    cssResource: shared
+      ? `(name, key = ':' + name) => ${cached} ?? (${css}(${cached} = ${read}), ${cached})`
+      : `(name, text = ${read}) => (${css}(text), text)`,
+  };
 }

@@ -1,5 +1,11 @@
-import type { DependencyUrl, DependencyUrlResolver } from './config/types.ts';
+import type {
+  CdnLink,
+  DependencyUrl,
+  ImportDependency,
+  ResourceLoader,
+} from './config/types.ts';
 import { assertKnownKeys } from './config/validate.ts';
+import { scriptDataUrl } from './script-data-url.ts';
 
 export interface NpmCdnOptions {
   /**
@@ -7,25 +13,62 @@ export interface NpmCdnOptions {
    * defaults to Vite resolution at build time.
    */
   path?: string;
+  /** Global binding for externalGlobals, or resource name for externalResources. */
+  name?: string;
+  /** JavaScript to run immediately before this externalGlobals script. */
+  before?: string;
+  /** JavaScript to run immediately after this externalGlobals script. */
+  after?: string;
+  /** Cache policy for externalImports. */
+  resource?: ImportDependency['resource'];
+  /** File loader for externalResources. */
+  loader?: ResourceLoader;
 }
 
-// Keep helper metadata on the callback, which survives config cloning.
-const cdnPaths = new WeakMap<DependencyUrlResolver, string>();
-export const getNpmCdnPath = (url: DependencyUrl) =>
-  typeof url === 'function' ? cdnPaths.get(url) : undefined;
+type NpmCdnUrl<T> = T extends { before: string } | { after: string }
+  ? DependencyUrl[]
+  : Extract<keyof T, 'before' | 'after'> extends never
+    ? CdnLink
+    : CdnLink | DependencyUrl[];
 
-function createNpmCdn(baseUrl: (name: string, version: string) => string) {
-  function helper(options: NpmCdnOptions = {}): DependencyUrlResolver {
-    assertKnownKeys(options, ['path'], 'npmCdn');
-    const { path } = options;
+function createNpmCdn(
+  baseUrl: (name: string, version: string) => string,
+  defaults: Pick<CdnLink, 'local'> = {},
+) {
+  function helper(): { url: CdnLink };
+  function helper<T extends NpmCdnOptions>(
+    options: T,
+  ): Omit<T, 'path' | 'before' | 'after'> & { url: NpmCdnUrl<T> };
+  function helper(options: NpmCdnOptions = {}) {
+    assertKnownKeys(
+      options,
+      ['path', 'name', 'before', 'after', 'resource', 'loader'],
+      'npmCdn',
+    );
+    const { path, before, after, ...dependency } = options;
     if (path !== undefined && typeof path !== 'string')
       throw new Error(
         '[plugin-monkey] npmCdn.path must be a package-relative file path',
       );
-    const url: DependencyUrlResolver = ({ name, version, resolveName }) =>
-      `${baseUrl(name, version)}/${path ?? resolveName}`;
-    if (path !== undefined) cdnPaths.set(url, path);
-    return url;
+    for (const key of ['before', 'after'] as const)
+      if (options[key] !== undefined && typeof options[key] !== 'string')
+        throw new Error(
+          `[plugin-monkey] npmCdn.${key} must be a JavaScript string`,
+        );
+    const url: CdnLink = {
+      path,
+      ...defaults,
+      resolve({ name, version, resolveName }) {
+        const file = (this ?? options).path ?? resolveName;
+        return `${baseUrl(name, version)}/${file}`;
+      },
+    };
+    if (before === undefined && after === undefined)
+      return { ...dependency, url };
+    const urls: DependencyUrl[] = [url];
+    if (before !== undefined) urls.unshift(scriptDataUrl(before));
+    if (after !== undefined) urls.push(scriptDataUrl(after));
+    return { ...dependency, url: urls };
   }
   return helper;
 }
@@ -43,6 +86,7 @@ export const npmCdn = {
   cdnjs: createNpmCdn(
     (name, version) =>
       `https://cdnjs.cloudflare.com/ajax/libs/${name}/${version}`,
+    { local: false },
   ),
   npmmirror: createNpmCdn(
     (name, version) =>

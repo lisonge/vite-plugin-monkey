@@ -147,13 +147,37 @@ Keep local imports during development and load large dependencies from a CDN in 
 | A browser-ready ES module | [`externalImports`](#external-imports) | Native `import` with optional `@resource` caching |
 | Stylesheets, JSON, text or binary assets | [`externalResources`](#external-resources) | `@resource` |
 
-Choose one method per import specifier. Pass a URL to `url`, use `npmCdn` to generate one from the installed package version, or supply a custom `({ name, version, importName, resolveName }) => string | Promise<string>` function.
+You can list the same import specifier in both `externalGlobals` and `externalImports`. During builds, the main script prefers `externalGlobals` and Workers use `externalImports`. This applies to both static and dynamic imports. Specifiers in `externalResources` must be distinct from those in either option.
+
+Helpers such as `npmCdn.jsdelivr()` return a complete dependency configuration. Assign the result directly to the import specifier without wrapping it in `{ url: … }`. Use `path` to select a file in the package or omit it to use the entry resolved by Vite.
+
+- For `externalGlobals`, specify the global binding with `name`, as in `npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' })`.
+- For `externalImports`, control caching with `resource`, as in `npmCdn.unpkg({ resource: false })`.
+- For `externalResources`, set the resource name and loader with `npmCdn.jsdelivr({ name: 'theme', loader: 'css' })`.
+
+For manual configuration, `url` accepts a string or a `CdnLink` object. In `externalGlobals`, `url` also accepts an array. Use `npmCdn.jsdelivr({ path }).url` for an individual link in the array.
+
+For a custom CDN, use the following `vueLink` in `{ url: vueLink }`. The `resolve` function receives `{ name, version, importName, resolveName }` and returns a string or a `Promise<string>`. The plugin passes the explicit `path` or the package entry resolved by Vite as `resolveName`.
+
+```ts
+import type { CdnLink } from 'vite-plugin-monkey';
+
+const vueLink: CdnLink = {
+  path: 'dist/vue.esm-browser.prod.js',
+  resolve: ({ name, version, resolveName }) =>
+    `https://cdn.example.com/${name}@${version}/${resolveName}`,
+};
+```
+
+`local` defaults to `true`. Set `local: false` if the CDN file differs in path or content from the installed npm package file. Of the built-in helpers, only `npmCdn.cdnjs()` sets this option. To resolve a URL manually, use `npmCdn.jsdelivr().url.resolve(context)`.
 
 ### externalGlobals {#cdn}
 
 With Vue loaded via `@require`, `import { version } from 'vue'` reads `Vue.version`. URL arrays load in order.
 
 `name` accepts a global variable name such as `Vue` or a dotted path such as `window.Vue`. Other JavaScript expressions are unsupported.
+
+In `externalGlobals`, the `npmCdn` helpers accept JavaScript source strings in `before` and `after`. The plugin converts them to data URLs and emits the `@require` entries in order, starting with `before`, then the CDN script, then `after`. Both options are independent. Unused dependencies omit both scripts. See [Mixing IIFE and UMD scripts](./notes#mixed-iife-and-umd-at-require).
 
 ```sh
 pnpm add vue
@@ -166,10 +190,7 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
-    vue: {
-      name: 'Vue',
-      url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-    },
+    vue: npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' }),
   },
 });
 ```
@@ -185,7 +206,9 @@ If Element Plus cannot find Vue, see [Mixing IIFE and UMD scripts](./notes#mixed
 
 ### externalImports {#external-imports}
 
-To load Vue on demand, replace `externalGlobals.vue` with `externalImports` and call `import('vue')` where needed. Set `resource: true` to cache self-contained ESM via `@resource`.
+Rolldown bundles local JavaScript into one chunk for the main script and one per Worker. A static import of an external module can load at startup even when it appears inside a local module loaded with `import()`. To defer the request, call `import()` on the external module itself.
+
+To load Vue on demand in the main script, remove `externalGlobals.vue`, use the configuration below and call `import('vue')` where needed. If you keep `externalGlobals.vue` from the previous example, both the main script and Workers can use `import { version } from 'vue'`, and only Workers load the ESM file below.
 
 ```ts
 // vite.config.ts
@@ -194,10 +217,20 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalImports: {
-    vue: { url: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }) },
+    vue: npmCdn.jsdelivr({ path: 'dist/vue.esm-browser.prod.js' }),
   },
 });
 ```
+
+`resource` controls whether the script caches the module through `@resource`.
+
+- `'auto'` (the default) inspects the module at build time. The plugin keeps the original URL if the module contains static imports, dynamic imports (including `import(variable)`), re-exports from other modules or `import.meta`. It caches other modules when permissions allow.
+- `false` skips inspection and imports the original URL directly. Use this to avoid build-time CDN requests.
+- `true` forces caching without inspection. Use this for modules you know can run independently from a Blob URL.
+
+Caching requires `GM_getResourceText`. If you omit `userscript.grant`, the plugin adds this permission as needed. In automatic mode, `grant: 'none'` or a grant array without this permission skips inspection and uses the original URL. A grant callback receives the proposed permissions after inspection. If it removes this permission, automatic imports also revert to the original URL. The build still fails if `resource: true` or another resource requires the missing permission.
+
+Automatic inspection only runs for imports retained in the build. The main script and Workers share the result for each URL. For CDN links with `local: true`, the plugin reads the matching file in the installed npm package first and fetches the CDN URL only if the file is missing. Fixed URLs and links with `local: false` use `fetch` directly. If reading, fetching or parsing fails, the plugin warns and keeps the original URL. Cached modules still use the CDN URL in `@resource`.
 
 ### externalResources {#external-resources}
 
@@ -224,7 +257,7 @@ import monkey, { npmCdn } from 'vite-plugin-monkey';
 monkey({
   entry: 'src/main.ts',
   externalResources: {
-    'element-plus/dist/index.css': { url: npmCdn.unpkg() },
+    'element-plus/dist/index.css': npmCdn.unpkg(),
   },
 });
 ```
@@ -265,7 +298,7 @@ You can use `externalResources` and `assetPublicPath` together. For example, loa
 | --- | --- |
 | Use an existing font URL for `import font from './font.woff2?url'` | [`externalResources`](#external-resources) with the key `./font.woff2?url` |
 | Publish a font referenced by `url('./font.woff2')` in local CSS or by `new URL('./font.woff2', import.meta.url)` | `assetPublicPath` |
-| Publish a worker, its JS chunks and the assets it references | `assetPublicPath` |
+| Publish a worker and the assets it references | `assetPublicPath` |
 
 Local JS modules loaded on the main thread with `import('./lazy.ts')` stay in `.user.js`. The `?inline` and `?raw` queries keep their usual behavior. With `?worker&inline`, the worker code stays inline, but its assets can still be emitted separately.
 
@@ -278,6 +311,18 @@ monkey({
 ```
 
 For this configuration, attach the script and assets from `dist` to the GitHub release tagged `v1.0.0`. Keep the filenames intact. If you set [`userscript.grant`](#grants) explicitly, include `GM_getResourceURL` to read these resources.
+
+All workers run as native module workers. When you create one, the main thread reads its external entry and cached ES modules with `GM_getResourceText`, and its external assets with `GM_getResourceURL`. If you set `userscript.grant` manually, include the APIs your worker needs.
+
+The userscript caches worker entry and dependency Blob URLs for the lifetime of the page. Each worker instance has its own module state. Before creating the worker entry Blob, the main thread replaces placeholders for assets and cached modules with their Blob URLs. This covers static imports, re-exports and dynamic imports.
+
+If a placeholder conflicts with a string in a worker, the plugin appends the same suffix (such as `:0`) to all automatically generated resource names in the build. The `@resource` declarations and GM calls use these names. Published URLs and names you specify in `userscript.resource` or `externalResources.name` stay unchanged.
+
+For modules cached through `@resource` in `externalImports`, even a dynamic import reads the GM cache when the worker is created. A missing resource can cause `new Worker()` to throw immediately. A module used only by `import()` still runs on first import.
+
+The plugin requests static assets with `GM_getResourceURL(name, false)`. For data URLs, it sets the MIME type inferred at build time. It reuses Blob URLs unchanged. Streaming WASM requires the manager-provided Blob to have the MIME type `application/wasm`.
+
+Native workers can receive messages during top-level `await`. If the worker sets up its message handler after asynchronous initialization, wait for a ready signal from the worker before sending the first request.
 
 Keep the same `?worker` import when publishing a worker separately.
 

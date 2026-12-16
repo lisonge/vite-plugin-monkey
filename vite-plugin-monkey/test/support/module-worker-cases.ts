@@ -1,9 +1,5 @@
 import { test as base, expect } from './browser.ts';
-import {
-  buildModuleWorker,
-  createWorkerLab,
-  type WorkerTransport,
-} from './module-worker.ts';
+import { createWorkerLab, type WorkerTransport } from './module-worker.ts';
 
 const settle = (promise: Promise<unknown>) =>
   promise.then(
@@ -16,14 +12,14 @@ export function registerModuleWorkerTests(mode: WorkerTransport) {
     workerLab: Awaited<ReturnType<typeof createWorkerLab>>;
   }>({
     workerLab: async (
-      { project, page, host, diagnostics, disposables },
+      { project, page, diagnostics, disposables, userscript },
       use,
     ) => {
-      void host;
-      const source = await buildModuleWorker(project, mode);
-      project.artifacts.set('module-worker.js', source);
       await use(
-        await createWorkerLab({ page, diagnostics, disposables }, source),
+        await createWorkerLab(
+          { project, page, diagnostics, disposables, userscript },
+          mode,
+        ),
       );
     },
   });
@@ -51,7 +47,7 @@ export function registerModuleWorkerTests(mode: WorkerTransport) {
       ).toEqual([]);
     });
 
-    test('links a preserved cross-module cycle in both directions', async ({
+    test('handles a bundled cycle in both directions', async ({
       workerLab,
     }) => {
       const worker = await workerLab.create();

@@ -5,18 +5,18 @@ import type { MonkeyContext } from '../config/context.ts';
 import { createAssetMarker, rewriteAssetMarkers } from './markers.ts';
 import { registerBuildResource } from './resources.ts';
 import { createInjector, type Injector } from '../modules/injector.ts';
-import { collectNames } from '../modules/names.ts';
+import { createNameAllocator } from '../ast/names.ts';
 
 const marker = createAssetMarker('asset');
 export const assetMarker = marker.encode;
+export const hasAssetMarker = marker.contains;
 export const assetModuleId = 'virtual:monkey-assets';
-export const assetRuntimeExpression = `(name, mime) =>
-  GM_getResourceURL(name).replace(/^data:application;base64,/, 'data:' + mime + ';base64,')`;
 
 export function registerAssetResource(
   name: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
+  grant: 'GM_getResourceURL' | 'GM_getResourceText' = 'GM_getResourceURL',
 ): string {
   if (/\s/.test(name))
     throw new Error(
@@ -29,19 +29,18 @@ export function registerAssetResource(
     context.config.assetPublicPath,
   ).href;
   const resourceName = 'asset:' + name;
-  registerBuildResource(context, {
+  return registerBuildResource(context, {
     name: resourceName,
     url,
-    grant: 'GM_getResourceURL',
+    grant,
   });
-  return resourceName;
 }
 
 function resourceExpression(
   name: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
-  injector: Injector,
+  getAssetUrl: () => string,
 ) {
   const mime = lookup(name) ?? 'application/octet-stream';
   if (!context.config.assetPublicPath) {
@@ -53,7 +52,7 @@ function resourceExpression(
     );
   }
   const resourceName = registerAssetResource(name, context, bundle);
-  const getUrl = injector.use(assetModuleId, 'getAssetUrl');
+  const getUrl = getAssetUrl();
   return `${getUrl}(${JSON.stringify(resourceName)}, ${JSON.stringify(mime)})`;
 }
 
@@ -62,10 +61,10 @@ export const assetStringExpression = (
   value: string,
   context: MonkeyContext,
   bundle: Rolldown.OutputBundle,
-  injector: Injector,
+  getAssetUrl: () => string,
 ): string =>
   marker.expression(value, (name) =>
-    resourceExpression(name, context, bundle, injector),
+    resourceExpression(name, context, bundle, getAssetUrl),
   );
 
 export const replaceAssetMarkers = (
@@ -75,10 +74,11 @@ export const replaceAssetMarkers = (
   bundle: Rolldown.OutputBundle,
 ) => {
   let injector: Injector | undefined;
-  const resolve = (name: string) => {
-    injector ??= createInjector(collectNames(code, ast).identifiers);
-    return resourceExpression(name, context, bundle, injector);
-  };
+  const resolve = (name: string) =>
+    resourceExpression(name, context, bundle, () => {
+      injector ??= createInjector(createNameAllocator(ast));
+      return injector.use(assetModuleId, 'getAssetUrl');
+    });
   const result = rewriteAssetMarkers(ast, code, {
     marker,
     resolve,

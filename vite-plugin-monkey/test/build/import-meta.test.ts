@@ -3,17 +3,17 @@ import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
 test.for(
-  ['main', 'split'].flatMap((mode) =>
+  [false, true].flatMap((minify) =>
     [
       'import.meta.url',
       'import.meta["url"]',
       'import.meta',
       'new URL(globalThis.assetPath, import.meta.url)',
-    ].map((expression) => ({ mode, expression })),
+    ].map((expression) => ({ minify, expression })),
   ),
 )(
   'reports unresolved module metadata instead of inventing a URL: %j',
-  async ({ mode, expression }, { project }) => {
+  async ({ minify, expression }, { project }) => {
     await project.write({
       'main.js': `import './effect.js'; console.log(${expression});`,
       'effect.js': `console.log('effect');`,
@@ -23,9 +23,7 @@ test.for(
         {},
         {
           build: {
-            rolldownOptions: {
-              output: mode === 'split' ? { preserveModules: true } : {},
-            },
+            minify,
           },
         },
       ),
@@ -35,12 +33,12 @@ test.for(
 );
 
 test.for(
-  [false, true].flatMap((split) =>
-    [false, true].map((resource) => ({ split, resource })),
+  [false, true].flatMap((minify) =>
+    [false, true].map((resource) => ({ minify, resource })),
   ),
 )(
   'resolved assets need no module URL, and environment flags still work: %j',
-  async ({ split, resource }, { project }) => {
+  async ({ minify, resource }, { project }) => {
     await project.write({
       'main.js': `import './effect.js';
         globalThis.direct = new URL('data:text/plain,answer', import.meta.url).href;
@@ -55,7 +53,7 @@ test.for(
       },
       {
         build: {
-          rolldownOptions: { output: split ? { preserveModules: true } : {} },
+          minify,
         },
       },
     );
@@ -63,7 +61,8 @@ test.for(
       script.code,
       /vite-plugin-monkey\.invalid|provenance|import\.meta/,
     );
-    if (!split) assert.doesNotMatch(script.code, /Missing module registration/);
+    if (!minify)
+      assert.doesNotMatch(script.code, /Missing module registration/);
     const context = vm.createContext({
       URL,
       console: { log() {} },

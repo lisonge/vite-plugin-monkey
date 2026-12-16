@@ -17,7 +17,7 @@ Run from the repository root:
 | `pnpm test:browser`           | Development and production browser suites              |
 | `pnpm test:browser:dev`       | Development browser suite                              |
 | `pnpm test:browser:build`     | Production browser suite                               |
-| `pnpm test:browser:contracts` | Optional eager-registration module contracts           |
+| `pnpm test:browser:contracts` | Optional inline Worker module contracts                |
 
 Install the browser once with `pnpm exec playwright install chromium`. An
 installed Edge can be selected by setting `PLAYWRIGHT_CHANNEL=msedge`.
@@ -52,19 +52,12 @@ checks that `global.d.ts` exposes bare names without declaring `$` or extending 
 Vitest projects use forked workers with file isolation. Build tests run with
 `NODE_ENV=production`; serve tests run with `NODE_ENV=development`.
 `build/execution.test.ts` checks synchronous startup and thrown errors before
-the next microtask in both single-chunk and static multi-chunk output, top-level
-await boundaries, cyclic bindings, deferred dynamic imports, CSS injection and
-Terser options. The static async dependency case preserves chunk boundaries to
-distinguish runtime scheduling from upstream module flattening.
-`build/module-evaluation.test.ts` compares the same emitted chunks in native
-Node ESM, inline registration and an asynchronous Worker-style loader. It checks
-shared TLA dependencies, independent branches, cycles and cached success/failure.
-Two expected-failure cases record the missing whole-cycle completion behavior
-for external importers of asynchronous cycle members.
+the next microtask, top-level await boundaries, cycles, deferred local module
+execution, CSS injection, rejection of extra JS entries and Terser options.
 `build/import-meta.test.ts` checks build-resolvable asset URLs and rejects
-remaining module metadata in main scripts and Workers.
-`build/global-wrapper.test.ts` runs the same live-read, default/namespace,
-frozen-value and call/tag contracts through direct wrappers and module registries,
+remaining module metadata in main scripts.
+`build/global-wrapper.test.ts` runs the live-read, default/namespace,
+frozen-value and call/tag contracts with and without local dynamic imports,
 with compression disabled and with Oxc/Terser compression. It also checks the
 direct wrapper's top-level await and unused side-effect import behavior.
 `pnpm test:browser` starts two separate Playwright Test processes with those same
@@ -112,12 +105,12 @@ For example, open the production report with:
 pnpm exec playwright show-report playwright-report/build
 ```
 
-## Production Workers and module registry
+## Production Workers
 
 `build/workers.test.ts` checks the real Vite pipeline, resource metadata, custom
 output paths, publicDir assets, permission errors and watch rebuild cleanup.
 It also checks native inline source preservation, unresolved-import rejection,
-and watch transitions between native and adapted inline Workers.
+and watch transitions when an inline Worker adds or removes assets.
 The production browser suite executes emitted userscripts with an in-memory
 userscript manager. It covers inline/resource modes with `?worker`,
 `?worker&inline`, and the static `new Worker(new URL(...))` syntax. The manager
@@ -125,41 +118,21 @@ returns data URLs and Blob URLs from actual build output.
 
 `browser/build/worker-inline.spec.ts` exercises native inline Workers with
 embedded WASM/SVG, top-level await, module URLs and minification. Shared-entry
-tests verify that native inline and adapted resource instances coexist in either
-import order.
+tests verify that inline and external entries coexist in either import order.
+`browser/build/worker-direct.spec.ts` verifies that plain Workers and Workers
+with cached imports both run their own entry module directly.
 
-Runtime assertions cover startup chunk reads, deferred execution, namespace caching,
-cycles/live bindings/top-level await, multiple instances, SVG/binary/WASM
-resources, MIME types, startup message queues, immediate transfer detachment and
-missing-resource errors. The private resource channel is checked separately
-from application messages.
+Runtime assertions cover synchronous GM reads, deferred evaluation, namespace
+caching, cycles, live bindings, top-level await, independent instances,
+SVG/binary/WASM resources, MIME types, transfer detachment and startup errors.
+`unit/worker-runtime.test.ts` checks URL reuse, placeholder replacement, byte preservation
+and retries after the browser rejects a Worker constructor.
 
-After entry initialization, an adapted Worker waits for the parent's readiness
-acknowledgment before replaying queued application messages.
-`unit/worker-runtime.test.ts` holds that acknowledgment to verify message order.
-Browser tests gate entry initialization explicitly, then verify that a queued
-application error leaves the instance, dynamic imports and resource reads usable.
-Initialization failures still terminate the Worker, close its message ports,
-abort resource reads and release the bootstrap Blob URL.
-
-The default production suite also runs isolated module-registry `blob-chunks` semantic
-tests. `support/module-worker.ts` builds ESM fixtures with Vite's `preserveModules`
-option, converts them with the production compiler and executes them in Classic Workers.
-It preserves module boundaries so
-the assertions exercise actual cycles, live bindings, dynamic import caching,
-top-level await ordering/rejection and instance isolation. Message-driven gates
-control asynchronous execution.
-
-The production harness and prototypes share request/event bookkeeping from
-`fixtures/shared/worker-requests.ts`. Their Worker construction and behavior
-assertions remain separate from each other and from the plugin's runtime bridge.
-
-`pnpm test:browser:contracts` runs the alternative `registry` transport, which
-registers all module factories in one Worker script. It is not
-part of the default regression run. Both prototype transports use stable module
-IDs and embed all module bytes in the initial payload; only the production
-resource tests exercise retrieval through GM resources. The prototypes do not
-establish correctness for every cyclic graph containing top-level await.
+The default production suite runs the module fixtures through `?worker`.
+`pnpm test:browser:contracts` runs the same tests through `?worker&inline`.
+Both use the production plugin and check cycles, live bindings, dynamic import
+caching, top-level await ordering and rejection, and instance isolation.
+Message-driven gates control asynchronous execution.
 
 ## Manual examples and template checks
 

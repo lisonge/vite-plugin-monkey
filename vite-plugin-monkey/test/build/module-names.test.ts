@@ -2,6 +2,53 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 
+test('dynamic resource imports avoid escaped parameters and reuse bindings', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `globalThis.read = async (\\u0064ataFile, dataFile1) => {
+      const a = await import('data-file');
+      const b = await import('data-file');
+      const c = await import('class');
+      return [a === b, a.default, c.default, \\u0064ataFile, dataFile1];
+    };`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      'data-file': { loader: 'raw', url: 'https://example.test/data' },
+      class: { loader: 'raw', url: 'https://example.test/class' },
+    },
+  });
+  const context = vm.createContext({
+    GM_getResourceText: (name: string) => name,
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(await context.read(1, 2)), [
+    true,
+    'resource:data-file',
+    'resource:class',
+    1,
+    2,
+  ]);
+});
+
+test('CSS injection leaves escaped global references unshadowed', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': "import './style.css';",
+    'style.css': '.panel { color: red }',
+  });
+  const script = await project.buildScript({
+    cssInject:
+      'css => globalThis.result = [\\u0076alue, \\u0069d, \\u006coaded, css]',
+  });
+  const context = vm.createContext({ value: 1, id: 2, loaded: 3 });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(context.result).slice(0, 3), [1, 2, 3]);
+  assert.match(context.result[3], /\.panel/);
+});
+
 test('dynamic client imports keep a user-supplied virtual:client binding distinct', async ({
   project,
 }) => {
@@ -17,9 +64,8 @@ test('dynamic client imports keep a user-supplied virtual:client binding distinc
       },
     },
   });
-  assert.match(script.code, /\.set\("virtual:client",/);
-  assert.match(script.code, /register\d*\("virtual:client1",/);
   const context = vm.createContext({
+    window: {},
     Library: { value: 2 },
     GM_getValue: () => 40,
   });
@@ -27,7 +73,7 @@ test('dynamic client imports keep a user-supplied virtual:client binding distinc
   assert.equal(await context.read(), 42);
 });
 
-test('CSS, Worker and native global aliases work alongside ordinary chunks', async ({
+test('CSS, Worker and native global aliases work inside lazy modules', async ({
   project,
 }) => {
   await project.write({
@@ -43,10 +89,6 @@ test('CSS, Worker and native global aliases work alongside ordinary chunks', asy
   const script = await project.buildScript({
     nativeGlobals: { names: ['XMLHttpRequest'] },
   });
-  assert.match(script.code, /"virtual:css-entry"/);
-  assert.match(script.code, /"virtual:css"/);
-  assert.match(script.code, /"virtual:workers"/);
-  assert.match(script.code, /"virtual:native-globals"/);
   assert.doesNotMatch(script.code, /virtual:monkey-|virtual_monkey_/);
   const styles: string[] = [];
   const context = vm.createContext({
@@ -60,13 +102,9 @@ test('CSS, Worker and native global aliases work alongside ordinary chunks', asy
   assert.equal(typeof panel.start, 'function');
 });
 
-test.for(
-  [false, true].flatMap((split) =>
-    ([false, true, 'terser'] as const).map((minify) => ({ split, minify })),
-  ),
-)(
-  'generated names preserve user declarations and global reads: %j',
-  async ({ split, minify }, { project }) => {
+test.for([false, true, 'terser'] as const)(
+  'generated names preserve user declarations and global reads: minify=%s',
+  async (minify, { project }) => {
     if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'main.js': `import { value } from './value.js'; import { answer } from 'lib';
@@ -92,7 +130,6 @@ test.for(
       {
         build: {
           minify,
-          rolldownOptions: { output: split ? { preserveModules: true } : {} },
         },
       },
     );

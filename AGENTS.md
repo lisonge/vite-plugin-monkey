@@ -1,5 +1,9 @@
 # 项目约定
 
+## 临时文件
+
+- 临时文件统一存放在仓库根目录的 `.temp/` 下，包括临时脚本、验证用例、示例构建产物和测试日志。
+
 ## vite-plugin-monkey 的 TypeScript 导入
 
 - `vite-plugin-monkey` 包内引用本地 TypeScript 模块时，必须使用显式 `.ts` 后缀，包括 `import`、`import type`、`export ... from` 和动态 `import()`。

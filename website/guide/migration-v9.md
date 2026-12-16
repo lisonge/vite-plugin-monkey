@@ -49,10 +49,7 @@ export default defineConfig({
       scriptFile: 'example.user.js',
       metaFile: true,
       externalGlobals: {
-        vue: {
-          name: 'Vue',
-          url: npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-        },
+        vue: npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' }),
       },
     }),
   ],
@@ -66,7 +63,7 @@ export default defineConfig({
 | `MonkeyOption` | `MonkeyOptions` |
 | `util.dataUrl(code, ...args)` | `scriptDataUrl(code, ...args)` |
 | `util.unimportPreset`, `util.unimportPresets.*` | `gmAutoImportPreset()` |
-| `cdn.jsdelivr(name, path)` | `{ name, url: npmCdn.jsdelivr({ path }) }` |
+| `cdn.jsdelivr(name, path)` | `npmCdn.jsdelivr({ name, path })` |
 | `monkeyWindow` | `userWindow` |
 | `MonkeyWindow` | `UserWindow` |
 

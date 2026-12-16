@@ -11,6 +11,79 @@ const source = `export let count = 0;
   export const moduleUrl = import.meta.url;`;
 const cachedResources = { [url]: source };
 
+test('shared helpers keep a single entry scope and independent main and Worker caches', async ({
+  project,
+  page,
+  userscript,
+  diagnostics,
+}) => {
+  await project.write({
+    'main.js': `import first from 'first';
+      import second from 'second';
+      import W from './worker.js?worker&inline';
+      import * as cached from 'cached';
+      cached.increment();
+      globalThis.check = async (_rt) => {
+        const again = await import('cached');
+        const worker = new W();
+        const result = await new Promise((resolve, reject) => {
+          worker.onmessage = ({ data }) => resolve(data);
+          worker.onerror = reject;
+        });
+        worker.terminate();
+        return [first, second, _rt, again === cached, cached.count, result];
+      };`,
+    'worker.js': `import { count, answer } from 'cached'; self.postMessage([count, answer]);`,
+  });
+  const result = await project.build({
+    build: { minify: false },
+    plugins: [
+      monkey({
+        entry: 'main.js',
+        nativeGlobals: { names: ['URL', 'Blob'] },
+        externalGlobals: {
+          first: { name: 'blobUrl', url: 'https://example.test/first.js' },
+          second: { name: 'namespace', url: 'https://example.test/second.js' },
+        },
+        externalImports: { cached: { url, resource: true } },
+      }),
+    ],
+  });
+  const script = userScript(result);
+  expect(script.code.match(/URL\.createObjectURL\(/g)).toHaveLength(1);
+  expect(script.code).not.toMatch(/Reflect\.ownKeys|return \(async function/);
+  expect(script.code).toMatch(/const blobUrl1 = /);
+  expect(script.code).toMatch(/\(async function\(_rt1, first\d*, second\d*\)/);
+  expect(script.code).toContain('_rt1.worker(');
+  expect(script.code).toContain('_rt1.import(');
+  expect(script.code).toMatch(
+    /worker: \(\{ id, code, dependencies = \[\] \}, options\) =>/,
+  );
+  expect(script.code).toMatch(
+    /import: \(name\) => imports\[name\] \?\?= Promise\.resolve\(\)/,
+  );
+  expect(script.code).not.toMatch(/\.globals\b|\.native\b|iframe|new Map\(/);
+  expect(script.code).toMatch(/_rt1\.default\(first\d*\)/);
+  await page.evaluate(() => {
+    Object.assign(globalThis, { blobUrl: 'first', namespace: 'second' });
+  });
+  const manager = await userscript.runBuilt(script, buildOutput(result), {
+    cachedResources,
+  });
+  await expect.poll(() => page.evaluate('typeof check')).toBe('function');
+  for (let i = 0; i < 2; i++)
+    expect(await page.evaluate("check('user')")).toEqual([
+      'first',
+      'second',
+      'user',
+      true,
+      1,
+      [0, 42],
+    ]);
+  expect(await manager.calls()).toEqual(['import:cached', 'import:cached']);
+  expect(diagnostics.errors).toEqual([]);
+});
+
 test('resource import names retain scoped subpaths and distinguish aliases of one URL', async ({
   project,
   page,
@@ -122,15 +195,19 @@ for (const mode of ['dynamic', 'static', 'lazy-static'] as const)
       );
       expect(script.code.match(/^\/\/ @resource\s/gm)).toHaveLength(1);
       expect(script.code).not.toContain('virtual:monkey-import:');
+      if (!minify)
+        expect(script.code).toMatch(/\n\((?:async )?function\(_rt\)/);
       expect(script.code).toMatch(/@grant\s+GM_getResourceText/);
       const manager = await userscript.runBuilt(script, [script], {
         cachedResources,
       });
-      if (mode !== 'static') {
-        expect(await manager.calls()).toEqual([]);
-        if (mode === 'lazy-static') await page.evaluate('load()');
+      if (mode === 'lazy-static') {
+        await expect.poll(() => page.evaluate('typeof load')).toBe('function');
+        expect(await manager.calls()).toEqual(['import:cached']);
+        await page.evaluate('load()');
       }
       if (mode === 'dynamic') {
+        expect(await manager.calls()).toEqual([]);
         expect(
           await page.evaluate(
             `(async () => {const [a,b] = await Promise.all([load(), load()]); a.increment(); return {same:a===b,count:b.count,answer:b.answer,label:b.default};})()`,
@@ -186,7 +263,7 @@ for (const missingResource of [false, true]) {
 for (const query of ['?worker', '?worker&inline'])
   for (const publicAssets of [false, true])
     for (const minify of [false, true, 'terser'] as const) {
-      test(`Worker resource ESM uses the private resource bridge: ${query}, assets=${publicAssets}, minify=${minify}`, async ({
+      test(`Worker resource ESM shares a native URL for static and dynamic imports: ${query}, assets=${publicAssets}, minify=${minify}`, async ({
         project,
         page,
         userscript,
@@ -218,7 +295,8 @@ for (const query of ['?worker', '?worker&inline'])
           const code = item.type === 'chunk' ? item.code : String(item.source);
           expect(code).not.toContain('virtual:monkey-import:');
         }
-        expect(script.code).toMatch(/@grant\s+GM_getResourceURL/);
+        expect(script.code).toMatch(/@grant\s+GM_getResourceText/);
+        expect(script.code).not.toMatch(/MessageChannel|GM_getResourceURL/);
         const manager = await userscript.runBuilt(script, buildOutput(result), {
           cachedResources,
         });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { lookup } from 'mrmime';
 import { test as base, expect } from 'playwright/test';
 import type { Page } from 'playwright/test';
 import type { Rolldown } from 'vite';
@@ -7,6 +8,23 @@ import { createDisposables, createTestProject } from './project.ts';
 import type { Disposables, TestArtifacts, TestProject } from './project.ts';
 export type { TestProject } from './project.ts';
 export { expect };
+
+async function listen(server: http.Server, disposables: Disposables) {
+  disposables.defer(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      }),
+  );
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return 'http://127.0.0.1:' + address.port;
+}
 
 export interface BrowserDiagnostics {
   errors: string[];
@@ -112,20 +130,7 @@ export const test = base.extend<BrowserFixtures>({
         '<!doctype html><html><head><title>Userscript test host</title></head><body></body></html>',
       );
     });
-    disposables.defer(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-          server.closeAllConnections();
-        }),
-    );
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', resolve);
-    });
-    const address = server.address();
-    assert.ok(address && typeof address !== 'string');
-    const origin = 'http://127.0.0.1:' + address.port;
+    const origin = await listen(server, disposables);
     await page.goto(origin);
     await use(origin);
   },
@@ -157,45 +162,47 @@ export const test = base.extend<BrowserFixtures>({
       async runBuilt(
         script,
         output,
-        {
-          resourceFormat = 'blob',
-          missingResource = false,
-          cachedResources = {},
-        } = {},
+        { resourceFormat, missingResource = false, cachedResources = {} } = {},
       ) {
         const resources: Record<string, string> = {};
+        const mimeTypes: Record<string, string> = {};
         const files = new Map(output.map((item) => [item.fileName, item]));
         const entries = script.code.matchAll(
           /^\/\/ @resource\s+(\S+)\s+(\S+)/gm,
         );
         for (const [, name, url] of entries) {
+          mimeTypes[name] =
+            lookup(new URL(url).pathname) ?? 'application/octet-stream';
           if (Object.hasOwn(cachedResources, url)) {
             resources[name] = Buffer.from(cachedResources[url]).toString(
               'base64',
             );
             continue;
           }
-          const item = files.get(name.slice('asset:'.length));
+          // Generated resource keys may have a suffix. Published filenames don't.
+          const file = name.slice('asset:'.length);
+          const item = files.get(file) ?? files.get(file.replace(/:\d+$/, ''));
           assert.ok(item, 'Missing emitted resource: ' + name);
           resources[name] = Buffer.from(
             item.type === 'chunk' ? item.code : item.source,
           ).toString('base64');
         }
         const manager = await page.evaluateHandle(
-          ({ code, resources, resourceFormat, missingResource }) => {
+          ({ code, resources, mimeTypes, resourceFormat, missingResource }) => {
             const calls: string[] = [];
             const urls: string[] = [];
-            function GM_getResourceURL(name: string) {
+            function GM_getResourceURL(name: string, isBlobUrl = true) {
               calls.push(name);
               if (missingResource || !Object.hasOwn(resources, name))
                 throw new Error('Missing fixture resource: ' + name);
-              if (resourceFormat === 'data')
+              // Explicit formats also cover managers that ignore isBlobUrl.
+              if (resourceFormat === 'data' || (!resourceFormat && !isBlobUrl))
                 return 'data:application;base64,' + resources[name];
               const bytes = Uint8Array.from(atob(resources[name]), (char) =>
                 char.charCodeAt(0),
               );
               const url = URL.createObjectURL(
-                new Blob([bytes], { type: 'application/octet-stream' }),
+                new Blob([bytes], { type: mimeTypes[name] }),
               );
               urls.push(url);
               return url;
@@ -220,7 +227,13 @@ export const test = base.extend<BrowserFixtures>({
               close: () => urls.forEach((url) => URL.revokeObjectURL(url)),
             };
           },
-          { code: script.code, resources, resourceFormat, missingResource },
+          {
+            code: script.code,
+            resources,
+            mimeTypes,
+            resourceFormat,
+            missingResource,
+          },
         );
         disposables.defer(async () => {
           await manager.evaluate((manager) => manager.close());
@@ -231,3 +244,20 @@ export const test = base.extend<BrowserFixtures>({
     });
   },
 });
+
+export function withRemoteModules(source: (path: string) => string) {
+  return test.extend<{ remote: { origin: string; requests: string[] } }>({
+    remote: async ({ disposables }, use) => {
+      const requests: string[] = [];
+      const server = http.createServer((req, res) => {
+        requests.push(req.url!);
+        res.writeHead(200, {
+          'Content-Type': 'text/javascript',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(source(req.url!));
+      });
+      await use({ origin: await listen(server, disposables), requests });
+    },
+  });
+}

@@ -56,11 +56,11 @@ test('dynamic inline CSS reads external URLs only when requested', async ({
 });
 
 test.for([false, true])(
-  'repeated dynamic imports keep the original evaluation failure with minify=%s',
+  'repeated ESM imports keep the original evaluation failure with minify=%s',
   async (minify, { project }) => {
     await project.write({
       'main.js': `globalThis.load = () => import('./failure.js');`,
-      'failure.js': `globalThis.executions++; throw new Error('module failed');`,
+      'failure.js': `export {}; globalThis.executions++; throw new Error('module failed');`,
     });
     const script = await project.buildScript({}, { build: { minify } });
     const context = vm.createContext({ executions: 0 });
@@ -112,45 +112,36 @@ test('separate userscripts retain private lazy module caches in the same global 
   assert.equal(context.register, existingRegistry);
 });
 
-test.for([false, true])(
-  'client imports preserve userWindow and grants: preserveModules=%s',
-  async (preserveModules, { project }) => {
-    await project.write({
-      'main.js': `import { GM_getValue, GM_setValue, userWindow } from '$';
+test('client imports preserve userWindow and grants', async ({ project }) => {
+  await project.write({
+    'main.js': `import { GM_getValue, GM_setValue, userWindow } from '$';
       const sandbox = 'local';
       GM_setValue('answer', GM_getValue('seed', 0) + 1);
       userWindow.close(); GM_setValue('sandbox', sandbox);`,
-    });
-    const script = await project.buildScript(
-      { userscript: { name: 'Window API' } },
-      { build: { rolldownOptions: { output: { preserveModules } } } },
-    );
-    const calls: unknown[] = [];
-    vm.runInNewContext(script.code, {
-      GM_getValue: (key: string, fallback: number) => {
-        assert.equal(key, 'seed');
-        assert.equal(fallback, 0);
-        return 41;
-      },
-      GM_setValue: (...args: unknown[]) => calls.push(args),
-      window: { close: () => calls.push(['close']) },
-    });
-    assert.deepEqual(calls, [['answer', 42], ['close'], ['sandbox', 'local']]);
-    assert.match(script.code, /@grant\s+GM_getValue/);
-    assert.match(script.code, /@grant\s+GM_setValue/);
-    assert.match(script.code, /@grant\s+window.close/);
-    assert.doesNotMatch(script.code, /@grant\s+GM_deleteValue/);
-    assert.doesNotMatch(script.code, /monkey/i);
-    if (preserveModules) {
-      assert.match(script.code, /register\(["']virtual:client["']/);
-      assert.match(script.code, /\bclient\s*=\s*link\(0\)/);
-    } else {
-      assert.ok(script.moduleIds.includes('\0virtual:monkey-client'));
-    }
-  },
-);
+  });
+  const script = await project.buildScript({
+    userscript: { name: 'Window API' },
+  });
+  const calls: unknown[] = [];
+  vm.runInNewContext(script.code, {
+    GM_getValue: (key: string, fallback: number) => {
+      assert.equal(key, 'seed');
+      assert.equal(fallback, 0);
+      return 41;
+    },
+    GM_setValue: (...args: unknown[]) => calls.push(args),
+    window: { close: () => calls.push(['close']) },
+  });
+  assert.deepEqual(calls, [['answer', 42], ['close'], ['sandbox', 'local']]);
+  assert.match(script.code, /@grant\s+GM_getValue/);
+  assert.match(script.code, /@grant\s+GM_setValue/);
+  assert.match(script.code, /@grant\s+window.close/);
+  assert.doesNotMatch(script.code, /@grant\s+GM_deleteValue/);
+  assert.doesNotMatch(script.code, /monkey/i);
+  assert.ok(script.moduleIds.includes('\0virtual:monkey-client'));
+});
 
-test('lazy chunks share the GM client without shadowing client or client1', async ({
+test('lazy modules share the GM client without shadowing client or client1', async ({
   project,
 }) => {
   await project.write({
@@ -160,10 +151,7 @@ test('lazy chunks share the GM client without shadowing client or client1', asyn
     'two.js': `import { GM_getValue } from '$'; export const value = GM_getValue('seed');`,
   });
   const script = await project.buildScript();
-  assert.match(script.code, /register\(["']virtual:client["']/);
-  assert.match(script.code, /register\(["']\.\/one-[\w-]+\.js["']/);
-  assert.match(script.code, /\bclient2\s*=\s*link\(0\)/);
-  assert.doesNotMatch(script.code, /monkey[-_]client/);
+  assert.match(script.code, /@grant\s+GM_getValue/);
   const context = vm.createContext({ GM_getValue: () => 40 });
   vm.runInContext(script.code, context);
   const [one, two] = await context.load();
@@ -212,7 +200,7 @@ test.for([false, true])(
   },
 );
 test.for([false, true])(
-  'dynamic imports in a manually split chunk remain lazy and await initialization with minify=%s',
+  'dynamic imports with custom chunk groups remain lazy and await initialization with minify=%s',
   async (minify, { project }) => {
     await project.write({
       'main.js': `import { run } from './loader.js'; globalThis.ready(run);`,

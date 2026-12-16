@@ -4,7 +4,6 @@ import { gmApiNames } from '../permissions/names.ts';
 
 export const nativeGlobalsId = 'virtual:monkey-native-globals';
 export const resolvedNativeGlobalsId = '\0' + nativeGlobalsId;
-export const nativeGlobalsBootstrapId = nativeGlobalsId + '-bootstrap';
 
 export function validateNativeGlobals(
   { names, source }: NativeGlobalsOptions,

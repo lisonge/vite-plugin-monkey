@@ -1,66 +1,98 @@
+import type MagicString from 'magic-string';
+import type { ESTree } from 'vite';
+import { createNameAllocator } from '../ast/names.ts';
 import type { ResourceLoader } from '../config/types.ts';
-import { cssModuleId } from '../runtime/css.ts';
-export const loaderModuleCode = `
-import { GM_getResourceText, GM_getResourceURL } from '$';
-export const jsonLoader = (name) => JSON.parse(GM_getResourceText(name));
-export const rawLoader = (name) => GM_getResourceText(name);
-export const urlLoader = (name, type) => {
-  return GM_getResourceURL(name, false).replace(
-    /^data:application;base64,/,
-    'data:' + type + ';base64,',
-  );
-};
-`;
-const loaderModId = 'virtual:monkey-resources';
-export const resolvedLoaderId = '\0' + loaderModId;
+import { cssResourceModuleId } from '../runtime/css.ts';
+import { assetModuleId } from '../assets/resolve.ts';
+
+export interface ResourceId {
+  importName: string;
+  dynamic: boolean;
+}
+
+export const resourceReadId = 'virtual:monkey-resource-reads';
 
 export const resourceModuleCode = (
+  { importName, dynamic }: ResourceId,
   loader: ResourceLoader,
-  dynamic: boolean,
   resourceName: string,
   mimeType?: string,
 ): string => {
   const name = JSON.stringify(resourceName);
-  const imports =
-    loader === 'css'
-      ? `import { _css } from '${cssModuleId}'; import { GM_getResourceText } from '$';`
-      : `import { ${loader}Loader } from '${loaderModId}';`;
-  const expression =
-    loader === 'css'
-      ? `_css.resource(GM_getResourceText, ${name})`
-      : loader === 'url'
-        ? `urlLoader(${name}, ${JSON.stringify(mimeType)})`
-        : `${loader}Loader(${name})`;
+  let imports = `import { GM_getResourceText } from '$';`;
+  let expression = `GM_getResourceText(${name})`;
+  if (loader === 'css') {
+    // CSS has its own side-effect cache shared across aliases.
+    const css = `import { _cssResource } from '${cssResourceModuleId}';`;
+    imports = dynamic ? css : imports + css;
+    expression = dynamic
+      ? `() => ({ default: _cssResource(${name}) })`
+      : `_cssResource(${name}, GM_getResourceText)`;
+  } else {
+    if (loader === 'url') {
+      imports = `import { getAssetUrl } from '${assetModuleId}';`;
+      expression = `getAssetUrl(${name}, ${JSON.stringify(mimeType)})`;
+    } else if (loader === 'json') expression = `JSON.parse(${expression})`;
+    // Leave one marker per virtual module until unused load functions are gone.
+    const marker = dynamic ? 'lazy' : 'eager';
+    imports += `import { ${marker} } from '${resourceReadId}';`;
+    expression = `${marker}(${JSON.stringify(importName)}, ${expression})`;
+  }
   if (!dynamic)
     return `${imports} const value = ${expression}; export default value;`;
   return `${imports}
-let cache;
-export const _ = () => cache ??= Promise.resolve().then(() => {
-  const value = ${expression};
-  return { default: value };
-});`;
+let pending;
+export const load = () => pending ??= Promise.resolve().then(${expression});`;
 };
 
-const resPrefix = 'virtual:monkey-resource:';
-const resDynamicPrefix = 'virtual:monkey-resource-lazy:';
-export function resourceId(value: string, dynamic = false) {
-  return (dynamic ? resDynamicPrefix : resPrefix) + encodeURIComponent(value);
+export interface ResourceReads {
+  eager?: ESTree.CallExpression;
+  lazy?: ESTree.CallExpression;
 }
 
+export function inlineResourceReads(
+  ast: ESTree.Program,
+  result: MagicString,
+  reads: Iterable<ResourceReads>,
+) {
+  let names;
+  for (const { eager, lazy } of reads) {
+    const expr = (eager ?? lazy)!.arguments[1];
+    const value = result.slice(expr.start, expr.end);
+    if (eager && lazy) {
+      // A static import inside a lazy local module can run second.
+      // Cache the namespace so that even a JSON null is read only once.
+      names ??= createNameAllocator(ast);
+      const cache = names.allocate('cached');
+      const get = names.allocate('read');
+      result.prepend(
+        `let ${cache}; const ${get} = () => ${cache} ??= { default: ${value} };\n`,
+      );
+      result.update(eager.start, eager.end, `${get}().default`);
+      result.update(lazy.start, lazy.end, get);
+    } else if (eager) result.update(eager.start, eager.end, value);
+    else if (lazy)
+      result.update(lazy.start, lazy.end, `() => ({ default: ${value} })`);
+  }
+}
+
+const resPrefix = 'virtual:monkey-resource:';
+export const resourceId = (value: string, dynamic = false) =>
+  resPrefix + (dynamic ? 'lazy:' : '') + encodeURIComponent(value);
+
 export function resolveResourceId(id: string) {
-  if (id === loaderModId) return resolvedLoaderId;
+  if (id === assetModuleId || id === resourceReadId)
+    return { id, external: true, moduleSideEffects: false };
   // Keep resource extensions out of Vite's CSS and asset loaders.
-  if (id.startsWith(resPrefix) || id.startsWith(resDynamicPrefix))
-    return '\0' + id + '\0';
+  if (id.startsWith(resPrefix)) return '\0' + id + '\0';
 }
 
 export function parseResourceId(id: string) {
-  if (!id.startsWith('\0') || !id.endsWith('\0')) return;
-  const dynamic = id.startsWith(resDynamicPrefix, 1);
-  if (!dynamic && !id.startsWith(resPrefix, 1)) return;
-  const prefix = dynamic ? resDynamicPrefix : resPrefix;
+  if (!id.startsWith('\0' + resPrefix) || !id.endsWith('\0')) return;
+  const value = id.slice(resPrefix.length + 1, -1);
+  const dynamic = value.startsWith('lazy:');
   return {
-    importName: decodeURIComponent(id.slice(prefix.length + 1, -1)),
+    importName: decodeURIComponent(dynamic ? value.slice(5) : value),
     dynamic,
   };
 }

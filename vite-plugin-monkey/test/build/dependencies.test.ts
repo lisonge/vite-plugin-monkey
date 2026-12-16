@@ -27,7 +27,68 @@ test('resource re-exports use only the mapped default export', async ({
   assert.match(script.code, /@resource\s+resource:pkg\s/);
 });
 
-test('static and dynamic imports resolve the same resource URL once per build', async ({
+test.for(['json', 'raw', 'url'] as const)(
+  'static %s reads need no cache after tree shaking removes a dynamic import',
+  async (loader, { project }) => {
+    await project.write({
+      'main.js': `import value from 'data';
+        const unused = () => import('data');
+        globalThis.value = value;`,
+    });
+    const script = await project.buildScript({
+      externalResources: { data: { loader, url: 'https://example.test/data' } },
+    });
+    assert.doesNotMatch(
+      script.code,
+      /\?\?=|\bPromise\b|\b(?:cached|pending|read)\d*\b|virtual:monkey-|default:/,
+    );
+    let reads = 0;
+    const context = vm.createContext({
+      GM_getResourceText: () => String(++reads),
+      GM_getResourceURL: () => 'blob:' + ++reads,
+    });
+    vm.runInContext(script.code, context);
+    assert.equal(
+      context.value,
+      loader === 'url' ? 'blob:1' : loader === 'json' ? 1 : '1',
+    );
+    assert.equal(reads, 1);
+  },
+);
+
+test('dynamic-only resources cache just the promise, including failures', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import value from 'other';
+      globalThis.value = value;
+      globalThis.load = () => import('data');`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      other: { loader: 'raw', url: 'https://example.test/other' },
+      data: { loader: 'json', url: 'https://example.test/data' },
+    },
+  });
+  assert.equal(script.code.match(/\?\?=/g)?.length, 1);
+  assert.doesNotMatch(script.code, /\b(?:cached|read)\d*\b|virtual:monkey-/);
+  const reads: string[] = [];
+  const context = vm.createContext({
+    GM_getResourceText(name: string) {
+      reads.push(name);
+      return 'invalid';
+    },
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(reads, ['resource:other']);
+  const first = context.load();
+  assert.deepEqual(reads, ['resource:other']);
+  await assert.rejects(first, { name: 'SyntaxError' });
+  assert.equal(context.load(), first);
+  assert.deepEqual(reads, ['resource:other', 'resource:data']);
+});
+
+test('static and dynamic imports share a resource URL and a single JSON value', async ({
   project,
 }) => {
   await project.write({
@@ -40,14 +101,92 @@ test('static and dynamic imports resolve the same resource URL once per build', 
   let calls = 0;
   const script = await project.buildScript({
     externalResources: {
-      pkg: { loader: 'raw', url: () => 'https://example.test/' + ++calls },
+      pkg: {
+        loader: 'json',
+        url: { local: false, resolve: () => 'https://example.test/' + ++calls },
+      },
     },
   });
+  let reads = 0;
+  const context = vm.createContext({
+    GM_getResourceText: () => JSON.stringify({ count: ++reads }),
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(context.result, (await context.load()).default);
+  assert.equal(reads, 1);
   assert.equal(calls, 1);
   assert.match(
     script.code,
     /@resource\s+resource:pkg\s+https:\/\/example.test\/1/,
   );
+});
+
+test.for([false, true])(
+  'mixed resource reads preserve null and avoid user names: minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import value from 'data';
+      const read = () => 42, cached = 7;
+      globalThis.run = async () => [value, (await import('data')).default, read(), cached];`,
+    });
+    const script = await project.buildScript(
+      {
+        externalResources: {
+          data: { loader: 'json', url: 'https://example.test/data' },
+        },
+      },
+      { build: { minify } },
+    );
+    let reads = 0;
+    const context = vm.createContext({
+      GM_getResourceText() {
+        reads++;
+        return 'null';
+      },
+    });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(Array.from(await context.run()), [null, null, 42, 7]);
+    assert.equal(reads, 1);
+  },
+);
+
+test('a lazy resource can load before a local module imports it statically', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js':
+      "globalThis.load = () => import('data'); globalThis.panel = () => import('./panel.js');",
+    'panel.js': "import data from 'data'; export default data;",
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      data: { loader: 'json', url: 'https://example.test/data' },
+    },
+  });
+  let reads = 0;
+  const context = vm.createContext({
+    GM_getResourceText: () => JSON.stringify({ count: ++reads }),
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(reads, 0);
+  const first = context.load();
+  assert.equal(first, context.load());
+  assert.equal((await first).default, (await context.panel()).default);
+  assert.equal(reads, 1);
+});
+
+test('escaped resource names are matched by their parsed value', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': String.raw`import a from 'd\u0061ta'; globalThis.result = a;`,
+  });
+  const script = await project.buildScript({
+    externalResources: {
+      data: { loader: 'raw', url: 'https://example.test/data' },
+    },
+  });
+  assert.match(script.code, /@resource\s+resource:data\s/);
 });
 
 test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
@@ -76,12 +215,12 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
     });
     const url = (extension: string) =>
       mode === 'cdn'
-        ? npmCdn.jsdelivr()
+        ? npmCdn.jsdelivr().url
         : mode === 'path'
-          ? npmCdn.unpkg({ path: 'private/remote.' + extension })
+          ? npmCdn.unpkg({ path: 'private/remote.' + extension }).url
           : mode === 'literal'
             ? `https://example.test/file.${extension}?v=1#fragment`
-            : () => 'https://example.test/opaque';
+            : { local: false, resolve: () => 'https://example.test/opaque' };
     const script = await project.buildScript({
       externalResources: {
         '@fixture/core?url': { url: url('js') },
@@ -95,7 +234,7 @@ test.for(['cdn', 'path', 'literal', 'resolver'] as const)(
       GM_getResourceURL(name: string, blob: boolean) {
         assert.equal(blob, false);
         calls.push(name);
-        return 'data:application;base64,TEST';
+        return 'data:application/octet-stream;base64,TEST';
       },
       GM_getResourceText: () => 'resource text',
     });
@@ -222,10 +361,12 @@ test('resource loaders follow resolved package files and explicit CDN paths', as
   });
   const script = await project.buildScript({
     externalResources: {
-      'fixture-lib/theme': { url: npmCdn.jsdelivr() },
-      'fixture-lib/theme?raw': { url: npmCdn.jsdelivr() },
-      'fixture-lib/data': { url: () => 'https://example.test/opaque' },
-      'fixture-lib/extra.css': { url: npmCdn.unpkg({ path: 'extra.json' }) },
+      'fixture-lib/theme': npmCdn.jsdelivr(),
+      'fixture-lib/theme?raw': npmCdn.jsdelivr(),
+      'fixture-lib/data': {
+        url: { local: false, resolve: () => 'https://example.test/opaque' },
+      },
+      'fixture-lib/extra.css': npmCdn.unpkg({ path: 'extra.json' }),
     },
   });
   const styles: string[] = [];
@@ -257,7 +398,7 @@ test('unrecognized CDN file extensions still require a resource loader', async (
   await assert.rejects(
     project.buildScript({
       externalResources: {
-        'fixture-lib': { url: npmCdn.jsdelivr({ path: 'index.js' }) },
+        'fixture-lib': npmCdn.jsdelivr({ path: 'index.js' }),
       },
     }),
     /Missing resource loader fixture-lib/,
@@ -282,6 +423,57 @@ test('resource URL MIME follows the selected file before the import name', async
   assert.equal(context.result, 'data:text/javascript;base64,TEST');
 });
 
+test('CDN before and after scripts surround only the used global and bridge IIFE to UMD', async ({
+  project,
+}) => {
+  await project.write({
+    'node_modules/fixture-lib/package.json':
+      '{"name":"fixture-lib","version":"1.2.3"}',
+    'main.js': `import { value } from 'fixture-lib'; import { other } from 'consumer';
+      globalThis.result = value + other;`,
+  });
+  const before = 'globalThis.seed = 20;';
+  const after = 'globalThis.Library = Library;';
+  const script = await project.buildScript({
+    externalGlobals: {
+      'fixture-lib': npmCdn.jsdelivr({
+        name: 'Library',
+        path: 'dist/global.js',
+        before,
+        after,
+      }),
+      unused: npmCdn.unpkg({
+        name: 'Unused',
+        before: 'unusedBefore()',
+        after: 'unusedAfter()',
+      }),
+      consumer: { name: 'Consumer', url: 'https://example.test/consumer.js' },
+    },
+  });
+  const requires = [...script.code.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(
+    ([, url]) => url,
+  );
+  assert.deepEqual(requires, [
+    'data:application/javascript,' + encodeURIComponent(before),
+    'https://cdn.jsdelivr.net/npm/fixture-lib@1.2.3/dist/global.js',
+    'data:application/javascript,' + encodeURIComponent(after),
+    'https://example.test/consumer.js',
+  ]);
+  const context = vm.createContext({});
+  const scripts = requires.map((url) =>
+    url.startsWith('data:')
+      ? decodeURIComponent(url.split(',')[1])
+      : url.endsWith('global.js')
+        ? 'var Library = { value: globalThis.seed + 1 };'
+        : 'var Consumer = { other: globalThis.Library.value };',
+  );
+  vm.runInContext(
+    `(function(){\n${scripts.join('\n')}\n${script.code}\n})();`,
+    context,
+  );
+  assert.equal(context.result, 42);
+});
+
 test.for(['string', 'resolver', 'array', 'empty'] as const)(
   'global url supports %s and preserves require order',
   async (mode, { project }) => {
@@ -291,7 +483,7 @@ test.for(['string', 'resolver', 'array', 'empty'] as const)(
         '{"name":"fixture-lib","version":"1.2.3","main":"index.js"}',
       'node_modules/fixture-lib/index.js': '',
     });
-    const cdn = npmCdn.jsdelivr({ path: 'dist/global.js' });
+    const cdn = npmCdn.jsdelivr({ path: 'dist/global.js' }).url;
     const first = 'https://example.test/first.js';
     const last = 'https://example.test/last.js';
     const cdnUrl =
@@ -303,7 +495,7 @@ test.for(['string', 'resolver', 'array', 'empty'] as const)(
         : mode === 'resolver'
           ? cdn
           : mode === 'array'
-            ? [first, cdn, async () => last]
+            ? [first, cdn, { local: false, resolve: async () => last }]
             : [];
     const script = await project.buildScript({
       userscript: { require: manual },
@@ -353,16 +545,13 @@ test.for(['preact', '@scope/preact'])(
     });
     const script = await project.buildScript({
       externalGlobals: {
-        [`${name}/hooks`]: {
+        [`${name}/hooks`]: npmCdn.jsdelivr({
           name: 'preactHooks',
-          url: npmCdn.jsdelivr({ path: 'hooks/dist/hooks.umd.js' }),
-        },
+          path: 'hooks/dist/hooks.umd.js',
+        }),
       },
       externalResources: {
-        [`${name}/hooks/data.json?raw`]: {
-          loader: 'json',
-          url: npmCdn.unpkg(),
-        },
+        [`${name}/hooks/data.json?raw`]: npmCdn.unpkg({ loader: 'json' }),
       },
     });
     assert.ok(
@@ -400,10 +589,7 @@ test.for([undefined, 'private/data.bin'])(
     });
     const script = await project.buildScript({
       externalResources: {
-        'fixture-data': {
-          loader: 'raw',
-          url: npmCdn.jsdelivrFastly({ path: cdnPath }),
-        },
+        'fixture-data': npmCdn.jsdelivrFastly({ loader: 'raw', path: cdnPath }),
       },
     });
     const context = vm.createContext({
@@ -465,7 +651,7 @@ test.for(['__proto__', 'constructor', 'toString'])(
   },
 );
 
-test('unused global dependencies never resolve packages or run URL callbacks', async ({
+test('unused global dependencies never resolve packages or CDN links', async ({
   project,
 }) => {
   await project.write({ 'main.js': 'globalThis.answer = 42;' });
@@ -474,8 +660,11 @@ test('unused global dependencies never resolve packages or run URL callbacks', a
       'missing-unused-library': {
         name: 'Unused',
         url: [
-          () => {
-            throw new Error('must not run');
+          {
+            local: false,
+            resolve: () => {
+              throw new Error('must not run');
+            },
           },
         ],
       },
@@ -585,7 +774,7 @@ test('fixed URLs support globals and built-in resources without local packages',
   );
 });
 
-test('URL callbacks retain package metadata for globals and built-in resources', async ({
+test('CDN links retain package metadata for globals and built-in resources', async ({
   project,
 }) => {
   await project.write({
@@ -606,13 +795,18 @@ test('URL callbacks retain package metadata for globals and built-in resources',
         name: 'FixtureLib',
         url: [
           'https://example.test/setup.js',
-          (pkg) => {
-            globalContexts.push(pkg);
-            return `https://example.test/${pkg.name}@${pkg.version}/${pkg.resolveName}`;
+          {
+            resolve: (pkg) => {
+              globalContexts.push(pkg);
+              return `https://example.test/${pkg.name}@${pkg.version}/${pkg.resolveName}`;
+            },
           },
-          async (pkg) => {
-            globalContexts.push(pkg);
-            return `https://example.test/${pkg.name}@${pkg.version}/extra.js`;
+          {
+            local: false,
+            resolve: async (pkg) => {
+              globalContexts.push(pkg);
+              return `https://example.test/${pkg.name}@${pkg.version}/extra.js`;
+            },
           },
         ],
       },
@@ -620,9 +814,11 @@ test('URL callbacks retain package metadata for globals and built-in resources',
     externalResources: {
       'fixture-lib/data.json': {
         loader: 'json',
-        url: async (pkg) => {
-          resourceContexts.push(pkg);
-          return `https://example.test/${pkg.name}@${pkg.version}/${pkg.resolveName}`;
+        url: {
+          resolve: async (pkg) => {
+            resourceContexts.push(pkg);
+            return `https://example.test/${pkg.name}@${pkg.version}/${pkg.resolveName}`;
+          },
         },
       },
     },

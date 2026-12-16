@@ -1,13 +1,50 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { parseSync } from 'vite';
 import { test } from 'vitest';
+import { createNameAllocator } from '../../src/node/ast/names.ts';
+import { createInjector } from '../../src/node/modules/injector.ts';
 import { wrapChunk } from '../../src/node/modules/wrap.ts';
-import { bundleModules } from '../../src/node/modules/bundle.ts';
 import {
   analyzeModule,
   transformModule,
 } from '../../src/node/modules/transform.ts';
 import { resourceImportId } from '../../src/node/dependencies/import-resource-id.ts';
+
+test('injected and allocated names share exact identifiers and decimal suffixes', () => {
+  const ast = parseSync(
+    'main.js',
+    `
+    const createWorkerOptions = 'createWorker';
+    // createWorker1
+    function run(\\u0063reateWorker2) { return createWorker3; }
+  `,
+  ).program;
+  const names = createNameAllocator(ast);
+  const injector = createInjector(names);
+  assert.equal(injector.use('workers', 'createWorker'), 'createWorker');
+  assert.equal(injector.use('workers', 'createWorker'), 'createWorker');
+  assert.equal(names.allocate('createWorker'), 'createWorker1');
+  for (let i = 4; i <= 10; i++)
+    assert.equal(names.allocate('createWorker'), 'createWorker' + i);
+  assert.equal(injector.use('other', 'createWorker'), 'createWorker11');
+  assert.equal(names.allocate('class'), 'class1');
+});
+
+test('default imports keep global expressions outside the entry scope', async () => {
+  const code = await wrapChunk(
+    "import a from 'a'; import b from 'b'; globalThis.result = [a, b, 'namespace1'];",
+    '',
+    { a: '\\u006eamespace.a', b: 'namespace1Helper.b' },
+  );
+  assert.doesNotMatch(code, /Reflect\.ownKeys|const namespace1 = /);
+  const context = vm.createContext({
+    namespace: { a: 1 },
+    namespace1Helper: { b: 2 },
+  });
+  vm.runInContext(code, context);
+  assert.deepEqual(Array.from(context.result), [1, 2, 'namespace1']);
+});
 
 test('resource import bindings use the import name and avoid user bindings', async () => {
   for (const [name, expected] of [
@@ -31,100 +68,85 @@ test('resource import bindings use the import name and avoid user bindings', asy
 });
 
 const render = (
-  mode: string,
   code: string,
   globals: Record<string, string> = { lib: 'Library' },
-) =>
-  mode === 'wrapper'
-    ? wrapChunk(code, '', globals)
-    : bundleModules(new Map([['entry.js', code]]), 'entry.js', globals);
+) => wrapChunk(code, '', globals);
 
-test.each(['wrapper', 'registry'])(
-  '%s derives readable import variables from package and module names',
-  async (mode) => {
-    for (const [specifier, expected] of [
-      ['vue', 'vue'],
-      ['@vue/runtime-dom', 'vue_runtime_dom'],
-      ['lodash-es', 'lodash_es'],
-      ['3d-viewer', '_3d_viewer'],
-      ['./utils/math.js', 'utils_math_js'],
-      ['@scope/pkg/subpath', 'scope_pkg_subpath'],
-      ['@vue//runtime--__dom__', 'vue_runtime_dom'],
-      ['class', 'class1'],
-      ['eval', 'eval1'],
-      ['virtual:monkey-workers', 'workers'],
-    ]) {
-      const code = await render(
-        mode,
-        `import { answer } from ${JSON.stringify(specifier)}; globalThis.answer = answer;`,
-        { [specifier]: 'Library' },
-      );
-      assert.ok(code);
-      assert.ok(code.includes(`${expected}.answer`), code);
-      const context = vm.createContext({ Library: { answer: 42 } });
-      vm.runInContext(code, context);
-      assert.equal(context.answer, 42);
-    }
-  },
-);
+test('plain entries omit the runtime object', async () => {
+  const code = await render('globalThis.answer = 42;');
+  assert.match(code, /^\(function \(\) \{/);
+  assert.ok(code.endsWith('})();'));
+});
 
-test.each(['wrapper', 'registry'])(
-  '%s uses decimal suffixes to separate normalized imports and user names',
-  async (mode) => {
+test('external packages use readable IIFE parameter names', async () => {
+  for (const [specifier, expected] of [
+    ['vue', 'vue'],
+    ['@vue/runtime-dom', 'vue_runtime_dom'],
+    ['lodash-es', 'lodash_es'],
+    ['3d-viewer', '_3d_viewer'],
+    ['./utils/math.js', 'utils_math_js'],
+    ['class', 'class1'],
+    ['eval', 'eval1'],
+    ['__proto__', 'proto'],
+  ]) {
     const code = await render(
-      mode,
-      `
+      `import { answer } from ${JSON.stringify(specifier)}; globalThis.answer = answer;`,
+      { [specifier]: 'Library' },
+    );
+    assert.ok(code);
+    assert.ok(code.includes(`function (${expected})`), code);
+    assert.ok(code.includes(`${expected}.answer`), code);
+    const context = vm.createContext({ Library: { answer: 42 } });
+    vm.runInContext(code, context);
+    assert.equal(context.answer, 42);
+  }
+});
+
+test('normalized external variables avoid user bindings with decimal suffixes', async () => {
+  const code = await render(
+    `
       import { answer as first } from 'a-b';
       import { answer as second } from 'a_b';
       globalThis.reserved = [typeof a_b, ${Array.from({ length: 10 }, (_, index) => `typeof a_b${index}`).join(',')}];
       globalThis.result = [first, second];
     `,
-      { 'a-b': 'First', a_b: 'Second' },
-    );
-    assert.ok(code);
-    assert.match(code, /\ba_b10\.answer\b/);
-    assert.match(code, /\ba_b11\.answer\b/);
-    const context = vm.createContext({
-      First: { answer: 1 },
-      Second: { answer: 2 },
-    });
-    vm.runInContext(code, context);
-    assert.deepEqual(Array.from(context.result), [1, 2]);
-    assert.deepEqual(Array.from(context.reserved), Array(11).fill('undefined'));
-  },
-);
+    { 'a-b': 'First', a_b: 'Second' },
+  );
+  assert.ok(code);
+  assert.ok(code.includes('a_b10.answer'));
+  assert.ok(code.includes('a_b11.answer'));
+  const context = vm.createContext({
+    First: { answer: 1 },
+    Second: { answer: 2 },
+  });
+  vm.runInContext(code, context);
+  assert.deepEqual(Array.from(context.result), [1, 2]);
+  assert.deepEqual(Array.from(context.reserved), Array(11).fill('undefined'));
+});
 
-test.each(['wrapper', 'registry'])(
-  '%s adds a suffix only for a binding collision after underscore normalization',
-  async (mode) => {
-    const code = await render(
-      mode,
-      `
+test('external parameters avoid top-level and nested user bindings', async () => {
+  const code = await render(
+    `
       import { answer as first } from 'a-b';
       import { answer as second } from '@a//__b';
-      const a_bHelper = 3;
-      globalThis.result = [first, second, a_bHelper];
+      const a_b = 3;
+      globalThis.result = (a_b1 => [first, second, a_b, a_b1])(4);
     `,
-      { 'a-b': 'First', '@a//__b': 'Second' },
-    );
-    assert.ok(code);
-    assert.match(code, /\ba_b\.answer\b/);
-    assert.match(code, /\ba_b1\.answer\b/);
-    const context = vm.createContext({
-      First: { answer: 1 },
-      Second: { answer: 2 },
-    });
-    vm.runInContext(code, context);
-    assert.deepEqual(Array.from(context.result), [1, 2, 3]);
-  },
-);
+    { 'a-b': 'First', '@a//__b': 'Second' },
+  );
+  assert.ok(code);
+  assert.match(code, /function \(a_b2,a_b3\)/);
+  const context = vm.createContext({
+    First: { answer: 1 },
+    Second: { answer: 2 },
+  });
+  vm.runInContext(code, context);
+  assert.deepEqual(Array.from(context.result), [1, 2, 3, 4]);
+});
 
-test.each(['wrapper', 'registry'])(
-  '%s avoids ordinary helper words without capturing user calls',
-  async (mode) => {
-    const code = await render(
-      mode,
-      `
+test('wrapper avoids ordinary helper words without capturing user calls', async () => {
+  const code = await render(
+    `
       import { answer } from 'lib';
       const facade = 7, lib0 = 8, defaultExport = 9;
       const { link } = { link: 10 };
@@ -133,32 +155,28 @@ test.each(['wrapper', 'registry'])(
         typeof registry, typeof register, exportName('user')];
       globalThis.shadow = lib1 => answer + lib1;
     `,
-    );
-    assert.ok(code);
-    const context = vm.createContext({
-      Library: { answer: 42 },
-      exportName: (value: string) => value,
-    });
-    vm.runInContext(code, context);
-    assert.deepEqual(Array.from(context.result), [
-      42,
-      7,
-      8,
-      9,
-      10,
-      ...Array(5).fill('undefined'),
-      'user',
-    ]);
-    assert.equal(context.shadow(1), 43);
-  },
-);
+  );
+  assert.ok(code);
+  const context = vm.createContext({
+    Library: { answer: 42 },
+    exportName: (value: string) => value,
+  });
+  vm.runInContext(code, context);
+  assert.deepEqual(Array.from(context.result), [
+    42,
+    7,
+    8,
+    9,
+    10,
+    ...Array(5).fill('undefined'),
+    'user',
+  ]);
+  assert.equal(context.shadow(1), 43);
+});
 
-test.each(['wrapper', 'registry'])(
-  '%s avoids declared and free Vite helper names',
-  async (mode) => {
-    const code = await render(
-      mode,
-      `
+test('wrapper avoids declared and free Vite helper names', async () => {
+  const code = await render(
+    `
     import { answer } from 'lib';
     const __vite_ssr_import_0__ = 7;
     const __vite_ssr_exports__ = 8;
@@ -168,26 +186,22 @@ test.each(['wrapper', 'registry'])(
       typeof __vite_ssr_import_meta__, typeof __vite_ssr_export_default__];
     globalThis.shadow = (__vite_ssr_import_0__) => answer + __vite_ssr_import_0__;
   `,
-    );
-    assert.ok(code);
-    const context = vm.createContext({ Library: { answer: 42 } });
-    vm.runInContext(code, context);
-    assert.deepEqual(Array.from(context.result), [
-      42,
-      7,
-      8,
-      ...Array(6).fill('undefined'),
-    ]);
-    assert.equal(context.shadow(1), 43);
-  },
-);
+  );
+  assert.ok(code);
+  const context = vm.createContext({ Library: { answer: 42 } });
+  vm.runInContext(code, context);
+  assert.deepEqual(Array.from(context.result), [
+    42,
+    7,
+    8,
+    ...Array(6).fill('undefined'),
+  ]);
+  assert.equal(context.shadow(1), 43);
+});
 
-test.each(['wrapper', 'registry'])(
-  '%s preserves escaped names, strings and public import names',
-  async (mode) => {
-    const code = await render(
-      mode,
-      String.raw`
+test('wrapper preserves escaped names, strings and public import names', async () => {
+  const code = await render(
+    String.raw`
     import { __vite_ssr_import__ as value } from 'lib';
     const \u005f_vite_ssr_import_0__ = 9;
     const object = { __vite_ssr_import_0__ };
@@ -195,104 +209,15 @@ test.each(['wrapper', 'registry'])(
       '__vite_ssr_import__', '\u005f_vite_ssr_import__',
       typeof \u005f_vite_ssr_exports__];
   `,
-    );
-    assert.ok(code);
-    const context = vm.createContext({ Library: { __vite_ssr_import__: 42 } });
-    vm.runInContext(code, context);
-    assert.deepEqual(Array.from(context.result), [
-      42,
-      9,
-      '__vite_ssr_import__',
-      '__vite_ssr_import__',
-      'undefined',
-    ]);
-  },
-);
-
-test('registry locals do not shadow free references across chunks or global expressions', async () => {
-  const code = await bundleModules(
-    new Map([
-      [
-        'entry.js',
-        `import './other.js'; import { answer } from 'lib'; globalThis.answer = answer;`,
-      ],
-      [
-        'other.js',
-        String.raw`globalThis.types = [typeof register, typeof reg\u0069stry, typeof registry1, typeof registerHook, typeof moduleSt\u006fre, typeof moduleStore1]; globalThis.read = () => [register, registry, registerHook, moduleStore];`,
-      ],
-    ]),
-    'entry.js',
-    { lib: 'moduleStore.library' },
   );
-  const registry = { library: { answer: 42 } };
-  const context = vm.createContext({
-    register: 'original',
-    registry,
-    registerHook: 'registerHook global',
-    moduleStore: registry,
-  });
+  assert.ok(code);
+  const context = vm.createContext({ Library: { __vite_ssr_import__: 42 } });
   vm.runInContext(code, context);
-  assert.deepEqual(Array.from(context.types), [
-    'string',
-    'object',
-    'undefined',
-    'string',
-    'object',
+  assert.deepEqual(Array.from(context.result), [
+    42,
+    9,
+    '__vite_ssr_import__',
+    '__vite_ssr_import__',
     'undefined',
   ]);
-  assert.deepEqual(Array.from(context.read()), [
-    'original',
-    registry,
-    'registerHook global',
-    registry,
-  ]);
-  assert.equal(context.answer, 42);
-});
-
-test('public exports and dynamic imports retain names resembling Vite helpers', async () => {
-  const code = await bundleModules(
-    new Map([
-      [
-        'entry.js',
-        `globalThis.load = () => import('./__vite_ssr_import__.js');`,
-      ],
-      [
-        '__vite_ssr_import__.js',
-        `const __vite_ssr_export_default__ = 7; const defaultExport = 8; export { __vite_ssr_export_default__, defaultExport }; export default 42;`,
-      ],
-    ]),
-    'entry.js',
-    {},
-  );
-  const context = vm.createContext({});
-  vm.runInContext(code, context);
-  const namespace = await context.load();
-  assert.equal(namespace.default, 42);
-  assert.equal(namespace.__vite_ssr_export_default__, 7);
-  assert.equal(namespace.defaultExport, 8);
-});
-
-test('missing runtime-like globals remain missing and global writes keep their target', async () => {
-  const code = await bundleModules(
-    new Map([
-      [
-        'entry.js',
-        `
-    globalThis.types = [typeof register, typeof registry];
-    globalThis.read = () => register;
-    globalThis.write = value => { register = value; };
-  `,
-      ],
-    ]),
-    'entry.js',
-    {},
-  );
-  const context = vm.createContext({});
-  vm.runInContext(code, context);
-  assert.deepEqual(Array.from(context.types), ['undefined', 'undefined']);
-  assert.throws(() => context.read(), { name: 'ReferenceError' });
-  assert.throws(() => context.write(42), { name: 'ReferenceError' });
-  context.register = 1;
-  context.write(42);
-  assert.equal(context.register, 42);
 });

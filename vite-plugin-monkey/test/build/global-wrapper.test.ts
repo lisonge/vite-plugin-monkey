@@ -16,7 +16,7 @@ const noRegistry = (code: string) => {
   assert.match(code, /@require\s+https:\/\/example.test\/library.js/);
 };
 
-const outputCases = ['wrapper', 'registry'].flatMap((mode) =>
+const outputCases = ['wrapper', 'lazy'].flatMap((mode) =>
   ([false, true, 'terser'] as const).map((minify) => ({ mode, minify })),
 );
 
@@ -26,7 +26,7 @@ async function buildGlobals(
   minify: false | true | 'terser',
 ) {
   if (minify === 'terser') await project.linkDependencies(['terser']);
-  if (mode === 'registry') {
+  if (mode === 'lazy') {
     await project.write({ 'lazy.js': 'export const answer = 42;' });
     await fs.appendFile(
       path.join(project.root, 'main.js'),
@@ -37,8 +37,7 @@ async function buildGlobals(
     { externalGlobals },
     { build: { minify } },
   );
-  if (mode === 'wrapper') noRegistry(script.code);
-  else assert.match(script.code, /Missing module registration/);
+  noRegistry(script.code);
   return script;
 }
 
@@ -150,6 +149,7 @@ test.for(outputCases)(
       ]);
       assert.deepEqual(Reflect.ownKeys(Object(value)), keys);
       if (value && typeof value === 'object' && 'default' in value) {
+        assert.equal(context.namespace, value);
         value.default = 8;
         value.answer = 43;
         assert.deepEqual(Array.from(context.read()), [8, 8, 8, true]);
@@ -161,6 +161,111 @@ test.for(outputCases)(
   },
 );
 
+test('two namespace imports share one runtime in a single entry scope', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import * as first from 'one';
+      import * as second from 'two';
+      import { answer } from 'third';
+      globalThis.result = [first, second, answer];`,
+  });
+  const script = await project.buildScript({
+    externalGlobals: {
+      one: { name: 'One', url: 'https://example.test/one.js' },
+      two: { name: 'Two', url: 'https://example.test/two.js' },
+      third: { name: 'Third', url: 'https://example.test/third.js' },
+    },
+  });
+  assert.match(script.code, /==\/UserScript==\s*\(function\(_rt,/);
+  assert.match(script.code, /, One, Two, Third\);/);
+  assert.equal(script.code.match(/_rt\.esm\(/g)?.length, 2);
+  assert.equal(script.code.match(/Reflect\.ownKeys/g)?.length, 1);
+  const context = vm.createContext({
+    One: 1,
+    Two: { default: 2 },
+    Third: { answer: 42 },
+  });
+  vm.runInContext(script.code, context);
+  assert.equal(context.result[0].default, 1);
+  assert.equal(context.result[1].default, 2);
+  assert.equal(context.result[2], 42);
+});
+
+test.for([false, true, 'terser'] as const)(
+  'namespace and default imports use only the ESM adapter: minify=%s',
+  async (minify, { project }) => {
+    if (minify === 'terser') await project.linkDependencies(['terser']);
+    await project.write({
+      'main.js': `import first from 'one';
+        import * as second from 'two';
+        import third, { answer } from 'three';
+        import { label } from 'four';
+        globalThis.read = () => [first, second, third(), answer, label];`,
+    });
+    const script = await project.buildScript(
+      {
+        externalGlobals: {
+          one: { name: 'One', url: 'https://example.test/one.js' },
+          two: { name: 'Two', url: 'https://example.test/two.js' },
+          three: { name: 'Three', url: 'https://example.test/three.js' },
+          four: { name: 'Four', url: 'https://example.test/four.js' },
+        },
+      },
+      { build: { minify } },
+    );
+    if (!minify) {
+      assert.equal(script.code.match(/_rt\.esm\(/g)?.length, 3);
+      assert.doesNotMatch(script.code, /_rt\.default\(|default: \(value\) =>/);
+      assert.match(
+        script.code,
+        /one = _rt\.esm\(one\);\s*two = _rt\.esm\(two\);\s*three = _rt\.esm\(three\);/,
+      );
+    }
+    const One = Object.freeze({ name: 'first' });
+    const Two = { default: 2 };
+    const Three = { default: () => 3, answer: 42 };
+    const Four = Object.defineProperty({}, 'label', { value: 'named' });
+    const context = vm.createContext({ One, Two, Three, Four });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(Array.from(context.read()), [One, Two, 3, 42, 'named']);
+  },
+);
+
+test.for([false, true, 'terser'] as const)(
+  'mixed default and named reads stay live without a namespace: minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import Value, { default as alias, label } from 'external-library';
+        globalThis.read = () => [new Value().id, alias, label];`,
+    });
+    const script = await buildGlobals(project, 'wrapper', minify);
+    assert.doesNotMatch(script.code, /Reflect\.ownKeys/);
+    const FixtureLib = {
+      default: class {
+        id = 1;
+      },
+      label: 'first',
+    };
+    const context = vm.createContext({ FixtureLib });
+    vm.runInContext(script.code, context);
+    assert.deepEqual(Array.from(context.read()), [
+      1,
+      FixtureLib.default,
+      'first',
+    ]);
+    FixtureLib.default = class {
+      id = 2;
+    };
+    FixtureLib.label = 'next';
+    assert.deepEqual(Array.from(context.read()), [
+      2,
+      FixtureLib.default,
+      'next',
+    ]);
+  },
+);
+
 test('default import functions stay callable without mutating a frozen global', async ({
   project,
 }) => {
@@ -169,6 +274,7 @@ test('default import functions stay callable without mutating a frozen global', 
   });
   const script = await project.buildScript({ externalGlobals });
   noRegistry(script.code);
+  assert.doesNotMatch(script.code, /_rt|Reflect\.ownKeys/);
   const value = Object.freeze(function (this: unknown) {
     'use strict';
     assert.equal(this, undefined);

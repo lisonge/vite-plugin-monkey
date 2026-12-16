@@ -1,3 +1,4 @@
+import { quoteString } from '../utils/code.ts';
 import { staticString } from '../ast/imports.ts';
 import MagicString from 'magic-string';
 import { Visitor } from 'vite';
@@ -6,7 +7,11 @@ import type { ESTree } from 'vite';
 export interface AssetMarker {
   encode(filename: string): string;
   contains(value: string): boolean;
-  expression(value: string, resolve: (name: string) => string): string;
+  expression(
+    value: string,
+    resolve: (name: string, quote: string) => string,
+    quote?: string,
+  ): string;
 }
 
 export function createAssetMarker(name: string): AssetMarker {
@@ -16,19 +21,20 @@ export function createAssetMarker(name: string): AssetMarker {
   return {
     encode: (filename) => start + Buffer.from(filename).toString('hex') + end,
     contains: (value) => value.includes(start),
-    expression(value, resolve) {
+    expression(value, resolve, quote = '"') {
       const parts: string[] = [];
       let offset = 0;
       for (const match of value.matchAll(pattern)) {
         const filename = Buffer.from(match[1], 'hex').toString();
-        parts.push(
-          JSON.stringify(value.slice(offset, match.index)),
-          resolve(filename),
-        );
+        if (offset < match.index)
+          parts.push(quoteString(value.slice(offset, match.index), quote));
+        parts.push(resolve(filename, quote));
         offset = match.index + match[0].length;
       }
-      if (!parts.length) return JSON.stringify(value);
-      parts.push(JSON.stringify(value.slice(offset)));
+      if (!parts.length) return quoteString(value, quote);
+      if (offset < value.length)
+        parts.push(quoteString(value.slice(offset), quote));
+      if (parts.length === 1) return parts[0];
       return '(' + parts.join('+') + ')';
     },
   };
@@ -36,7 +42,7 @@ export function createAssetMarker(name: string): AssetMarker {
 
 export interface RewriteAssetMarkersOptions {
   marker: AssetMarker;
-  resolve(name: string): string;
+  resolve(name: string, quote: string): string;
   newExpression?(node: ESTree.NewExpression, result: MagicString): void;
 }
 
@@ -62,8 +68,8 @@ export function rewriteAssetMarkers(
   ast: ESTree.Program,
   code: string,
   { marker, resolve, newExpression }: RewriteAssetMarkersOptions,
+  result = new MagicString(code),
 ): MagicString {
-  const result = new MagicString(code);
   new Visitor({
     'TemplateLiteral:exit'(node) {
       if (
@@ -83,14 +89,18 @@ export function rewriteAssetMarkers(
             '`${' + result.slice(expression.start, expression.end) + '}`',
           );
       });
-      result.update(node.start, node.end, '(' + parts.join('+') + ')');
+      result.update(
+        node.start,
+        node.end,
+        parts.length === 1 ? parts[0] : '(' + parts.join('+') + ')',
+      );
     },
     Literal(node) {
       if (typeof node.value === 'string' && marker.contains(node.value))
         result.update(
           node.start,
           node.end,
-          marker.expression(node.value, resolve),
+          marker.expression(node.value, resolve, code[node.start]),
         );
     },
     'NewExpression:exit'(node) {

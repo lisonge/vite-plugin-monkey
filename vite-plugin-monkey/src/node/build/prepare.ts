@@ -2,24 +2,26 @@ import {
   registerBuildResource,
   type BuildResource,
 } from '../assets/resources.ts';
-import { createCssResources } from '../dependencies/css-resources.ts';
+import { prepareResourceCalls } from '../dependencies/css-resources.ts';
+import { createAutoImports } from '../dependencies/auto-imports.ts';
+import { cssModuleId, cssResourceModuleId } from '../runtime/css.ts';
+import { workerAssetMarker } from '../workers/build.ts';
+import { getDependencyResolver } from '../dependencies/resolve.ts';
+import type { GrantValue } from '../config/types.ts';
+import { collectGrant } from '../permissions/detect.ts';
+import { buildGrants, callGrant } from '../permissions/grants.ts';
 import { parseResourceId } from '../dependencies/resource-modules.ts';
-import type { ResolvedConfig, Rolldown } from 'vite';
+import { parseSync, type ResolvedConfig, type Rolldown } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import {
-  assetModuleId,
-  assetRuntimeExpression,
   assetStringExpression,
+  assetMarker,
+  hasAssetMarker,
   replaceAssetMarkers,
 } from '../assets/resolve.ts';
-import { cssRuntimeExpression, cssModuleId } from '../runtime/css.ts';
-import { analyzeModule, type ModuleAnalysis } from '../modules/transform.ts';
-import { createInjector, type RuntimeBinding } from '../modules/injector.ts';
-import { finalizeWorkers } from '../workers/finalize.ts';
-import { workerRuntimeId } from '../workers/graph.ts';
-import { workerRuntimeExpression } from '../workers/runtime.ts';
+import { analyzeModule } from '../modules/transform.ts';
+import { collectWorkers } from '../workers/finalize.ts';
 
-const cssModuleEntryId = cssModuleId + '-entry';
 const polyfillId = '\0vite/legacy-polyfills';
 
 export async function prepareBuild(
@@ -28,47 +30,41 @@ export async function prepareBuild(
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
-  const workerFeatures = await finalizeWorkers(context, bundle, config);
-  const entryDependencies: string[] = [];
-  const chunks: Rolldown.OutputChunk[] = [];
-  const outputModules = new Map<
-    string,
-    { key: string; chunk: Rolldown.OutputChunk; analysis: ModuleAnalysis }
-  >();
-  const imported = new Set<string>();
-  const cssResources = createCssResources();
-  for (const chunk of Object.values(bundle)) {
-    if (chunk.type !== 'chunk') continue;
+  const chunks = Object.values(bundle).filter((item) => item.type === 'chunk');
+  const polyfill = chunks.find((chunk) => chunk.facadeModuleId === polyfillId);
+  const entries = chunks.filter((chunk) => chunk !== polyfill);
+  if (entries.length !== 1 || !entries[0].isEntry)
+    throw new Error(
+      '[plugin-monkey] Expected one userscript entry chunk, received: ' +
+        entries.map((chunk) => chunk.fileName).join(', '),
+    );
+  const entry = entries[0];
+  for (const chunk of chunks) {
     for (const id of chunk.moduleIds) {
       if (!parseResourceId(id)) continue;
       const resource: BuildResource =
         plugin.getModuleInfo(id)!.meta.monkeyResource;
       registerBuildResource(context, resource);
-      if (resource.loader === 'css') cssResources.add(resource.name);
     }
   }
-  for (const [key, chunk] of Object.entries(bundle)) {
-    if (chunk.type !== 'chunk') continue;
-    const ast = plugin.parse(chunk.code);
-    const source = replaceAssetMarkers(ast, chunk.code, context, bundle);
-    cssResources.inline(ast, source);
-    chunk.code = source.toString();
-    const analysis = analyzeModule(chunk.code, chunk.fileName);
-    // chunk.imports can still include tree-shaken imports.
-    for (const id of analysis.imports.keys()) imported.add(id);
-    outputModules.set(chunk.fileName, { key, chunk, analysis });
-    if (chunk.facadeModuleId !== polyfillId) chunks.push(chunk);
-    if (chunk.isEntry && chunk.facadeModuleId === polyfillId)
-      entryDependencies.push(chunk.fileName);
-  }
-  const firstEntryChunk = chunks.find((chunk) => chunk.isEntry);
+  const autoImports = createAutoImports(
+    plugin,
+    context.config,
+    getDependencyResolver(plugin.environment, context.config.entry),
+  );
+  const { workers, files, finalize } = collectWorkers(
+    context,
+    bundle,
+    config,
+    autoImports,
+  );
   const cssCode = Object.entries(bundle)
     .flatMap(([name, item]) => {
       if (
         item.type !== 'asset' ||
         !name.endsWith('.css') ||
-        (context.config.assetPublicPath &&
-          context.state.resources['asset:' + name])
+        files.has(name) ||
+        entry.code.includes(assetMarker(name))
       )
         return [];
       delete bundle[name];
@@ -76,55 +72,89 @@ export async function prepareBuild(
     })
     .join('')
     .trim();
-  const virtualModules = new Map<string, string>();
-  const only =
-    outputModules.size === 1
-      ? outputModules.values().next().value?.analysis
-      : undefined;
-  const injector = createInjector(only?.names.identifiers, only?.declarations);
-  let prelude = '';
+
+  const { grant } = context.config.userscript;
+  const hasCss =
+    cssCode ||
+    entry.imports.includes(cssModuleId) ||
+    entry.imports.includes(cssResourceModuleId);
+  const detected = Array.isArray(grant)
+    ? undefined
+    : collectGrant(
+        plugin,
+        entry,
+        hasCss ? `(${context.config.cssInject}\n)` : undefined,
+        typeof grant === 'function',
+      );
+  let selectedGrants: GrantValue | undefined;
+  // Only the optional text grant depends on the cache decision. Discover
+  // URL grants from retained asset markers before committing Worker edits.
+  await autoImports.resolve(
+    workers,
+    typeof grant === 'function'
+      ? () => {
+          const requested = new Set(detected).add('GM_getResourceText');
+          if (
+            context.config.assetPublicPath &&
+            (hasAssetMarker(entry.code) ||
+              hasAssetMarker(cssCode) ||
+              workers.some((worker) => workerAssetMarker.contains(worker.code)))
+          )
+            requested.add('GM_getResourceURL');
+          selectedGrants = callGrant(grant, buildGrants(context, requested));
+          return (
+            selectedGrants !== 'none' &&
+            selectedGrants.includes('GM_getResourceText')
+          );
+        }
+      : undefined,
+  );
+  const workerFeatures = await finalize();
+  const ast = parseSync(entry.fileName, entry.code, {
+    sourceType: 'module',
+  }).program;
+  const source = replaceAssetMarkers(ast, entry.code, context, bundle);
+  const cssCalls = prepareResourceCalls(ast, source);
+  entry.code = source.toString();
+  const analysis = analyzeModule(
+    entry.code,
+    entry.fileName,
+    source.hasChanged() ? undefined : ast,
+  );
+  let cssAssets = false;
+  let beforeEntry = '';
   if (cssCode) {
-    const inject = injector.use(cssModuleId, '_css');
     const text = assetStringExpression(
       ' ' + cssCode + ' ',
       context,
       bundle,
-      injector,
+      () => {
+        cssAssets = true;
+        return analysis.runtimeName + '.asset';
+      },
     );
-    prelude = `${inject}(${text});\n`;
-    entryDependencies.push(cssModuleEntryId);
-    virtualModules.set(cssModuleEntryId, injector.imports() + prelude);
+    beforeEntry = `${analysis.runtimeName}.css(${text});\n`;
   }
-  const runtimeBindings = new Map<string, RuntimeBinding>();
-  function bind(id: string, name: string, expression: string) {
-    runtimeBindings.set(id, {
-      name,
-      local: injector.use(id, name),
-      expression,
-    });
-  }
-  if (cssCode || imported.has(cssModuleId))
-    bind(
-      cssModuleId,
-      '_css',
-      cssRuntimeExpression(context.config.cssInject, cssResources.runtime()),
-    );
-  if (imported.has(assetModuleId) || injector.has(assetModuleId, 'getAssetUrl'))
-    bind(assetModuleId, 'getAssetUrl', assetRuntimeExpression);
-  if (workerFeatures)
-    bind(
-      workerRuntimeId,
-      'createWorker',
-      workerRuntimeExpression(workerFeatures),
-    );
+  const css =
+    cssCode || cssCalls
+      ? {
+          inject: context.config.cssInject,
+          calls: cssCalls,
+          extracted: !!cssCode,
+        }
+      : undefined;
   return {
-    chunks,
-    firstEntryChunk,
-    entryDependencies,
-    outputModules,
-    virtualModules,
-    prelude,
-    runtimeBindings,
+    entry,
+    polyfill,
+    selectedGrants,
+    detected,
+    analysis,
+    beforeEntry,
+    runtime: {
+      cssAssets,
+      css,
+      worker: workerFeatures,
+    },
   };
 }
 export type PreparedBuild = Awaited<ReturnType<typeof prepareBuild>>;

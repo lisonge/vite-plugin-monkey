@@ -1,43 +1,16 @@
-import http from 'node:http';
-import { test as base, expect } from '../../support/browser.ts';
+import { withRemoteModules, expect } from '../../support/browser.ts';
 import { buildOutput, userScript } from '../../support/project.ts';
 import monkey from '../../../src/node/index.ts';
 
-const test = base.extend<{ remote: { origin: string; requests: string[] } }>({
-  remote: async ({ disposables }, use) => {
-    const requests: string[] = [];
-    const server = http.createServer((req, res) => {
-      requests.push(req.url!);
-      res.writeHead(200, {
-        'Content-Type': 'text/javascript',
-        'Access-Control-Allow-Origin': '*',
-      });
-      const source =
-        req.url === '/dependency.js'
-          ? `export let count = 0; export const increment = () => ++count; export const answer = await Promise.resolve(42);`
-          : req.url === '/failure.js'
-            ? `throw new Error('remote evaluation failed');`
-            : req.url === '/effect.js'
-              ? `globalThis.effects = (globalThis.effects ?? 0) + 1;`
-              : `export { count, increment, answer } from './dependency.js'; export default 7; export function receiver() { return this; } export const url = import.meta.url;`;
-      res.end(source);
-    });
-    await new Promise<void>((resolve) =>
-      server.listen(0, '127.0.0.1', resolve),
-    );
-    disposables.defer(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-          server.closeAllConnections();
-        }),
-    );
-    const address = server.address();
-    if (!address || typeof address === 'string')
-      throw new Error('Missing server address');
-    await use({ origin: 'http://127.0.0.1:' + address.port, requests });
-  },
-});
+const test = withRemoteModules((path) =>
+  path === '/dependency.js'
+    ? `export let count = 0; export const increment = () => ++count; export const answer = await Promise.resolve(42);`
+    : path === '/failure.js'
+      ? `throw new Error('remote evaluation failed');`
+      : path === '/effect.js'
+        ? `globalThis.effects = (globalThis.effects ?? 0) + 1;`
+        : `export { count, increment, answer } from './dependency.js'; export default 7; export function receiver() { return this; } export const url = import.meta.url;`,
+);
 
 for (const lazy of [false, true])
   for (const minify of [false, true, 'terser'] as const) {
@@ -64,15 +37,23 @@ for (const lazy of [false, true])
       const script = await project.buildScript(
         {
           externalImports: {
-            'remote-module': { url: remote.origin + '/module.js' },
-            'remote-effect': { url: remote.origin + '/effect.js' },
+            'remote-module': {
+              url: remote.origin + '/module.js',
+              resource: false,
+            },
+            'remote-effect': {
+              url: remote.origin + '/effect.js',
+              resource: false,
+            },
           },
         },
         { build: { minify } },
       );
       await userscript.runBuilt(script, [script]);
       if (lazy) {
-        expect(remote.requests).toEqual([]);
+        await expect.poll(() => page.evaluate('typeof load')).toBe('function');
+        expect(remote.requests).toContain('/module.js');
+        expect(await page.evaluate('typeof check')).toBe('undefined');
         await page.evaluate('Promise.all([load(), load()])');
       }
       await expect
@@ -94,7 +75,7 @@ for (const lazy of [false, true])
     });
   }
 
-test('remote named, namespace and star re-exports stay lazy and live', async ({
+test('remote named, namespace and star re-exports stay live after hoisting', async ({
   project,
   page,
   remote,
@@ -107,10 +88,13 @@ test('remote named, namespace and star re-exports stay lazy and live', async ({
       export * as ns from 'remote-module'; export * from 'remote-module'; export const local = 9;`,
   });
   const script = await project.buildScript({
-    externalImports: { 'remote-module': { url: remote.origin + '/module.js' } },
+    externalImports: {
+      'remote-module': { url: remote.origin + '/module.js', resource: false },
+    },
   });
   await userscript.runBuilt(script, [script]);
-  expect(remote.requests).toEqual([]);
+  await expect.poll(() => page.evaluate('typeof load')).toBe('function');
+  expect(remote.requests).toContain('/module.js');
   expect(
     await page.evaluate(`(async () => { const m = await load(); m.increment(); return {
     count: m.count, renamed: m.renamed, namespace: m.ns.count, value: m.value, local: m.local,
@@ -127,7 +111,7 @@ test('remote named, namespace and star re-exports stay lazy and live', async ({
   expect(diagnostics.errors).toEqual([]);
 });
 
-test('failed static remote dependencies reject lazy imports before their body runs', async ({
+test('failed hoisted static dependencies prevent entry execution', async ({
   project,
   page,
   remote,
@@ -139,22 +123,24 @@ test('failed static remote dependencies reject lazy imports before their body ru
     'consumer.js': `import 'failure'; globalThis.executed = true;`,
   });
   const script = await project.buildScript({
-    externalImports: { failure: { url: remote.origin + '/failure.js' } },
+    externalImports: {
+      failure: { url: remote.origin + '/failure.js', resource: false },
+    },
   });
   await userscript.runBuilt(script, [script]);
-  expect(remote.requests).toEqual([]);
-  expect(await page.evaluate('load()')).toBe('remote evaluation failed');
-  expect(await page.evaluate('load()')).toBe('remote evaluation failed');
+  await expect
+    .poll(() => diagnostics.errors.join('\n'))
+    .toContain('remote evaluation failed');
+  expect(await page.evaluate('typeof globalThis.load')).toBe('undefined');
   expect(await page.evaluate('globalThis.executed')).toBeUndefined();
   expect(remote.requests.filter((url) => url === '/failure.js')).toHaveLength(
     1,
   );
-  expect(diagnostics.errors).toEqual([]);
 });
 
-for (const split of [false, true])
+for (const dynamicLocal of [false, true])
   for (const minify of [false, true]) {
-    test(`native external imports stay lazy, cache namespaces and retain failures: split=${split}, minify=${minify}`, async ({
+    test(`native external imports stay lazy, cache namespaces and retain failures: dynamicLocal=${dynamicLocal}, minify=${minify}`, async ({
       project,
       page,
       remote,
@@ -164,7 +150,7 @@ for (const split of [false, true])
       const load = `() => import('remote-module')`;
       await project.write({
         'main.js': `import { value } from 'fixture-global'; globalThis.value = value;
-          globalThis.load = ${split ? "() => import('./lazy.js').then(m => m.load())" : load};
+          globalThis.load = ${dynamicLocal ? "() => import('./lazy.js').then(m => m.load())" : load};
           globalThis.failure = () => import('failure').catch(error => error.message);`,
         'lazy.js': `export const load = ${load};`,
       });
@@ -174,8 +160,11 @@ for (const split of [false, true])
             'fixture-global': { name: 'Fixture', url: [] },
           },
           externalImports: {
-            'remote-module': { url: remote.origin + '/module.js' },
-            failure: { url: remote.origin + '/failure.js' },
+            'remote-module': {
+              url: remote.origin + '/module.js',
+              resource: false,
+            },
+            failure: { url: remote.origin + '/failure.js', resource: false },
           },
         },
         { build: { minify } },
@@ -230,6 +219,132 @@ test('top-level await waits for a mapped native module', async ({
   await expect.poll(() => page.evaluate('globalThis.answer')).toBe(42);
   expect(diagnostics.errors).toEqual([]);
 });
+
+for (const resource of [false, true, 'auto'] as const) {
+  test(`shared imports use the main global and Worker ESM: resource=${resource}`, async ({
+    project,
+    page,
+    remote,
+    userscript,
+    diagnostics,
+  }) => {
+    await project.write({
+      'shared.js': `import { answer } from 'shared-lib';
+        export const read = async () => [answer, (await import('shared-lib')).answer];`,
+      'main.js': `import { read } from './shared.js';
+        import W from './worker.js?worker&inline';
+        const worker = new W();
+        globalThis.result = Promise.all([read(), new Promise((resolve, reject) => {
+          worker.onmessage = ({data}) => { worker.terminate(); resolve(data); };
+          worker.onerror = reject;
+        })]);`,
+      'worker.js': `import { read } from './shared.js'; self.postMessage(await read());`,
+    });
+    const url = remote.origin + '/dependency.js';
+    const script = await project.buildScript({
+      externalGlobals: {
+        'shared-lib': {
+          name: 'SharedLib',
+          url: 'https://example.test/global.js',
+        },
+      },
+      externalImports: { 'shared-lib': { url, resource } },
+    });
+    expect(remote.requests.splice(0)).toEqual(
+      resource === 'auto' ? ['/dependency.js'] : [],
+    );
+    expect(script.code).toMatch(
+      /@require\s+https:\/\/example\.test\/global\.js/,
+    );
+    await page.evaluate(() =>
+      Reflect.set(globalThis, 'SharedLib', { answer: 7 }),
+    );
+    await userscript.runBuilt(script, [script], {
+      cachedResources: resource ? { [url]: 'export const answer = 42;' } : {},
+    });
+    expect(await page.evaluate('globalThis.result')).toEqual([
+      [7, 7],
+      [42, 42],
+    ]);
+    expect(remote.requests).toEqual(resource ? [] : ['/dependency.js']);
+    expect(diagnostics.errors).toEqual([]);
+  });
+}
+
+test('auto inspects each retained URL once across main and Worker and preserves relative re-exports', async ({
+  project,
+  page,
+  remote,
+  userscript,
+  diagnostics,
+}) => {
+  await project.write({
+    'main.js': `import WorkerModule from './worker.js?worker';
+      import { answer } from 'standalone';
+      const worker = new WorkerModule();
+      globalThis.result = Promise.all([answer, import('dependent').then(m => m.default),
+        new Promise((resolve, reject) => {
+          worker.onmessage = ({data}) => { worker.terminate(); resolve(data); };
+          worker.onerror = reject;
+        })]);`,
+    'worker.js': `import { answer } from 'dependent';
+      self.postMessage([answer, (await import('standalone')).answer]);`,
+  });
+  const url = remote.origin + '/dependency.js';
+  const script = await project.buildScript({
+    externalImports: {
+      standalone: { url },
+      dependent: { url: remote.origin + '/module.js' },
+    },
+  });
+  expect(remote.requests.splice(0).sort()).toEqual([
+    '/dependency.js',
+    '/module.js',
+  ]);
+  expect(script.code).toMatch(/@resource\s+import:standalone\s+/);
+  expect(script.code).not.toMatch(/import:dependent|virtual:monkey-import:/);
+  await userscript.runBuilt(script, [script], {
+    cachedResources: { [url]: 'export const answer = 9;' },
+  });
+  await expect
+    .poll(() => page.evaluate('globalThis.result'))
+    .toEqual([9, 7, [42, 9]]);
+  expect(diagnostics.errors).toEqual([]);
+});
+
+for (const callback of [true, false]) {
+  test(`default caching falls back to native main and Worker imports without grants: callback=${callback}`, async ({
+    project,
+    page,
+    remote,
+    userscript,
+    diagnostics,
+  }) => {
+    await project.write({
+      'main.js': `import { answer } from 'shared';
+        import W from './worker.js?worker&inline';
+        const worker = new W();
+        worker.onmessage = ({ data }) => { globalThis.result = [answer, data]; worker.terminate(); };`,
+      'worker.js': "self.postMessage((await import('shared')).answer);",
+    });
+    const script = await project.buildScript({
+      userscript: { grant: callback ? () => 'none' : 'none' },
+      externalImports: { shared: { url: remote.origin + '/dependency.js' } },
+    });
+    expect(remote.requests.splice(0)).toEqual(
+      callback ? ['/dependency.js'] : [],
+    );
+    expect(script.code).toMatch(/@grant\s+none/);
+    expect(script.code).not.toMatch(
+      /@resource|GM_getResourceText|virtual:monkey-import:/,
+    );
+    await userscript.runBuilt(script, [script]);
+    await expect
+      .poll(() => page.evaluate('globalThis.result'))
+      .toEqual([42, 42]);
+    expect(diagnostics.errors).toEqual([]);
+  });
+}
 
 for (const query of ['?worker', '?worker&inline'])
   for (const resource of [false, true])

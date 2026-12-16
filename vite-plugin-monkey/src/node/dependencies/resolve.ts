@@ -1,36 +1,55 @@
+import path from 'node:path';
+import { memoize } from '../utils/memoize.ts';
 import type { Environment } from 'vite';
-import type { DependencyUrl, PackageContext } from '../config/types.ts';
-import { getNpmCdnPath } from '../npm-cdn.ts';
+import type { DependencyUrl } from '../config/types.ts';
 import { createPackageResolver, type PackageResolver } from '../utils/pkg.ts';
 
 export async function resolveDependency(
   resolvePackage: PackageResolver,
   importName: string,
   dependency: DependencyUrl,
-  packages?: Map<string | undefined, PackageContext>,
 ) {
   if (typeof dependency === 'string') return { url: dependency };
-  const path = getNpmCdnPath(dependency);
-  const pkg = packages?.get(path) ?? (await resolvePackage(importName, path));
-  packages?.set(path, pkg);
-  return { url: await dependency(pkg), pkg };
-}
-
-// Imports and resources map each specifier to one URL per build.
-export function createDependencyResolver(
-  environment: Environment,
-  entry: string,
-) {
-  const resolvePackage = createPackageResolver(environment, entry);
-  const cache = new Map<string, ReturnType<typeof resolveDependency>>();
-  return (name: string, url: DependencyUrl) => {
-    let pending = cache.get(name);
-    if (!pending) {
-      pending = resolveDependency(resolvePackage, name, url);
-      cache.set(name, pending);
-    }
-    return pending;
+  const { path: cdnPath, local = true } = dependency;
+  const { pkg, root } = await resolvePackage(importName, cdnPath);
+  return {
+    url: await dependency.resolve(pkg),
+    pkg,
+    localFile: local
+      ? path.join(root, pkg.resolveName.split(/[?#]/)[0])
+      : undefined,
   };
 }
 
-export type DependencyResolver = ReturnType<typeof createDependencyResolver>;
+// Reuse package metadata across transform, virtual modules and final output.
+// Each watch build starts with fresh resolution, including failed lookups.
+const resolvers = new WeakMap<Environment, DependencyResolver>();
+export function resetDependencies(environment: Environment) {
+  resolvers.delete(environment);
+}
+
+export type DependencyResolver = (
+  name: string,
+  url: DependencyUrl,
+) => ReturnType<typeof resolveDependency>;
+
+export function getDependencyResolver(
+  environment: Environment,
+  entry: string,
+): DependencyResolver {
+  const existing = resolvers.get(environment);
+  if (existing) return existing;
+  let resolvePackage: PackageResolver | undefined;
+  const byName = memoize((name: string) => {
+    const getPackage = memoize((path: string | undefined) => {
+      resolvePackage ??= createPackageResolver(environment, entry);
+      return resolvePackage(name, path);
+    });
+    return memoize((link: DependencyUrl) =>
+      resolveDependency((_, path) => getPackage(path), name, link),
+    );
+  });
+  const resolve: DependencyResolver = (name, url) => byName(name)(url);
+  resolvers.set(environment, resolve);
+  return resolve;
+}

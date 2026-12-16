@@ -14,8 +14,8 @@ export default defineConfig(({ mode }) => ({
       externalResources:
         mode === 'external'
           ? {
-              'normalize.css?raw': { loader: 'raw', url: npmCdn.jsdelivr() },
-              'normalize.css?url': { loader: 'url', url: npmCdn.jsdelivr() },
+              'normalize.css?raw': npmCdn.jsdelivr({ loader: 'raw' }),
+              'normalize.css?url': npmCdn.jsdelivr({ loader: 'url' }),
             }
           : undefined,
     }),

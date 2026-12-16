@@ -1,3 +1,4 @@
+import { nativeGlobalsAudit } from '../../support/native-globals-audit.ts';
 import { test, expect } from '../../support/browser.ts';
 
 test('all newly audited exports survive bundling and minification without an iframe', async ({
@@ -7,33 +8,9 @@ test('all newly audited exports survive bundling and minification without an ifr
   diagnostics,
 }) => {
   void host;
-  await project.copy('native-globals-audit');
-  await project.linkDependencies(['core-js-pure']);
-  const script = await project.buildScript(
-    {
-      nativeGlobals: {
-        names: [
-          'Error',
-          'EvalError',
-          'RangeError',
-          'ReferenceError',
-          'SyntaxError',
-          'TypeError',
-          'URIError',
-          'RegExp',
-          'JSON',
-          'Reflect',
-          'globalThis',
-          'self',
-          'Observable',
-          'compositeKey',
-          'compositeSymbol',
-        ],
-        source: 'polyfill',
-      },
-    },
-    { build: { minify: true } },
-  );
+  const script = await project.buildScript(await nativeGlobalsAudit(project), {
+    build: { minify: true },
+  });
   await page.evaluate((code) => new Function(code)(), script.code);
   await expect(page.locator('body')).toHaveAttribute(
     'data-audit',
@@ -46,7 +23,7 @@ test('all newly audited exports survive bundling and minification without an ifr
 for (const mode of ['iframe', 'polyfill', 'mixed'] as const) {
   const source = mode === 'mixed' ? 'polyfill' : mode;
   for (const dynamic of [false, true]) {
-    test(`${mode} protects ${dynamic ? 'split' : 'single'} production output on a polluted page`, async ({
+    test(`${mode} protects ${dynamic ? 'dynamic' : 'static'} production output on a polluted page`, async ({
       project,
       page,
       host,

@@ -17,19 +17,10 @@ export const existFile = async (path: string) => {
   }
 };
 
-export async function* walk(dirPath: string) {
-  const pathnames = (await fs.readdir(dirPath)).map((s) =>
-    path.join(dirPath, s),
-  );
-  while (pathnames.length > 0) {
-    const pathname = pathnames.pop()!;
-    const state = await fs.lstat(pathname);
-    if (state.isFile()) {
-      yield pathname;
-    } else if (state.isDirectory()) {
-      pathnames.push(
-        ...(await fs.readdir(pathname)).map((s) => path.join(pathname, s)),
-      );
-    }
+export async function* walk(dirPath: string): AsyncGenerator<string> {
+  for (const item of await fs.readdir(dirPath, { withFileTypes: true })) {
+    const filename = path.join(dirPath, item.name);
+    if (item.isFile()) yield filename;
+    else if (item.isDirectory()) yield* walk(filename);
   }
 }

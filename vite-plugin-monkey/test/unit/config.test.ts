@@ -36,29 +36,22 @@ test.for([
   );
 });
 
-test.for(['externalGlobals', 'externalResources'] as const)(
-  'externalImports rejects duplicate entries in %s',
-  async (field, { project }) => {
-    await assert.rejects(
-      createContext(
-        {
-          entry: 'main.js',
-          externalImports: {
-            fixture: { url: 'https://example.test/module.js' },
-          },
-          [field]: {
-            fixture:
-              field === 'externalGlobals'
-                ? { name: 'Fixture', url: [] }
-                : { url: 'https://example.test/module.js', loader: 'raw' },
-          },
-        },
-        project.root,
-      ),
-      /cannot appear in both externalImports/,
-    );
-  },
-);
+test('externalImports rejects duplicate entries in externalResources', async ({
+  project,
+}) => {
+  const url = 'https://example.test/module.js';
+  await assert.rejects(
+    createContext(
+      {
+        entry: 'main.js',
+        externalImports: { fixture: { url } },
+        externalResources: { fixture: { url, loader: 'raw' } },
+      },
+      project.root,
+    ),
+    /cannot appear in both externalImports and externalResources/,
+  );
+});
 
 test('configuration is cloned and frozen while build state is instance-local', async ({
   project,
@@ -615,12 +608,31 @@ test.for(['externalGlobals', 'externalResources', 'externalImports'] as const)(
   },
 );
 
+const resolveCdnUrl = () => 'https://example.test/module.js';
 test.for([
   ['externalGlobals', {}],
   ['externalGlobals', { global: 'Library', url: [] }],
   ['externalGlobals', { name: 'Library', urls: [] }],
   ['externalGlobals', { name: 'Library', url: '' }],
   ['externalGlobals', { name: 'Library', url: [42] }],
+  ['externalGlobals', { name: 'Library', url: [{ local: true }] }],
+  ['externalImports', { url: resolveCdnUrl }],
+  ['externalGlobals', { name: 'Remote', url: resolveCdnUrl }],
+  [
+    'externalGlobals',
+    { name: 'Remote', url: ['https://example.test/setup.js', resolveCdnUrl] },
+  ],
+  ['externalResources', { url: resolveCdnUrl }],
+  ['externalImports', { url: { local: 'true', resolve: resolveCdnUrl } }],
+  [
+    'externalImports',
+    { url: { local: true, path: 1, resolve: resolveCdnUrl } },
+  ],
+  ['externalResources', { url: { local: null, resolve: resolveCdnUrl } }],
+  [
+    'externalResources',
+    { url: { local: false, resolve: resolveCdnUrl, extra: 1 } },
+  ],
   [
     'externalGlobals',
     { name: 'Library', url: [['https://example.test/library.js']] },

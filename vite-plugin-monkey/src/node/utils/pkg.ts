@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createIdResolver, normalizePath, type Environment } from 'vite';
 import type { PackageContext } from '../config/types.ts';
-import { existFile, isOutside } from './files.ts';
+import { memoize } from './memoize.ts';
+import { isOutside } from './files.ts';
 
 interface RawPackageJson {
   name?: string;
@@ -26,29 +27,35 @@ interface PackageJson {
   bugs?: string;
 }
 
-export const getProjectPkg = async (root: string): Promise<PackageJson> => {
-  let dir = path.resolve(root);
-  let rawPkg: RawPackageJson | undefined;
+async function readPackage(root: string): Promise<RawPackageJson | undefined> {
+  const filename = path.join(root, 'package.json');
+  try {
+    return JSON.parse(await fs.readFile(filename, 'utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new Error(`[plugin-monkey] Invalid JSON in ${filename}`, {
+        cause: error,
+      });
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+  }
+}
+
+type ReadPackage = typeof readPackage;
+
+async function findPackage(dir: string, read: ReadPackage, name?: string) {
   while (true) {
-    const filename = path.join(dir, 'package.json');
-    try {
-      const source = await fs.readFile(filename, 'utf-8');
-      try {
-        rawPkg = JSON.parse(source);
-      } catch (cause) {
-        throw new Error(`[plugin-monkey] Invalid JSON in ${filename}`, {
-          cause,
-        });
-      }
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    const root = name ? path.join(dir, 'node_modules', name) : dir;
+    const pkg = await read(root);
+    if (pkg) return { root, pkg };
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir) return;
     dir = parent;
   }
+}
 
+export const getProjectPkg = async (root: string): Promise<PackageJson> => {
+  const rawPkg = (await findPackage(path.resolve(root), readPackage))?.pkg;
   const pkg: PackageJson = {};
   if (!rawPkg) return pkg;
   Object.entries(rawPkg).forEach(([k, v]) => {
@@ -84,45 +91,43 @@ const packageRootFromPath = (filename: string) =>
     /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)(?:\/|$)/,
   )?.[1];
 
-const findInstalledPackage = async (
-  name: string,
-  entry: string,
-): Promise<string | undefined> => {
-  let dir = path.dirname(entry);
-  while (true) {
-    const packageRoot = path.join(dir, 'node_modules', name);
-    if (await existFile(path.join(packageRoot, 'package.json')))
-      return packageRoot;
-    const parent = path.dirname(dir);
-    if (parent === dir) return;
-    dir = parent;
-  }
-};
+export interface ResolvedPackage {
+  root: string;
+  pkg: PackageContext;
+}
 
 export function createPackageResolver(environment: Environment, entry: string) {
   const resolve = createIdResolver(environment.config);
+  const read = memoize(readPackage);
+  const fromFile = async (filename: string) => {
+    // Ignore subdirectory package.json files such as preact/hooks/package.json.
+    const root = packageRootFromPath(filename);
+    const pkg = root && (await read(root));
+    if (pkg) return { root, pkg };
+  };
   return async (
     importName: string,
     cdnPath?: string,
-  ): Promise<PackageContext> => {
+  ): Promise<ResolvedPackage> => {
     const id = importName.split('?')[0];
     const aliased = (await resolve(environment, id, entry, true)) ?? id;
-    const getInstalledRoot = async () => {
-      if (path.isAbsolute(aliased)) return packageRootFromPath(aliased);
+    const getInstalled = async () => {
+      if (path.isAbsolute(aliased)) return fromFile(aliased);
       const name = aliased.match(/^(@[^/]+\/[^/]+|[^./@][^/:]*)/)?.[0];
       if (!name) return;
-      return findInstalledPackage(
-        name,
+      return findPackage(
         environment.config.resolve.dedupe.includes(name)
-          ? path.join(environment.config.root, 'index.html')
-          : entry,
+          ? environment.config.root
+          : path.dirname(entry),
+        read,
+        name,
       );
     };
-    let root: string | undefined;
+    let installed;
     let resolveName = cdnPath;
     if (cdnPath !== undefined) {
       // A CDN file need not be exported, or even installed locally.
-      root = await getInstalledRoot();
+      installed = await getInstalled();
     } else {
       const resolved = await resolve(environment, id, entry);
       if (!resolved || !path.isAbsolute(resolved))
@@ -130,26 +135,23 @@ export function createPackageResolver(environment: Environment, entry: string) {
           `[plugin-monkey] Cannot resolve npm dependency ${importName} to a file`,
         );
       const filename = resolved.split('?')[0];
-      root = packageRootFromPath(filename);
-      if (!root || !(await existFile(path.join(root, 'package.json')))) {
+      installed = await fromFile(filename);
+      if (!installed) {
         // Workspace packages may resolve through node_modules symlinks.
-        const installed = await getInstalledRoot();
-        root = installed ? await fs.realpath(installed) : undefined;
+        installed = await getInstalled();
+        if (installed) installed.root = await fs.realpath(installed.root);
       }
-      if (root) {
-        const relative = path.relative(root, filename);
-        if (isOutside(relative)) root = undefined;
+      if (installed) {
+        const relative = path.relative(installed.root, filename);
+        if (isOutside(relative)) installed = undefined;
         else resolveName = normalizePath(relative);
       }
     }
-    if (!root || !(await existFile(path.join(root, 'package.json'))))
+    if (!installed)
       throw new Error(
         `[plugin-monkey] Dependency ${importName} does not resolve to an installed npm package`,
       );
-    // Ignore subdirectory package.json files such as preact/hooks/package.json.
-    const pkg: RawPackageJson = JSON.parse(
-      await fs.readFile(path.join(root, 'package.json'), 'utf8'),
-    );
+    const { root, pkg } = installed;
     if (!pkg.name)
       throw new Error(
         `[plugin-monkey] Missing npm package name for ${importName}`,
@@ -159,10 +161,13 @@ export function createPackageResolver(environment: Environment, entry: string) {
         `[plugin-monkey] not found module ${importName} version, use ${pkg.name}@latest`,
       );
     return {
-      importName,
-      name: pkg.name,
-      version: pkg.version ?? 'latest',
-      resolveName: resolveName!,
+      root,
+      pkg: {
+        importName,
+        name: pkg.name,
+        version: pkg.version ?? 'latest',
+        resolveName: resolveName!,
+      },
     };
   };
 }

@@ -10,13 +10,13 @@ export const configFactory: PluginFactory = (getConfig) => {
       order: 'post',
       handler(userConfig): UserConfig {
         const options = getConfig();
-        if (options.assetPublicPath) {
-          const build = (userConfig.build ??= {});
-          const rolldown = (build.rolldownOptions ??= {});
-          const output = (rolldown.output ??= {});
-          for (const item of Array.isArray(output) ? output : [output]) {
+        const build = (userConfig.build ??= {});
+        const rolldown = (build.rolldownOptions ??= {});
+        const output = (rolldown.output ??= {});
+        for (const item of Array.isArray(output) ? output : [output]) {
+          item.codeSplitting = false;
+          if (options.assetPublicPath)
             item.assetFileNames ??= '[name]-[hash][extname]';
-          }
         }
         return {
           experimental: {
@@ -40,6 +40,7 @@ export const configFactory: PluginFactory = (getConfig) => {
             sourcemap: false,
             rolldownOptions: {
               input: options.entry,
+              preserveEntrySignatures: false,
               external: Object.keys(options.externalGlobals),
               onLog(level, log, defaultHandler) {
                 // ignore top-level await warning

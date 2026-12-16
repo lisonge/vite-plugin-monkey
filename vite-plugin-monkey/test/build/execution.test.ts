@@ -3,10 +3,6 @@ import vm from 'node:vm';
 import type { InlineConfig, Rolldown } from 'vite';
 import { test } from '../support/fixture.ts';
 
-const cases = [false, true].flatMap((split) =>
-  [false, true].map((minify) => ({ split, minify })),
-);
-
 test('external global bindings are available during synchronous startup', async ({
   project,
 }) => {
@@ -30,41 +26,38 @@ test('external global bindings are available during synchronous startup', async 
   assert.deepEqual(events, [42]);
 });
 
-test.for([false, true])(
-  'terser options and synchronous startup survive final compression: split=%s',
-  async (split, { project }) => {
-    await project.linkDependencies(['terser']);
-    await project.write({
-      'main.js': `import './effect.js'; console.log('remove this'); globalThis.answer = 42;`,
-      'effect.js': `globalThis.effect = true;`,
-    });
-    const script = await project.buildScript(
-      {},
-      {
-        build: {
-          minify: 'terser',
-          terserOptions: {
-            maxWorkers: 1,
-            compress: { drop_console: true },
-            mangle: false,
-          },
-          rolldownOptions: { output: split ? { preserveModules: true } : {} },
+test('terser options and synchronous startup survive final compression', async ({
+  project,
+}) => {
+  await project.linkDependencies(['terser']);
+  await project.write({
+    'main.js': `import './effect.js'; console.log('remove this'); globalThis.answer = 42;`,
+    'effect.js': `globalThis.effect = true;`,
+  });
+  const script = await project.buildScript(
+    {},
+    {
+      build: {
+        minify: 'terser',
+        terserOptions: {
+          maxWorkers: 1,
+          compress: { drop_console: true },
+          mangle: false,
         },
       },
-    );
-    const context = vm.createContext({});
-    vm.runInContext(script.code, context);
-    assert.equal(context.answer, 42);
-    assert.equal(context.effect, true);
-    assert.doesNotMatch(script.code, /remove this/);
-  },
-);
-function capture(split: boolean, minify: boolean) {
+    },
+  );
+  const context = vm.createContext({});
+  vm.runInContext(script.code, context);
+  assert.equal(context.answer, 42);
+  assert.equal(context.effect, true);
+  assert.doesNotMatch(script.code, /remove this/);
+});
+function capture(minify: boolean) {
   let chunks: Rolldown.OutputChunk[] = [];
   const config: InlineConfig = {
     build: {
       minify,
-      rolldownOptions: { output: split ? { preserveModules: true } : {} },
     },
     plugins: [
       {
@@ -83,41 +76,37 @@ function capture(split: boolean, minify: boolean) {
   return { config, chunks: () => chunks };
 }
 
-test.for(cases)(
+test.for([false, true])(
   'synchronous startup, bindings and dependency order: %j',
-  async ({ split, minify }, { project }) => {
+  async (minify, { project }) => {
     await project.write({
       'main.js': `import { value, increment } from './value.js'; import './effect.js'; increment(); events.push('entry:' + value);`,
       'value.js': `events.push('value'); export let value = 1; export function increment() { value++; }`,
       'effect.js': `events.push('effect');`,
     });
-    const probe = capture(split, minify);
+    const probe = capture(minify);
     const script = await project.buildScript({}, probe.config);
-    assert.equal(probe.chunks().length, split ? 3 : 1);
+    assert.equal(probe.chunks().length, 1);
     const events: string[] = [];
     const tick = Promise.resolve().then(() => events.push('microtask'));
     vm.runInNewContext(script.code, { events });
     assert.deepEqual(events, ['value', 'effect', 'entry:2']);
     await tick;
     assert.deepEqual(events, ['value', 'effect', 'entry:2', 'microtask']);
-    if (!split)
-      assert.doesNotMatch(
-        script.code,
-        /__vite_ssr_|Missing module registration/,
-      );
+    assert.doesNotMatch(script.code, /__vite_ssr_|Missing module registration/);
   },
 );
 
-test.for(cases)(
+test.for([false, true])(
   'synchronous startup throws before returning: %j',
-  async ({ split, minify }, { project }) => {
+  async (minify, { project }) => {
     await project.write({
       'main.js': `import './effect.js'; throw new Error('startup failed');`,
       'effect.js': `events.push('effect');`,
     });
-    const probe = capture(split, minify);
+    const probe = capture(minify);
     const script = await project.buildScript({}, probe.config);
-    assert.equal(probe.chunks().length, split ? 2 : 1);
+    assert.equal(probe.chunks().length, 1);
     const events: string[] = [];
     assert.throws(
       () => vm.runInNewContext(script.code, { events }),
@@ -157,52 +146,49 @@ test('static chunk cycles link hoisted functions and execute synchronously', asy
     'a.js': `import { result } from './b.js'; export function answer() { return 42; } export { result };`,
     'b.js': `import { answer } from './a.js'; export const result = answer();`,
   });
-  const probe = capture(true, false);
+  const probe = capture(false);
   const script = await project.buildScript({}, probe.config);
-  assert.equal(probe.chunks().length, 3);
+  assert.equal(probe.chunks().length, 1);
   const events: number[] = [];
   vm.runInNewContext(script.code, { events });
   assert.deepEqual(events, [42]);
 });
 
-test('static async chunk waits without blocking an independent sibling', async ({
+test('single chunk resumes after a static dependency awaits', async ({
   project,
 }) => {
   await project.write({
     'main.js': `import './waiting.js'; import './sibling.js'; events.push('entry'); done();`,
     'waiting.js': `events.push('waiting'); await gate; events.push('resolved');`,
-    'sibling.js': `events.push('sibling'); sibling();`,
+    'sibling.js': `events.push('sibling');`,
   });
-  const probe = capture(true, false);
+  const probe = capture(false);
   const script = await project.buildScript({}, probe.config);
-  assert.equal(probe.chunks().length, 3);
+  assert.equal(probe.chunks().length, 1);
   const gate = Promise.withResolvers<void>();
-  const sibling = Promise.withResolvers<void>();
   const done = Promise.withResolvers<void>();
   const events: string[] = [];
   vm.runInNewContext(script.code, {
     events,
     gate: gate.promise,
-    sibling: sibling.resolve,
     done: done.resolve,
   });
-  await sibling.promise;
-  assert.deepEqual(events, ['waiting', 'sibling']);
+  assert.deepEqual(events, ['waiting']);
   gate.resolve();
   await done.promise;
-  assert.deepEqual(events, ['waiting', 'sibling', 'resolved', 'entry']);
+  assert.deepEqual(events, ['waiting', 'resolved', 'sibling', 'entry']);
 });
 
-test('default splitting keeps dynamic code separate and its evaluation deferred', async ({
+test('local dynamic imports stay in the entry and defer evaluation', async ({
   project,
 }) => {
   await project.write({
     'main.js': `events.push('entry'); globalThis.load = () => import('./lazy.js');`,
     'lazy.js': `events.push('lazy'); export const answer = 42;`,
   });
-  const probe = capture(false, false);
+  const probe = capture(false);
   const script = await project.buildScript({}, probe.config);
-  assert.equal(probe.chunks().length, 2);
+  assert.equal(probe.chunks().length, 1);
   const events: string[] = [];
   const context = vm.createContext({ events });
   vm.runInContext(script.code, context);
@@ -276,7 +262,7 @@ test.for(
           minify,
           rolldownOptions: {
             output: {
-              preserveModules: true,
+              codeSplitting: true,
               entryFileNames: 'nested/[name].js',
             },
           },
@@ -284,7 +270,6 @@ test.for(
       },
     );
     assert.doesNotMatch(script.code, /virtual:entry/);
-    if (!minify) assert.match(script.code, /\.start\("\.\/nested\/main.js"\)/);
     const events: string[] = [];
     const context = vm.createContext({
       events,
@@ -304,3 +289,50 @@ test.for(
     assert.deepEqual(events, [...expected, 'lazy']);
   },
 );
+
+test('an additional emitted JS entry cannot replace the userscript', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': 'globalThis.started = true;' });
+  await assert.rejects(
+    project.buildScript(
+      {},
+      {
+        plugins: [
+          {
+            name: 'extra-entry',
+            buildStart() {
+              this.emitFile({ type: 'chunk', id: 'virtual:extra' });
+            },
+            resolveId(id) {
+              if (id === 'virtual:extra') return id;
+            },
+            load(id) {
+              if (id === 'virtual:extra') return 'globalThis.extra=true;';
+            },
+          },
+        ],
+      },
+    ),
+    /Expected one userscript entry chunk/,
+  );
+});
+test('one client chunk keeps a lazy cycle and ignores the entry export', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': "export const seed=41; globalThis.load=()=>import('./lazy.js');",
+    'lazy.js':
+      "import {seed} from './main.js'; globalThis.runs++; export const value=seed+1;",
+  });
+  const probe = capture(false);
+  const script = await project.buildScript({}, probe.config);
+  assert.equal(probe.chunks().length, 1);
+  const context = vm.createContext({ runs: 0 });
+  vm.runInContext(script.code, context);
+  assert.equal(context.runs, 0);
+  const lazy = await context.load();
+  assert.equal(lazy.value, 42);
+  assert.equal(await context.load(), lazy);
+  assert.equal(context.runs, 1);
+});

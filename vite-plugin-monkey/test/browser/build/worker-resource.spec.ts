@@ -50,6 +50,7 @@ for (const { mode, form } of cases) {
             }
           : {}),
       });
+      expect(script.code).not.toMatch(/MessageChannel|function bootstrap\(/);
       const harness = await runWorkerFixture(
         { page, diagnostics, userscript, disposables },
         script,
@@ -111,7 +112,7 @@ for (const { mode, form } of cases) {
           (await harness.calls()).filter(
             (name) => name === 'asset:' + lazyResource!.fileName,
           ),
-        ).toHaveLength(2);
+        ).toHaveLength(1);
       }
       expect(await harness.call(0, 'lazy')).toMatchObject({
         sameNamespace: true,
@@ -174,7 +175,7 @@ for (const { mode, form } of cases) {
       ).toEqual([]);
       if (mode === 'resource') {
         if (form === 'constructor') {
-          for (const directory of ['workers/', 'chunks/', 'media/']) {
+          for (const directory of ['workers/', 'media/']) {
             expect(
               output.some((item) => item.fileName.startsWith(directory)),
             ).toBe(true);
@@ -183,7 +184,9 @@ for (const { mode, form } of cases) {
         const resources = [
           ...script.code.matchAll(/@resource\s+(\S+)\s+(\S+)/g),
         ];
-        expect(resources.length).toBeGreaterThanOrEqual(3);
+        expect(
+          resources.filter(([, name]) => name.endsWith('.js')),
+        ).toHaveLength(form === 'inline-query' ? 0 : 1);
         expect(resources.some(([, name]) => name.endsWith('.js'))).toBe(
           form !== 'inline-query',
         );
@@ -207,13 +210,15 @@ for (const { mode, form } of cases) {
           );
       } else {
         expect(await harness.calls()).toEqual([]);
-        expect(script.code).not.toMatch(/@resource\s|@grant\s+GM_getResource/);
+        expect(script.code).not.toMatch(
+          /@resource\s|@grant\s+GM_getResource|MessageChannel/,
+        );
       }
     });
   });
 }
 
-test('resource bridge failure reaches Worker error listeners', async ({
+test('missing GM resources fail synchronously before Worker construction', async ({
   project,
   page,
   diagnostics,
@@ -221,20 +226,21 @@ test('resource bridge failure reaches Worker error listeners', async ({
   disposables,
 }) => {
   const { output, script } = await buildWorkerFixture(project, 'resource');
-  const harness = await runWorkerFixture(
-    { page, diagnostics, userscript, disposables },
-    script,
-    output,
-    'data',
-    true,
-  );
-  await expect(harness.initial()).rejects.toThrow(/Missing fixture resource/);
-  expect(harness.requests.filter((url) => url.startsWith(publicPath))).toEqual(
-    [],
-  );
+  await expect(
+    runWorkerFixture(
+      { page, diagnostics, userscript, disposables },
+      script,
+      output,
+      'data',
+      true,
+    ),
+  ).rejects.toThrow(/Missing fixture resource/);
+  expect(
+    diagnostics.requests.filter((url) => url.startsWith(publicPath)),
+  ).toEqual([]);
 });
 
-test('application errors do not close the Worker resource bridge', async ({
+test('application errors preserve native imports and asset URLs', async ({
   project,
   page,
   diagnostics,
@@ -263,161 +269,4 @@ test('application errors do not close the Worker resource bridge', async ({
   });
   expect(harness.errors).toEqual([]);
   expect(await harness.unexpected()).toEqual([]);
-});
-
-test('queued application errors preserve the Worker and its lazy resources', async ({
-  project,
-  page,
-  host,
-  diagnostics,
-  userscript,
-  disposables,
-}) => {
-  const gateUrl = host + '/worker-startup-gate';
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  let waiting = 0;
-  disposables.defer(() => release.resolve());
-  await page.context().route(gateUrl, async (route) => {
-    if (++waiting === 2) entered.resolve();
-    await release.promise;
-    await route.fulfill({ status: 200, body: 'ready' });
-  });
-  const { output, script } = await buildWorkerFixture(
-    project,
-    'resource',
-    'query',
-    {
-      define: {
-        'import.meta.env.VITE_TEST_WORKER_STARTUP_GATE':
-          JSON.stringify(gateUrl),
-      },
-    },
-  );
-  const harness = await runWorkerFixture(
-    { page, diagnostics, userscript, disposables },
-    script,
-    output,
-  );
-  await entered.promise;
-  const queuedError = await page.evaluateHandle(() => ({
-    response: (
-      window as Window &
-        typeof globalThis & {
-          __workerTest: { applicationError(index: number): Promise<string> };
-        }
-    ).__workerTest.applicationError(0),
-  }));
-  disposables.defer(() => queuedError.dispose());
-  release.resolve();
-  expect(await queuedError.evaluate(({ response }) => response)).toContain(
-    'Intentional Worker application error',
-  );
-  expect(await harness.initial()).toMatchObject({ events: [] });
-  expect(await harness.call(0, 'lazy')).toMatchObject({
-    sameNamespace: true,
-    value: 11,
-    events: ['lazy:execute'],
-  });
-  expect(await harness.call(0, 'resources')).toMatchObject({
-    initialized: 42,
-    streamed: 42,
-  });
-  expect(harness.errors).toEqual([]);
-  expect(await harness.unexpected()).toEqual([]);
-});
-
-test('entry initialization failure terminates Workers and closes their bridges', async ({
-  project,
-  page,
-  host,
-  diagnostics,
-  userscript,
-  disposables,
-}) => {
-  const gateUrl = host + '/worker-startup-failure';
-  await page
-    .context()
-    .route(gateUrl, (route) =>
-      route.fulfill({ status: 503, body: 'startup failed' }),
-    );
-  const { output, script } = await buildWorkerFixture(
-    project,
-    'resource',
-    'query',
-    {
-      define: {
-        'import.meta.env.VITE_TEST_WORKER_STARTUP_GATE':
-          JSON.stringify(gateUrl),
-      },
-    },
-  );
-  const cleanup = await page.evaluateHandle(() => {
-    const urls = new Set<string>();
-    const terminated = new Set<Worker>();
-    const closed = new Set<MessagePort>();
-    const aborted = new Set<AbortSignal>();
-    const revoked = new Set<string>();
-    const NativeWorker = Worker;
-    window.Worker = class extends NativeWorker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        urls.add(String(url));
-      }
-      terminate() {
-        terminated.add(this);
-        super.terminate();
-      }
-    };
-    const NativeChannel = MessageChannel;
-    window.MessageChannel = class extends NativeChannel {
-      constructor() {
-        super();
-        for (const port of [this.port1, this.port2]) {
-          const close = port.close.bind(port);
-          port.close = () => {
-            closed.add(port);
-            close();
-          };
-        }
-      }
-    };
-    const abort = AbortController.prototype.abort;
-    AbortController.prototype.abort = function (reason) {
-      aborted.add(this.signal);
-      abort.call(this, reason);
-    };
-    const revoke = URL.revokeObjectURL;
-    URL.revokeObjectURL = (url) => {
-      revoked.add(url);
-      revoke.call(URL, url);
-    };
-    return {
-      snapshot: () => ({
-        workers: urls.size,
-        terminated: terminated.size,
-        closedPorts: closed.size,
-        aborted: aborted.size,
-        bootstrapRevoked: [...urls].every((url) => revoked.has(url)),
-      }),
-    };
-  });
-  disposables.defer(() => cleanup.dispose());
-  const harness = await runWorkerFixture(
-    { page, diagnostics, userscript, disposables },
-    script,
-    output,
-  );
-  await expect(harness.initial()).rejects.toThrow(
-    'Worker startup gate rejected',
-  );
-  await expect
-    .poll(() => cleanup.evaluate((value) => value.snapshot()))
-    .toEqual({
-      workers: 2,
-      terminated: 2,
-      closedPorts: 4,
-      aborted: 2,
-      bootstrapRevoked: true,
-    });
 });

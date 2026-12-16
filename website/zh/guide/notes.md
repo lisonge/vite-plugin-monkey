@@ -14,37 +14,35 @@
 
 ## 混用 IIFE 和 UMD 时，为什么 Element Plus 找不到 Vue？ {#mixed-iife-and-umd-at-require}
 
-在 [`externalGlobals`](./configuration#cdn) 中，用 `scriptDataUrl` 在 Vue 加载后、Element Plus 加载前执行 `globalThis.Vue = Vue`。
+在 [`externalGlobals`](./configuration#cdn) 中，给 Vue 设置 `after`，在 Vue 加载后、Element Plus 加载前执行 `globalThis.Vue = Vue`。
 
 Vue 的 IIFE 文件声明的 `var Vue` 可能只在用户脚本内可见。Element Plus 的 UMD 文件读取 `globalThis.Vue`，找不到时会报 `Cannot read properties of undefined (reading 'defineComponent')`。
 
 ```ts
 // vite.config.ts
-import monkey, { npmCdn, scriptDataUrl } from 'vite-plugin-monkey';
+import monkey, { npmCdn } from 'vite-plugin-monkey';
 
 monkey({
   entry: 'src/main.ts',
   externalGlobals: {
-    vue: {
+    vue: npmCdn.jsdelivr({
       name: 'Vue',
-      url: [
-        npmCdn.jsdelivr({ path: 'dist/vue.global.prod.js' }),
-        scriptDataUrl(';globalThis.Vue = Vue;'),
-      ],
-    },
-    'element-plus': {
+      path: 'dist/vue.global.prod.js',
+      after: 'globalThis.Vue = Vue;',
+    }),
+    'element-plus': npmCdn.jsdelivr({
       name: 'ElementPlus',
-      url: npmCdn.jsdelivr({ path: 'dist/index.full.min.js' }),
-    },
+      path: 'dist/index.full.min.js',
+    }),
   },
 });
 ```
 
 如果 `.user.js` 中缺少 Vue 的 `@require`，检查源码是否导入了 `vue`。
 
-如果 UMD 文件读取的是 `window.Vue`，改用 `scriptDataUrl(';window.Vue = Vue;')`。参见 [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5)。
+如果 UMD 文件读取的是 `window.Vue`，设置 `after: 'window.Vue = Vue;'`。参见 [#5](https://github.com/lisonge/vite-plugin-monkey/issues/5)。
 
-`scriptDataUrl(fn, ...args)` 的参数支持 JSON 值和顶层 `undefined`。函数不能引用配置文件的局部变量。
+手动配置 `url` 数组时，也可以用 `scriptDataUrl(fn, ...args)` 传入 JSON 值或顶层 `undefined`。函数不能引用配置文件的局部变量。
 
 ## `monkey()` 放在哪个位置？ {#work-with-other-plugins}
 

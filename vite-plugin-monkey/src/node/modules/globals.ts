@@ -1,15 +1,16 @@
-/** Shared default/namespace interop; named-only direct wrappers need no adapter. */
-export const namespaceFactory = `(value) => {
-  const namespace = {};
-  for (const key of Reflect.ownKeys(Object(value))) {
-    if (key !== 'default' && Object.prototype.propertyIsEnumerable.call(value, key))
-      Object.defineProperty(namespace, key, { enumerable: true, get: () => value[key] });
-  }
-  Object.defineProperty(namespace, 'default', { enumerable: true, get: () => value != null && 'default' in Object(value) ? value.default : value });
-  return namespace;
-}`;
+// Read on every use, including explicitly null/undefined defaults. Avoid relying
+// on a global Object binding inside user scopes.
+export const defaultExpression = (name: string) =>
+  `((typeof ${name} === 'function' || typeof ${name} === 'object' && ${name} !== null) && 'default' in ${name} ? ${name}.default : ${name})`;
 
-export const namespaceExpression = (
-  expression: string,
-  factory = namespaceFactory,
-) => `(${factory})(${expression})`;
+const hasDefault = `value != null && 'default' in Object(value)`;
+export const readDefault = `value => ${hasDefault} ? value.default : value`;
+
+export const namespaceFactory = `value => {
+  if (${hasDefault}) return value;
+  const ns = { default: value };
+  for (const key of Reflect.ownKeys(Object(value)))
+    if (Object.prototype.propertyIsEnumerable.call(value, key))
+      Object.defineProperty(ns, key, { enumerable: true, get: () => value[key] });
+  return ns;
+}`;

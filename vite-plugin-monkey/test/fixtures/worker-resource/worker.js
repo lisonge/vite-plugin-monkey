@@ -4,11 +4,6 @@ import * as semantics from './semantics/entry.js';
 
 // Entry evaluation itself is asynchronous, before message listeners exist.
 await Promise.resolve();
-const startupGate = import.meta.env.VITE_TEST_WORKER_STARTUP_GATE;
-if (startupGate) {
-  const response = await globalThis.fetch(startupGate);
-  if (!response.ok) throw new Error('Worker startup gate rejected');
-}
 
 const methods = {
   ...semantics,

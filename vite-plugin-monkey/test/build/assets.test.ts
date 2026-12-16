@@ -7,69 +7,116 @@ import { buildOutput, userScript } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
 import { createContext } from '../support/metadata.ts';
 
-test.for([false, true])(
-  'JS and extracted CSS share an isolated asset resolver with preserveModules=%s',
-  async (preserveModules, { project }) => {
-    await project.write({
-      'main.js': `import image from './image.svg?url';
+test('JS, extracted CSS and URL resources share an isolated asset resolver', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import image from './image.svg?url';
+        import remote from 'remote';
+        globalThis.remote = [remote, () => import('remote')];
         import styles from './panel.module.css';
         function GM_getResourceURL(name) { return 'local:' + name; }
         const getAssetUrl = 42;
         globalThis.result = [image, styles.panel, GM_getResourceURL('test'), getAssetUrl];
         globalThis.read = (getAssetUrl1) => [new URL('./image.svg', import.meta.url).href, getAssetUrl1];`,
-      'panel.module.css': '.panel { background: url("./image.svg#icon"); }',
-      'image.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
-    });
-    const script = await project.buildScript(
-      { assetPublicPath: 'https://example.test/assets/' },
-      { build: { rolldownOptions: { output: { preserveModules } } } },
-    );
-    const styles: string[] = [];
-    const context = vm.createContext({
-      URL,
-      GM_addStyle: (css: string) => styles.push(css),
-      GM_getResourceURL: () => 'data:application;base64,AAAA',
-    });
-    vm.runInContext(script.code, context);
-    const url = 'data:image/svg+xml;base64,AAAA';
-    assert.equal(context.result[0], url);
-    assert.deepEqual(Array.from(context.result.slice(2)), ['local:test', 42]);
-    assert.deepEqual(Array.from(context.read('argument')), [url, 'argument']);
-    assert.equal(styles.length, 1);
-    assert.ok(styles[0].includes(url + '#icon'));
-    assert.equal(
-      script.code.match(/GM_getResourceURL\(name\)\.replace/g)?.length,
-      1,
-    );
-    assert.match(script.code, /@grant\s+GM_getResourceURL/);
-  },
-);
+    'panel.module.css': '.panel { background: url("./image.svg#icon"); }',
+    'image.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  });
+  const script = await project.buildScript({
+    assetPublicPath: 'https://example.test/assets/',
+    externalResources: {
+      remote: { loader: 'url', url: 'https://example.test/remote.png' },
+    },
+  });
+  const styles: string[] = [];
+  const context = vm.createContext({
+    URL,
+    GM_addStyle: (css: string) => styles.push(css),
+    GM_getResourceURL: (_name: string, isBlobUrl: boolean) => {
+      assert.equal(isBlobUrl, false);
+      return 'data:application/octet-stream;base64,AAAA';
+    },
+  });
+  vm.runInContext(script.code, context);
+  const url = 'data:image/svg+xml;base64,AAAA';
+  assert.equal(context.result[0], url);
+  assert.equal(context.remote[0], 'data:image/png;base64,AAAA');
+  assert.equal((await context.remote[1]()).default, context.remote[0]);
+  assert.doesNotMatch(script.code, /urlLoader|virtual:monkey-assets/);
+  assert.deepEqual(Array.from(context.result.slice(2)), ['local:test', 42]);
+  assert.deepEqual(Array.from(context.read('argument')), [url, 'argument']);
+  assert.equal(styles.length, 1);
+  assert.ok(styles[0].includes(url + '#icon'));
+  assert.equal(
+    script.code.match(/GM_getResourceURL\(name, false\)/g)?.length,
+    1,
+  );
+  assert.match(script.code, /@grant\s+GM_getResourceURL/);
+});
 
-test('CSS-only asset imports reserve their wrapper parameters before external globals', async ({
+test('a nested parameter cannot capture the shared URL resolver', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import remote from 'remote';
+      globalThis.read = getAssetUrl => [remote, new URL('./icon.svg', import.meta.url).href, getAssetUrl];`,
+    'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  });
+  const script = await project.buildScript({
+    assetPublicPath: 'https://example.test/assets/',
+    externalResources: {
+      remote: { loader: 'url', url: 'https://example.test/remote.png' },
+    },
+  });
+  const context = vm.createContext({
+    URL,
+    GM_getResourceURL: () => 'data:application/octet-stream;base64,AAAA',
+  });
+  vm.runInContext(script.code, context);
+  assert.deepEqual(Array.from(context.read(42)), [
+    'data:image/png;base64,AAAA',
+    'data:image/svg+xml;base64,AAAA',
+    42,
+  ]);
+  assert.equal(
+    script.code.match(/GM_getResourceURL\(name, false\)/g)?.length,
+    1,
+  );
+});
+
+test('CSS and asset helpers stay separate from identically named external globals', async ({
   project,
 }) => {
   await project.write({
     'main.js': `import { value } from 'getAssetUrl';
+      import { label } from 'injectCss';
+      import './base.css';
       import styles from './panel.module.css';
-      globalThis.result = [value, styles.panel];`,
+      globalThis.result = [value, styles.panel, label];`,
+    'base.css': '.base { color: red }',
     'panel.module.css': '.panel { background: url("./image.svg"); }',
     'image.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   });
   const script = await project.buildScript({
     assetPublicPath: 'https://example.test/assets/',
     externalGlobals: {
+      injectCss: { name: 'Css', url: 'https://example.test/css.js' },
       getAssetUrl: { name: 'Assets', url: 'https://example.test/assets.js' },
     },
   });
   const styles: string[] = [];
   const context = vm.createContext({
     Assets: { value: 42 },
+    Css: { label: 'styles' },
     GM_addStyle: (css: string) => styles.push(css),
     GM_getResourceURL: () => 'blob:https://example.test/image',
   });
   vm.runInContext(script.code, context);
   assert.equal(context.result[0], 42);
+  assert.equal(context.result[2], 'styles');
+  assert.equal(styles.length, 2);
   assert.ok(styles[0].includes('blob:https://example.test/image'));
+  assert.ok(styles[1].includes('.base'));
 });
 
 test('external assets retain bytes, metadata and runtime URL semantics', async ({
@@ -320,7 +367,8 @@ test('explicit JS and CSS URL imports remain external assets', async ({
   const script = userScript(result);
   const calls: string[] = [];
   const context = vm.createContext({
-    GM_getResourceURL(name: string) {
+    GM_getResourceURL(name: string, isBlobUrl: boolean) {
+      assert.equal(isBlobUrl, false);
       calls.push(name);
       return `blob:https://songe.li/${name}`;
     },

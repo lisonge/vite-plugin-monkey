@@ -35,8 +35,8 @@ for (const minify of [false, true, 'terser'] as const) {
     const script = await project.buildScript(
       {
         externalResources: {
-          '@fixture/core?url': { url: npmCdn.jsdelivr() },
-          '@fixture/core/wasm?url': { url: npmCdn.jsdelivr() },
+          '@fixture/core?url': npmCdn.jsdelivr(),
+          '@fixture/core/wasm?url': npmCdn.jsdelivr(),
         },
       },
       { build: { minify } },

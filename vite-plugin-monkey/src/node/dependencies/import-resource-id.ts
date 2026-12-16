@@ -1,4 +1,5 @@
 export const resourceImportPrefix = 'virtual:monkey-import:';
+export const autoImportPrefix = resourceImportPrefix + 'auto:';
 export const isResourceImport = (id: string) =>
   id.startsWith(resourceImportPrefix);
 export const isNativeImport = (specifier: string | undefined) =>

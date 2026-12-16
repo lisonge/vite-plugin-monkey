@@ -1,119 +1,101 @@
-import type { ResolvedConfig } from 'vite';
-import type { MonkeyContext } from '../config/context.ts';
-import type { WorkerBuildGraph } from './build.ts';
-import type { WorkerDefinition } from './graph.ts';
-import { getSafeIdentifier } from '../utils/code.ts';
-import { chunkModuleId, compileModules } from '../modules/compile.ts';
-import { rewriteResourceImports } from '../dependencies/import-resources.ts';
-import { identifierSource } from '../modules/names.ts';
+import MagicString from 'magic-string';
+import { parseSync, type ResolvedConfig } from 'vite';
+import { rewriteAssetMarkers } from '../assets/markers.ts';
+import { getProgramImportNodes } from '../ast/imports.ts';
+import type { BuildResource } from '../assets/resources.ts';
+import {
+  isResourceImport,
+  resourceImportPrefix,
+} from '../dependencies/import-resource-id.ts';
+import { resourceImport } from '../dependencies/import-resources.ts';
 import { minifyScript } from '../build/minify.ts';
+import { workerAssetMarker, type WorkerBuildGraph } from './build.ts';
+import { quoteString } from '../utils/code.ts';
 
-export async function prepareWorkerModules(
-  graph: WorkerBuildGraph,
-  context: MonkeyContext,
-  config: Pick<ResolvedConfig, 'build' | 'root'>,
-) {
-  const native = graph.strategy.kind === 'native';
-  const modules = native
-    ? graph.chunks
-    : await compileModules(new Map(Object.entries(graph.chunks)), {
-        register: graph.registerName,
-      });
-  let importName: string | undefined;
-  const getLoader = () =>
-    (importName ??= getSafeIdentifier(
-      'importResource',
-      Object.values(modules).map(identifierSource).join('\n'),
-    ));
-  const imports = new Set<string>();
-  const staticImports: Record<string, string> = {};
-  let bindings: string | undefined;
-  const finalModules: Record<string, string> = Object.fromEntries(
-    await Promise.all(
-      Object.entries(modules).map(async ([name, source]) => {
-        const rewritten = rewriteResourceImports(
-          source,
-          context,
-          'GM_getResourceURL',
-          getLoader,
-          native
-            ? (name) =>
-                `__monkey-worker-import-${Buffer.from(name).toString('hex')}__`
-            : undefined,
-        );
-        let sourceCode = source;
-        if (rewritten) {
-          rewritten.resources.forEach((name) => imports.add(name));
-          Object.assign(staticImports, rewritten.staticImports);
-          sourceCode = rewritten.code;
-          if (native && rewritten.loader) {
-            bindings = '__monkey-worker-bindings__';
-            sourceCode = `import { importResource as ${rewritten.loader} } from ${JSON.stringify(bindings)};\n${sourceCode}`;
-          }
-        }
-        const code = await minifyScript(sourceCode, config, native);
-        return [name, code];
-      }),
-    ),
-  );
-  return {
-    native,
-    finalModules,
-    importName,
-    imports,
-    staticImports,
-    bindings,
-  };
+export interface PreparedWorker {
+  source: string;
+  references: string[];
+  imports: BuildResource[];
 }
 
-export type PreparedWorker = Awaited<ReturnType<typeof prepareWorkerModules>>;
+export type WorkerRenderer = (
+  names: ReadonlyMap<string, string>,
+  collisions: Set<string>,
+) => PreparedWorker;
 
-export function createWorkerDefinition(
+export async function prepareWorker(
   graph: WorkerBuildGraph,
-  {
-    native,
-    finalModules,
-    importName,
-    imports,
-    staticImports,
-    bindings,
-  }: PreparedWorker,
-  inline: boolean,
-  resource?: (name: string) => string,
-): WorkerDefinition {
-  const files = Object.fromEntries(
-    Object.entries(finalModules).map(([name, source]) => [
-      chunkModuleId(name),
-      resource && !inline ? { resource: resource(name) } : { source },
-    ]),
-  );
-  const entry = chunkModuleId(graph.entry);
-  return {
-    ...(native
-      ? {
-          code: files[entry],
-          native: true as const,
-          ...(Object.keys(staticImports).length ? { staticImports } : {}),
-          ...(bindings ? { bindings } : {}),
-        }
-      : {
-          registerName: graph.registerName,
-          ...(imports.size ? { importName } : {}),
-          entry,
-          modules: files,
-        }),
-    assetName: graph.assetName,
-    ...(imports.size ? { imports: [...imports] } : {}),
-    assets: Object.fromEntries(
-      Object.entries(graph.assets).map(([name, file]) => [
-        name,
+  config: Pick<ResolvedConfig, 'build' | 'root'>,
+): Promise<WorkerRenderer> {
+  // Split asset suffixes and choose placeholders after the last minifier
+  // pass, so strings such as "asset:logo.svg" + "#icon" stay separate.
+  const code = await minifyScript(graph.code, config, true);
+  const hasAssets = workerAssetMarker.contains(code);
+  if (!hasAssets && !code.includes(resourceImportPrefix))
+    return () => ({ source: code, references: [], imports: [] });
+  const ast = parseSync('worker.js', code, { sourceType: 'module' }).program;
+  const imports = getProgramImportNodes(ast, true)
+    .filter(({ value }) => isResourceImport(value))
+    .map(({ node, value }) => ({
+      source: node.source,
+      resource: resourceImport(value),
+    }));
+
+  // Keep the parsed module for retries when another Worker shares a renamed key.
+  return (names, collisions) => {
+    const references = new Set<string>();
+    const reserved = [code];
+    function placeholder(name: string, quote: string) {
+      const key = names.get(name) ?? name;
+      if (!references.has(name)) {
+        const double = quoteString(key, '"');
+        const single = quoteString(key, "'");
+        if (
+          reserved.some(
+            (text) => text.includes(double) || text.includes(single),
+          )
+        )
+          collisions.add(name);
+        references.add(name);
+        reserved.push(double, single);
+      }
+      return quoteString(key, quote);
+    }
+    const result = new MagicString(code);
+    for (const {
+      source: { start, end },
+      resource: { name },
+    } of imports) {
+      // Oxc can print import() arguments as template literals.
+      const quote = code[start];
+      if (quote === '`') result.update(start, end, placeholder(name, '"'));
+      else
+        result.update(
+          start + 1,
+          end - 1,
+          placeholder(name, quote).slice(1, -1),
+        );
+    }
+    if (hasAssets) {
+      rewriteAssetMarkers(
+        ast,
+        code,
         {
-          mime: file.mime,
-          ...(resource
-            ? { resource: resource(name) }
-            : { source: Buffer.from(file.source).toString('base64') }),
+          marker: workerAssetMarker,
+          resolve(file, quote) {
+            if (!Object.hasOwn(graph.assets, file))
+              throw new Error(`Missing Worker asset: ${file}`);
+            return placeholder('asset:' + file, quote);
+          },
         },
-      ]),
-    ),
+        result,
+      );
+    }
+    return {
+      source: result.toString(),
+      // Later placeholders can contain earlier ones. Replace them first.
+      references: [...references].reverse(),
+      imports: imports.map(({ resource }) => resource),
+    };
   };
 }

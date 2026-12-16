@@ -1,11 +1,9 @@
 import { createApiResolver } from './resolve.ts';
 import { visitReferences } from '../ast/references.ts';
-import type { ESTree } from 'vite';
 import type { Rolldown } from 'vite';
-import { grantNames, gmApiNames } from './names.ts';
-import path from 'node:path';
+import { grantNames } from './names.ts';
 
-// An escaped spelling can hide any API name. Imports can also alias another chunk's API.
+// An escaped spelling can hide any API name.
 const apiPattern = /GM|[wW]indow|\\/;
 const identifiers = new Set<string>(
   grantNames.filter((name) => !name.includes('.')),
@@ -16,68 +14,21 @@ const members = new Set<string>(
 
 export const collectGrant = (
   context: Rolldown.PluginContext,
-  chunks: Rolldown.OutputChunk[],
+  chunk: Rolldown.OutputChunk,
   injectCssCode: string | undefined,
   allowDynamic = false,
 ): Set<string> => {
-  const codes = new Map<string, { filename: string; ast?: ESTree.Program }>();
-  const parse = (code: string) =>
-    context.parse(code, { preserveParens: false });
-  const exportedApis = new Map<string, Map<string, string>>();
-  const apiNames = new Set(gmApiNames);
-  if (injectCssCode) codes.set(injectCssCode, { filename: '' });
-  for (const chunk of chunks) {
-    const filename = chunk.fileName;
-    // https://github.com/lisonge/vite-plugin-monkey/issues/166
-    for (const { code } of Object.values(chunk.modules))
-      if (code) codes.set(code, { filename });
-    const { code } = chunk;
-    const ast =
-      code.includes('export') && apiPattern.test(code)
-        ? parse(code)
-        : undefined;
-    codes.set(code, { filename, ast });
-    if (!ast) continue;
-    // Preserve the identity of guarded $ exports when Vite puts them in a separate chunk.
-    const declarations = ast.body.filter(
-      (node) => node.type === 'ExportNamedDeclaration',
-    );
-    if (!declarations.length) continue;
-    const { resolve } = createApiResolver(ast);
-    const exports = new Map<string, string>();
-    for (const statement of declarations) {
-      if (statement.source) continue;
-      for (const specifier of statement.specifiers) {
-        const api = resolve(specifier.local);
-        if (api && apiNames.has(api))
-          exports.set(
-            specifier.exported.type === 'Identifier'
-              ? specifier.exported.name
-              : String(specifier.exported.value),
-            api,
-          );
-      }
-    }
-    if (exports.size) exportedApis.set(filename, exports);
-  }
+  const codes = new Set([chunk.code]);
+  if (injectCssCode) codes.add(injectCssCode);
+  // https://github.com/lisonge/vite-plugin-monkey/issues/166
+  for (const { code } of Object.values(chunk.modules))
+    if (code) codes.add(code);
   const usedGm = new Set<string>();
-  for (const [code, { filename, ast: parsed }] of codes) {
-    if (
-      !parsed &&
-      !apiPattern.test(code) &&
-      !(exportedApis.size && code.includes('import'))
-    )
-      continue;
-    const ast = parsed ?? parse(code);
+  for (const code of codes) {
+    if (!apiPattern.test(code)) continue;
+    const ast = context.parse(code, { preserveParens: false });
     const { resolve: resolveApi, declarations: ignoredIdentifiers } =
-      createApiResolver(ast, (source, name) => {
-        const target = source.startsWith('.')
-          ? path.posix.normalize(
-              path.posix.join(path.posix.dirname(filename), source),
-            )
-          : source;
-        return exportedApis.get(target)?.get(name);
-      });
+      createApiResolver(ast);
     visitReferences(ast, ignoredIdentifiers, {
       readsOnly: true,
       member(node) {

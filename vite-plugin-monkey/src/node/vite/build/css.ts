@@ -6,8 +6,8 @@ import type { Rolldown } from 'vite';
 import { getProgramImportNodes } from '../../ast/imports.ts';
 import { getUpperCaseName } from '../../utils/code.ts';
 import { createInjector } from '../../modules/injector.ts';
-import { collectNames } from '../../modules/names.ts';
-import { cssModuleId } from '../../runtime/css.ts';
+import { createNameAllocator } from '../../ast/names.ts';
+import { cssModuleId, cssResourceModuleId } from '../../runtime/css.ts';
 
 const moduleExts = styleExts.map((ext) => '.module' + ext);
 const excluded = (id: string) =>
@@ -49,7 +49,7 @@ export const cssFactory: PluginFactory = (getConfig) => {
     enforce: 'post',
     resolveId(source) {
       // Share the injector with CSS assets collected after Vite builds the chunks.
-      if (source === cssModuleId)
+      if (source === cssModuleId || source === cssResourceModuleId)
         return { id: source, external: true, moduleSideEffects: false };
       if (source.endsWith(staticCssIdSuffix)) return source;
     },
@@ -83,7 +83,7 @@ export default undefined;
       ).filter((item) => item !== undefined);
       if (!importedCssNodes.length) return;
       const ms = new MagicString(code);
-      const injector = createInjector(collectNames(code, ast).identifiers);
+      const injector = createInjector(createNameAllocator(ast));
       for (const n of importedCssNodes) {
         if (n.node.type === 'ImportExpression') {
           const loadName = injector.use(cssModuleId, '_css');

@@ -20,8 +20,18 @@ jobs:
 
       - run: pnpm build
 
-      - if: ${{ startsWith(github.ref_name, 'v') }}
-        run: pnpm -F vite-plugin-monkey publish --no-git-checks
+      - name: Publish vite-plugin-monkey
+        id: plugin
+        if: ${{ startsWith(github.ref_name, 'v') }}
+        run: |
+          version=$(node -p "require('./vite-plugin-monkey/package.json').version")
+          dist_tag=latest
+          if [[ "$version" == *-* ]]; then
+            prerelease=${version#*-}
+            dist_tag=${prerelease%%.*}
+          fi
+          pnpm -F vite-plugin-monkey publish --no-git-checks --tag "$dist_tag"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
       - if: ${{ startsWith(github.ref_name, 'create-monkey') }}
         run: pnpm -F create-monkey publish --no-git-checks
@@ -32,4 +42,5 @@ jobs:
         run: >-
           gh release create "$GITHUB_REF_NAME"
           --title "$GITHUB_REF_NAME"
-          --notes-file ./vite-plugin-monkey/CHANGELOG.md
+          --prerelease=${{ steps.plugin.outputs.dist_tag != 'latest' }}
+          ${{ steps.plugin.outputs.dist_tag == 'beta' && '--notes=""' || '--notes-file ./vite-plugin-monkey/CHANGELOG.md' }}

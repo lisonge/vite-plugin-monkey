@@ -11,9 +11,9 @@ import monkey from 'vite-plugin-monkey';
 monkey({ entry: 'src/main.ts' });
 ```
 
-| 选项 | 默认值 | 用法 |
-| --- | --- | --- |
-| `entry` | 必填 | 相对于 Vite 根目录的入口路径 |
+| 选项            | 默认值     | 用法                                                       |
+| --------------- | ---------- | ---------------------------------------------------------- |
+| `entry`         | 必填       | 相对于 Vite 根目录的入口路径                               |
 | `devNamePrefix` | `'[dev] '` | 同时安装开发版和发布版时，用前缀区分脚本。设为 `''` 可移除 |
 
 ### userscript {#userscript}
@@ -50,8 +50,8 @@ console.log(visits);
 // tsconfig.json
 {
   "compilerOptions": {
-    "types": ["vite/client", "vite-plugin-monkey/client"]
-  }
+    "types": ["vite/client", "vite-plugin-monkey/client"],
+  },
 }
 ```
 
@@ -61,13 +61,15 @@ console.log(visits);
 
 ### userscript.grant {#grants}
 
-| `grant` | 生成的权限 |
-| --- | --- |
-| 省略 | 开发时申请全部权限，构建时按 GM API 引用和资源加载需求生成 |
-| `['GM_getValue']` | 只写入指定权限 |
-| `[]` | 不写 `@grant` |
-| `'none'` | 写入 `@grant none`，代码需要权限时构建报错 |
-| `(grants) => …` | 接收自动检测的权限，返回权限数组或 `'none'` |
+| `grant`           | 生成的权限                                                 |
+| ----------------- | ---------------------------------------------------------- |
+| 省略              | 开发时申请全部权限，构建时按 GM API 引用和资源加载需求生成 |
+| `['GM_getValue']` | 只写入指定权限                                             |
+| `[]`              | 不写 `@grant`                                              |
+| `'none'`          | 写入 `@grant none`                                         |
+| `(grants) => …`   | 接收自动检测的权限，返回权限数组或 `'none'`                |
+
+显式配置或回调返回的权限未包含脚本或自定义 `cssInject` 引用的 API 时，构建会发出警告，保留你指定的权限。默认样式注入器在 `GM_addStyle` 不可用时会改用 DOM，因此可以省略该权限。若插件生成的资源加载代码缺少必需的权限，构建会报错。
 
 通过 `userWindow[key]` 动态调用 `GM_notification` 时，用回调补上通知权限，保留自动检测的权限。
 
@@ -141,11 +143,11 @@ shadow.append(createStyle());
 
 要减小脚本体积，可让发布的脚本从 CDN 加载大型依赖。源码中的 `import` 保持不变，开发时仍用本地依赖。
 
-| CDN 提供的文件 | 配置 | 加载方式 |
-| --- | --- | --- |
-| 暴露全局变量的脚本，如 `vue.global.prod.js` | [`externalGlobals`](#cdn) | `@require` |
-| 浏览器可直接导入的 ES 模块 | [`externalImports`](#external-imports) | 原生 `import`，可选 `@resource` 缓存 |
-| 样式表、JSON、文本或二进制资源 | [`externalResources`](#external-resources) | `@resource` |
+| CDN 提供的文件                              | 配置                                       | 加载方式                             |
+| ------------------------------------------- | ------------------------------------------ | ------------------------------------ |
+| 暴露全局变量的脚本，如 `vue.global.prod.js` | [`externalGlobals`](#cdn)                  | `@require`                           |
+| 浏览器可直接导入的 ES 模块                  | [`externalImports`](#external-imports)     | 原生 `import`，可选 `@resource` 缓存 |
+| 样式表、JSON、文本或二进制资源              | [`externalResources`](#external-resources) | `@resource`                          |
 
 同一个导入名可以同时配置在 `externalGlobals` 和 `externalImports` 中。构建时，主脚本优先使用 `externalGlobals`，Worker 使用 `externalImports`。这条规则同时适用于静态导入和动态导入。`externalResources` 的导入名不能与这两项重复。
 
@@ -309,11 +311,11 @@ monkey({
 
 可以同时使用 `externalResources` 和 `assetPublicPath`，例如从 CDN 加载样式表，同时随脚本发布本地字体和 Worker。
 
-| 使用场景 | 配置 |
-| --- | --- |
-| 为 `import font from './font.woff2?url'` 指定已有的字体地址 | [`externalResources`](#external-resources)，键为 `./font.woff2?url` |
-| 随脚本发布本地 CSS 中 `url('./font.woff2')` 或 `new URL('./font.woff2', import.meta.url)` 引用的字体 | `assetPublicPath` |
-| 随脚本发布 Worker 及其引用的静态资源 | `assetPublicPath` |
+| 使用场景                                                                                             | 配置                                                                |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 为 `import font from './font.woff2?url'` 指定已有的字体地址                                          | [`externalResources`](#external-resources)，键为 `./font.woff2?url` |
+| 随脚本发布本地 CSS 中 `url('./font.woff2')` 或 `new URL('./font.woff2', import.meta.url)` 引用的字体 | `assetPublicPath`                                                   |
+| 随脚本发布 Worker 及其引用的静态资源                                                                 | `assetPublicPath`                                                   |
 
 主线程通过 `import('./lazy.ts')` 动态导入的本地 JS 仍打包在 `.user.js` 中。`?inline` 和 `?raw` 保留原有行为，`?worker&inline` 只强制内联 Worker 代码，Worker 引用的资源仍可单独输出。
 
@@ -387,7 +389,7 @@ monkey({
 });
 ```
 
-| 选项 | 默认值 | 用法 |
-| --- | --- | --- |
-| `nativeGlobals.names` | 必填 | 指定要替换的全局标识符。省略 `nativeGlobals` 或设为 `names: []` 时禁用替换 |
+| 选项                   | 默认值     | 用法                                                                                        |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------- |
+| `nativeGlobals.names`  | 必填       | 指定要替换的全局标识符。省略 `nativeGlobals` 或设为 `names: []` 时禁用替换                  |
 | `nativeGlobals.source` | `'iframe'` | 默认从 iframe 获取。设为 `'polyfill'` 时优先使用 `core-js-pure`，未覆盖的对象从 iframe 获取 |

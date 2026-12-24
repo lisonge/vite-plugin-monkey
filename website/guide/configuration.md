@@ -11,9 +11,9 @@ import monkey from 'vite-plugin-monkey';
 monkey({ entry: 'src/main.ts' });
 ```
 
-| Option | Default | Usage |
-| --- | --- | --- |
-| `entry` | Required | Entry path relative to the Vite root |
+| Option          | Default    | Usage                                                                                           |
+| --------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| `entry`         | Required   | Entry path relative to the Vite root                                                            |
 | `devNamePrefix` | `'[dev] '` | Distinguish the development script from the installed release. Set to `''` to remove the prefix |
 
 ### userscript {#userscript}
@@ -50,8 +50,8 @@ console.log(visits);
 // tsconfig.json
 {
   "compilerOptions": {
-    "types": ["vite/client", "vite-plugin-monkey/client"]
-  }
+    "types": ["vite/client", "vite-plugin-monkey/client"],
+  },
 }
 ```
 
@@ -61,13 +61,15 @@ When building a library that uses GM APIs, add `$` to `build.rolldownOptions.ext
 
 ### userscript.grant {#grants}
 
-| `grant` | Generated grants |
-| --- | --- |
-| Omitted | All supported grants in development. Builds infer grants from GM API references and resource loading |
-| `['GM_getValue']` | Only the listed grants |
-| `[]` | No `@grant` entries |
-| `'none'` | Emit `@grant none`. The build fails if grants are required |
-| `(grants) => …` | Receive the inferred grants and return an array or `'none'` |
+| `grant`           | Generated grants                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Omitted           | All supported grants in development. Builds infer grants from GM API references and resource loading |
+| `['GM_getValue']` | Only the listed grants                                                                               |
+| `[]`              | No `@grant` entries                                                                                  |
+| `'none'`          | Emit `@grant none`                                                                                   |
+| `(grants) => …`   | Receive the inferred grants and return an array or `'none'`                                          |
+
+If your explicit grants or callback result omit an API referenced by the script or a custom `cssInject`, the build warns and keeps your selection. The default CSS injector falls back to the DOM when `GM_addStyle` is unavailable, so you can omit that grant. The build fails if the plugin needs a missing grant to load a resource.
 
 For a dynamic call to `GM_notification` through `userWindow[key]`, append the notification grant to the inferred list.
 
@@ -141,11 +143,11 @@ Each `createStyle()` call creates a new `<style>` element with HMR support. Add 
 
 Keep local imports during development and load large dependencies from a CDN in production to reduce the script size.
 
-| File available on the CDN | Option | How it loads |
-| --- | --- | --- |
-| A script exposing a global, such as `vue.global.prod.js` | [`externalGlobals`](#cdn) | `@require` |
-| A browser-ready ES module | [`externalImports`](#external-imports) | Native `import` with optional `@resource` caching |
-| Stylesheets, JSON, text or binary assets | [`externalResources`](#external-resources) | `@resource` |
+| File available on the CDN                                | Option                                     | How it loads                                      |
+| -------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
+| A script exposing a global, such as `vue.global.prod.js` | [`externalGlobals`](#cdn)                  | `@require`                                        |
+| A browser-ready ES module                                | [`externalImports`](#external-imports)     | Native `import` with optional `@resource` caching |
+| Stylesheets, JSON, text or binary assets                 | [`externalResources`](#external-resources) | `@resource`                                       |
 
 You can list the same import specifier in both `externalGlobals` and `externalImports`. During builds, the main script prefers `externalGlobals` and Workers use `externalImports`. This applies to both static and dynamic imports. Specifiers in `externalResources` must be distinct from those in either option.
 
@@ -309,11 +311,11 @@ If the generated JavaScript glue code fails to load WASM or the build reports `U
 
 You can use `externalResources` and `assetPublicPath` together. For example, load a stylesheet from a CDN and publish local fonts and workers alongside your script.
 
-| Use case | Option |
-| --- | --- |
-| Use an existing font URL for `import font from './font.woff2?url'` | [`externalResources`](#external-resources) with the key `./font.woff2?url` |
-| Publish a font referenced by `url('./font.woff2')` in local CSS or by `new URL('./font.woff2', import.meta.url)` | `assetPublicPath` |
-| Publish a worker and the assets it references | `assetPublicPath` |
+| Use case                                                                                                         | Option                                                                     |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Use an existing font URL for `import font from './font.woff2?url'`                                               | [`externalResources`](#external-resources) with the key `./font.woff2?url` |
+| Publish a font referenced by `url('./font.woff2')` in local CSS or by `new URL('./font.woff2', import.meta.url)` | `assetPublicPath`                                                          |
+| Publish a worker and the assets it references                                                                    | `assetPublicPath`                                                          |
 
 Local JS modules loaded on the main thread with `import('./lazy.ts')` stay in `.user.js`. The `?inline` and `?raw` queries keep their usual behavior. With `?worker&inline`, the worker code stays inline, but its assets can still be emitted separately.
 
@@ -387,7 +389,7 @@ monkey({
 });
 ```
 
-| Option | Default | Usage |
-| --- | --- | --- |
-| `nativeGlobals.names` | Required | List the global identifiers to replace. Omit `nativeGlobals` or set `names: []` to disable replacement |
+| Option                 | Default    | Usage                                                                                                              |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `nativeGlobals.names`  | Required   | List the global identifiers to replace. Omit `nativeGlobals` or set `names: []` to disable replacement             |
 | `nativeGlobals.source` | `'iframe'` | Use an iframe for all names. Set `'polyfill'` to use `core-js-pure` for supported names and an iframe for the rest |

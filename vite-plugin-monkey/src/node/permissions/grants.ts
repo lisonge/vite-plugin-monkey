@@ -26,7 +26,10 @@ export function buildGrants(
   detected: ReadonlySet<string>,
 ) {
   return grantNames.filter(
-    (name) => detected.has(name) || state.requiredGrants.has(name),
+    (name) =>
+      detected.has(name) ||
+      state.optionalGrants.has(name) ||
+      state.requiredGrants.has(name),
   );
 }
 
@@ -45,10 +48,10 @@ export function resolveGrants(
     selected ??
     (typeof grant === 'function' ? callGrant(grant, defaults) : grant);
   if (result === 'none') {
-    if (mode === 'build' && defaults.length)
+    if (state.requiredGrants.size)
       throw new Error(
         '[plugin-monkey] userscript.grant none conflicts with required APIs: ' +
-          defaults.join(', '),
+          [...state.requiredGrants].join(', '),
       );
     return ['none'];
   }

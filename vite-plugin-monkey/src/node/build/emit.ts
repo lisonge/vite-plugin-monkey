@@ -21,6 +21,11 @@ export async function emitUserscript(
     input.detected,
     input.selectedGrants,
   );
+  const missing = [...input.detected].filter((name) => !grants.includes(name));
+  if (missing.length)
+    plugin.warn(
+      `[plugin-monkey] userscript.grant omits detected APIs: ${missing.join(', ')}. These APIs may be unavailable at runtime.`,
+    );
   const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
   input.entry.fileName = config.scriptFile;

@@ -84,16 +84,14 @@ export async function prepareBuild(
     entry.imports.includes(cssModuleId) ||
     entry.imports.includes(cssResourceModuleId);
   // The default injector can fall back to the DOM without GM_addStyle.
-  const detectCssGrants =
-    hasCss && (grant !== 'none' || cssInject !== defaultCssInject);
-  const detected = Array.isArray(grant)
-    ? undefined
-    : collectGrant(
-        plugin,
-        entry,
-        detectCssGrants ? `(${cssInject}\n)` : undefined,
-        typeof grant === 'function',
-      );
+  if (hasCss && cssInject === defaultCssInject)
+    context.state.optionalGrants.add('GM_addStyle');
+  const detected = collectGrant(
+    plugin,
+    entry,
+    hasCss && cssInject !== defaultCssInject ? `(${cssInject}\n)` : undefined,
+    grant !== undefined,
+  );
   let selectedGrants: GrantValue | undefined;
   // Only the optional text grant depends on the cache decision. Discover
   // URL grants from retained asset markers before committing Worker edits.

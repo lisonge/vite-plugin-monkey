@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import type { InlineConfig } from 'vite';
 import type { Userscript } from '../../src/node/config/types.ts';
 import { test } from '../support/fixture.ts';
 
@@ -486,17 +487,44 @@ test('CSS injection expressions run in the userscript and contribute grants', as
   assert.match(styles[0], /body/);
 });
 
-test.for([undefined, 'none'] as const)(
+function captureWarnings(warnings: string[]): InlineConfig {
+  return {
+    build: {
+      rolldownOptions: {
+        onwarn(warning) {
+          warnings.push(warning.message);
+        },
+      },
+    },
+  };
+}
+
+test.for([undefined, 'none', 'callback'] as const)(
   'default CSS injection falls back to the DOM without GM_addStyle with grant=%s',
-  async (grant, { project }) => {
+  async (mode, { project }) => {
     await project.write({
       'main.js': `import './style.css';
       const document = null;
       globalThis.localDocument = document;`,
       'style.css': 'body { color: red; }',
     });
-    const result = await project.buildScript({ userscript: { grant } });
-    if (grant === 'none') {
+    const warnings: string[] = [];
+    let calls = 0;
+    const grant: Userscript['grant'] =
+      mode === 'callback'
+        ? (grants) => {
+            calls++;
+            assert.deepEqual(grants, ['GM_addStyle']);
+            return 'none';
+          }
+        : mode;
+    const result = await project.buildScript(
+      { userscript: { grant } },
+      captureWarnings(warnings),
+    );
+    assert.equal(calls, mode === 'callback' ? 1 : 0);
+    assert.deepEqual(warnings, []);
+    if (grant !== undefined) {
       assert.match(result.code, /@grant\s+none/);
       assert.doesNotMatch(result.code, /@grant\s+GM_addStyle/);
     } else {
@@ -517,7 +545,7 @@ test.for([undefined, 'none'] as const)(
   },
 );
 
-test('grant none still rejects required APIs in custom injectors, resources and scripts', async ({
+test('grant none warns for a custom injector but rejects missing resource grants', async ({
   project,
 }) => {
   const userscript = { grant: 'none' } as const;
@@ -525,10 +553,14 @@ test('grant none still rejects required APIs in custom injectors, resources and 
     'main.js': "import './style.css';",
     'style.css': 'body { color: red; }',
   });
-  await assert.rejects(
-    project.buildScript({ userscript, cssInject: 'css => GM_addStyle(css)' }),
-    /none conflicts with required APIs: GM_addStyle/,
+  const warnings: string[] = [];
+  const script = await project.buildScript(
+    { userscript, cssInject: 'css => GM_addStyle(css)' },
+    captureWarnings(warnings),
   );
+  assert.match(script.code, /@grant\s+none/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /userscript.grant.*GM_addStyle/);
   await assert.rejects(
     project.buildScript({
       userscript,
@@ -538,23 +570,41 @@ test('grant none still rejects required APIs in custom injectors, resources and 
     }),
     /none conflicts with required APIs: GM_getResourceText/,
   );
-  await project.write({
-    'main.js': `import './style.css'; import { GM_addStyle } from '$'; GM_addStyle('body {}');`,
-  });
-  await assert.rejects(
-    project.buildScript({ userscript }),
-    /none conflicts with required APIs: GM_addStyle/,
-  );
 });
 
-test('none rejects APIs discovered in production', async ({ project }) => {
+test('explicit grants warn once for omitted script APIs without changing metadata', async ({
+  project,
+}) => {
   await project.write({
-    'main.js': `import {GM_getValue} from '$'; globalThis.answer=GM_getValue('answer');`,
+    'main.js': `import './style.css'; import { GM_addStyle, GM_getValue } from '$';
+      if (typeof GM_addStyle === 'function') GM_addStyle('body {}');
+      globalThis.answer = GM_getValue('answer');`,
+    'style.css': 'body { color: red; }',
   });
-  await assert.rejects(
-    project.buildScript({ userscript: { grant: 'none' } }),
-    /userscript.grant none conflicts/,
-  );
+  const cases: [Userscript['grant'], string[]][] = [
+    ['none', ['none']],
+    [() => 'none', ['none']],
+    [[], []],
+    [['GM_getValue'], ['GM_getValue']],
+    [() => ['GM_getValue'], ['GM_getValue']],
+  ];
+  for (const [grant, selected] of cases) {
+    const warnings: string[] = [];
+    const script = await project.buildScript(
+      { userscript: { grant }, metaFile: true },
+      captureWarnings(warnings),
+    );
+    assert.deepEqual(
+      [...script.code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
+      selected,
+    );
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /userscript.grant.*GM_addStyle/);
+    assert.equal(
+      warnings[0].includes('GM_getValue'),
+      !selected.includes('GM_getValue'),
+    );
+  }
 });
 
 test('application objects with API suffixes do not require grants', async ({
@@ -601,19 +651,20 @@ test.for([false, true])(
 );
 
 test.for([false, true])(
-  'redeclared GM aliases require grants with minify=%s',
+  'redeclared GM aliases contribute to grant warnings and detection with minify=%s',
   async (minify, { project }) => {
     await project.write({
       'main.js':
         'var api = GM; var api; globalThis.value = api.getValue("key");',
     });
-    await assert.rejects(
-      project.buildScript(
-        { userscript: { grant: 'none' } },
-        { build: { minify } },
-      ),
-      /GM.getValue/,
+    const warnings: string[] = [];
+    const config = captureWarnings(warnings);
+    await project.buildScript(
+      { userscript: { grant: 'none' } },
+      { build: { ...config.build, minify } },
     );
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /GM\.getValue/);
     const result = await project.buildScript({}, { build: { minify } });
     assert.match(result.code, /@grant\s+GM.getValue/);
   },
@@ -710,6 +761,7 @@ test.for([
       [],
       () => [],
       'none',
+      () => 'none',
     ] satisfies Userscript['grant'][]) {
       await assert.rejects(
         project.buildScript({ ...options, userscript: { grant } }),

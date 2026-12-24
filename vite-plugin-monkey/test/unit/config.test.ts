@@ -355,7 +355,7 @@ test.for([null, true])(
   },
 );
 
-test('none and explicit permissions enforce distinct contracts', async ({
+test('none and explicit permissions override detected APIs', async ({
   project,
 }) => {
   const { root } = project;
@@ -363,11 +363,13 @@ test('none and explicit permissions enforce distinct contracts', async ({
     { entry: 'main.js', userscript: { grant: 'none' } },
     root,
   );
-  assert.match(await renderMetadata(none, new Set(), 'build'), /@grant\s+none/);
-  await assert.rejects(
-    () => renderMetadata(none, new Set(['GM_getValue']), 'build'),
-    /conflicts/,
+  const noneCode = await renderMetadata(
+    none,
+    new Set(['GM_getValue']),
+    'build',
   );
+  assert.match(noneCode, /@grant\s+none/);
+  assert.doesNotMatch(noneCode, /GM_getValue/);
   const explicit = await createContext(
     {
       entry: 'main.js',
@@ -436,7 +438,7 @@ test('grant omission detects in production and grants all in development', async
   }
 });
 
-test('grant callbacks distinguish empty lists from none and preserve conflict checks', async ({
+test('grant callbacks distinguish empty lists from none even with detected APIs', async ({
   project,
 }) => {
   const context = await createContext(
@@ -456,9 +458,9 @@ test('grant callbacks distinguish empty lists from none and preserve conflict ch
       await renderMetadata(context, new Set(), mode),
       /@grant\s+none/,
     );
-  await assert.rejects(
-    renderMetadata(context, new Set(['GM_getValue']), 'build'),
-    /none conflicts.*GM_getValue/,
+  assert.match(
+    await renderMetadata(context, new Set(['GM_getValue']), 'build'),
+    /@grant\s+none/,
   );
   const empty = await createContext(
     { entry: 'main.js', userscript: { grant: () => [] } },

@@ -292,6 +292,8 @@ Install `dist/example.local.user.js` once and allow local file access. It loads 
 
 By default, the plugin inlines images, fonts, WASM and workers in `.user.js`. If your project includes large WASM files, large workers or several fonts, set `assetPublicPath` to the absolute HTTP(S) URL of the directory where you'll publish the assets. The plugin emits separate files in `dist` and combines the directory URL with each output filename to generate `@resource` entries, keeping `.user.js` small.
 
+If the generated JavaScript glue code fails to load WASM or the build reports `Unresolved import.meta`, see [How do I fix a WASM loading error?](./notes#wasm).
+
 You can use `externalResources` and `assetPublicPath` together. For example, load a stylesheet from a CDN and publish local fonts and workers alongside your script.
 
 | Use case | Option |

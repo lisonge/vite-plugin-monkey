@@ -292,6 +292,8 @@ pnpm exec vite build --watch
 
 图片、字体、WASM 和 Worker 默认内联到 `.user.js`。如果项目包含较大的 WASM、Worker 或多份字体，可以将 `assetPublicPath` 设为发布资源的绝对 HTTP(S) 目录地址。插件会把这些资源单独输出到 `dist`，用目录地址和构建后的文件名自动生成 `@resource`，减小 `.user.js` 体积。
 
+如果编译器生成的 JavaScript 胶水代码无法加载 WASM，或构建时报 `Unresolved import.meta`，参见 [WASM 模块加载失败怎么办？](./notes#wasm)。
+
 可以同时使用 `externalResources` 和 `assetPublicPath`，例如从 CDN 加载样式表，同时随脚本发布本地字体和 Worker。
 
 | 使用场景 | 配置 |

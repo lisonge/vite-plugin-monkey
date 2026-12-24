@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test } from '../support/fixture.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import { createContext, renderMetadata } from '../support/metadata.ts';
+import { normalizeConfig } from '../../src/node/config/resolve.ts';
 
 test('externalImports rejects bare URLs and resolvers', async ({ project }) => {
   const url = 'https://example.test/module.js';
@@ -152,6 +154,54 @@ test('metaFile receives the script filename inferred from the package name', asy
   assert.equal(config.scriptFile, 'foo-bar.user.js');
   assert.equal(config.metaFile, 'foo-bar.update.js');
 });
+
+test('watch installer names use the resolved script filename', async ({
+  project,
+}) => {
+  await project.write({ 'package.json': '{"name":"@foo/bar"}' });
+  const input = { entry: 'main.js' };
+  const defaults = await normalizeConfig(input, project.root, true);
+  assert.equal(defaults.localFile, 'foo-bar.local.user.js');
+  const custom = await normalizeConfig(
+    {
+      ...input,
+      localFile: (file) => `install/${file}`,
+    },
+    project.root,
+    true,
+  );
+  assert.equal(custom.localFile, 'install/foo-bar.user.js');
+});
+
+test.for([
+  '',
+  42,
+  '../outside.user.js',
+  path.resolve('outside.user.js'),
+  'test.user.js',
+  'test.meta.js',
+  () => '',
+  () => false,
+  () => '../outside.user.js',
+  (file: string) => file,
+])(
+  'watch rejects invalid or conflicting localFile %s',
+  async (localFile, { project }) => {
+    await assert.rejects(
+      normalizeConfig(
+        {
+          entry: 'main.js',
+          scriptFile: 'test.user.js',
+          metaFile: true,
+          localFile: localFile as never,
+        },
+        project.root,
+        true,
+      ),
+      /localFile|inside outDir/,
+    );
+  },
+);
 
 test.for(['', false, undefined, 42])(
   'rejects invalid metaFile callback result %j',

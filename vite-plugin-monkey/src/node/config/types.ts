@@ -79,6 +79,12 @@ export interface MonkeyOptions {
    * must return a non-empty filename relative to outDir.
    */
   metaFile?: boolean | string | ((scriptFile: string) => string);
+  /**
+   * Local installer for watch builds that write to disk. Defaults to true,
+   * deriving a .local.user.js filename from scriptFile. Set to false to skip it.
+   * A filename or synchronous callback works as for metaFile, relative to outDir.
+   */
+  localFile?: boolean | string | ((scriptFile: string) => string);
   /** Absolute HTTP(S) asset directory for @resource output; omitted means inline. */
   assetPublicPath?: string;
   externalGlobals?: Record<string, GlobalDependency>;

@@ -8,11 +8,13 @@ test('script and meta share metadata from the userscript object', async ({
 }) => {
   await project.write({ 'main.js': 'globalThis.loaded = true;' });
   const result = await project.build({
+    build: { write: true },
     plugins: [
       monkey({
         entry: 'main.js',
         scriptFile: 'fixture.user.js',
         metaFile: true,
+        localFile: () => assert.fail('localFile requires watch mode'),
         userscript: { name: 'Fixture', version: '1.2.3' },
       }),
     ],

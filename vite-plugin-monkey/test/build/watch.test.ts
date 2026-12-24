@@ -51,6 +51,7 @@ test('each watch build resolves grants once before per-output transforms', async
   });
   let calls = 0;
   let metaFileCalls = 0;
+  const localFileCalls: string[] = [];
   const watcher = await project.build({
     build: { watch: {}, write: true },
     plugins: [
@@ -60,6 +61,10 @@ test('each watch build resolves grants once before per-output transforms', async
         metaFile(file) {
           metaFileCalls++;
           return file.replace('.user.js', '.meta.js');
+        },
+        localFile(file) {
+          localFileCalls.push(file);
+          return `install/${file}`;
         },
         userscript: {
           grant(grants) {
@@ -75,12 +80,12 @@ test('each watch build resolves grants once before per-output transforms', async
   });
   const check = async (api: string) => {
     for (const [file, target] of [
-      ['user', 'build'],
-      ['meta', 'meta'],
-      ['local.user', 'local'],
+      ['test.user.js', 'build'],
+      ['test.meta.js', 'meta'],
+      ['install/test.user.js', 'local'],
     ]) {
       const code = await fs.readFile(
-        path.join(project.root, 'dist', 'test.' + file + '.js'),
+        path.join(project.root, 'dist', file),
         'utf8',
       );
       assert.match(code, new RegExp('@target +' + target));
@@ -100,7 +105,36 @@ test('each watch build resolves grants once before per-output transforms', async
   await rebuilt;
   assert.equal(calls, 2);
   assert.equal(metaFileCalls, 1);
+  assert.deepEqual(localFileCalls, ['test.user.js']);
   await check('GM_setValue');
+});
+
+test('localFile false skips only the watch installer and its metadata transform', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': 'globalThis.loaded = true;' });
+  const targets: string[] = [];
+  const watcher = await project.build({
+    build: { watch: {}, write: true },
+    plugins: [
+      monkey({
+        entry: 'main.js',
+        scriptFile: 'test.user.js',
+        metaFile: true,
+        localFile: false,
+        transformMetadata({ target, entries }) {
+          targets.push(target);
+          return entries;
+        },
+      }),
+    ],
+  });
+  await nextBuild(watcher);
+  assert.deepEqual(targets, ['build', 'meta']);
+  assert.deepEqual((await fs.readdir(path.join(project.root, 'dist'))).sort(), [
+    'test.meta.js',
+    'test.user.js',
+  ]);
 });
 
 test('watch preserves cached ESM resources and drops them when the importing chunk is removed', async ({
@@ -240,6 +274,7 @@ test.for([false, true])(
   'watch installer loads the latest script from the actual output directory: override=%s',
   async (override, { project }) => {
     const script = 'nested/脚本 100% #.user.js';
+    const localFile = override ? 'install/custom.user.js' : true;
     const outDir = 'watch output';
     const actualDir = override ? 'custom output' : outDir;
     const directory = path.join(project.root, actualDir);
@@ -259,6 +294,7 @@ test.for([false, true])(
           entry: 'main.js',
           scriptFile: script,
           metaFile: true,
+          localFile,
           userscript: {
             name: { '': 'Watch fixture', zh: '本地脚本' },
             match: 'https://example.test/*',
@@ -271,7 +307,7 @@ test.for([false, true])(
     await nextBuild(watcher);
     const installerPath = path.join(
       directory,
-      'nested/脚本 100% #.local.user.js',
+      localFile === true ? 'nested/脚本 100% #.local.user.js' : localFile,
     );
     const installer = await fs.readFile(installerPath, 'utf8');
     const requires = [...installer.matchAll(/^\/\/ @require\s+(\S+)/gm)].map(

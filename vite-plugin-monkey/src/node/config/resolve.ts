@@ -16,25 +16,30 @@ function frozenCopy<T>(value: T): T {
           );
   return Object.freeze(copy) as T;
 }
-function resolveMetaFile(
-  metaFile: MonkeyOptions['metaFile'],
+function resolveOutputFile(
+  input: MonkeyOptions,
+  key: 'metaFile' | 'localFile',
   scriptFile: string,
 ): string | undefined {
-  if (metaFile === undefined || metaFile === false) return undefined;
-  if (metaFile === true)
-    return scriptFile.replace(/(?:\.user)?\.js$/, '') + '.meta.js';
-  if (typeof metaFile === 'string' && metaFile) return metaFile;
-  if (typeof metaFile !== 'function')
-    throw new Error('[plugin-monkey] Invalid metaFile');
+  const value = input[key] === undefined ? key === 'localFile' : input[key];
+  if (value === false) return undefined;
+  if (value === true) {
+    const suffix = key === 'metaFile' ? '.meta.js' : '.local.user.js';
+    return scriptFile.replace(/(?:\.user)?\.js$/, '') + suffix;
+  }
+  if (typeof value === 'string' && value) return value;
+  if (typeof value !== 'function')
+    throw new Error('[plugin-monkey] Invalid ' + key);
 
-  const result = metaFile(scriptFile);
+  const result = value(scriptFile);
   if (typeof result !== 'string' || !result)
-    throw new Error('[plugin-monkey] metaFile must return a non-empty string');
+    throw new Error(`[plugin-monkey] ${key} must return a non-empty string`);
   return result;
 }
 export async function normalizeConfig(
   input: MonkeyOptions,
   root: string,
+  watch = false,
 ): Promise<NormalizedConfig> {
   validateOptions(input);
   const cssInject = resolveCssInject(input.cssInject);
@@ -73,14 +78,21 @@ export async function normalizeConfig(
     input.scriptFile ??
     (project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'user') +
       '.user.js';
-  const meta = resolveMetaFile(input.metaFile, script);
-  for (const file of [script, meta])
+  const meta = resolveOutputFile(input, 'metaFile', script);
+  const local = watch
+    ? resolveOutputFile(input, 'localFile', script)
+    : undefined;
+  for (const file of [script, meta, local])
     if (file && (path.isAbsolute(file) || file.split(/[\\/]/).includes('..')))
       throw new Error(
         '[plugin-monkey] Output filename must stay inside outDir',
       );
   if (script === meta)
     throw new Error('[plugin-monkey] metaFile must differ from scriptFile');
+  if (local && (local === script || local === meta))
+    throw new Error(
+      '[plugin-monkey] localFile must differ from scriptFile and metaFile',
+    );
   return frozenCopy({
     entry: path.resolve(root, input.entry),
     userscript: input.userscript ?? {},
@@ -89,6 +101,7 @@ export async function normalizeConfig(
     devNamePrefix: input.devNamePrefix ?? '[dev] ',
     scriptFile: script,
     metaFile: meta,
+    localFile: local,
     assetPublicPath: publicPath,
     externalGlobals: input.externalGlobals ?? {},
     externalResources,

@@ -33,10 +33,9 @@ export async function emitUserscript(
         ? await renderMetadata(context, grants, 'meta')
         : comment,
     });
-  if (localScriptPath) {
-    const fileName =
-      config.scriptFile.replace(/(?:\.user)?\.js$/, '') + '.local.user.js';
-    if (fileName === config.metaFile || Object.hasOwn(bundle, fileName))
+  if (localScriptPath && config.localFile) {
+    const fileName = config.localFile;
+    if (Object.hasOwn(bundle, fileName))
       throw new Error(
         `[plugin-monkey] Local installer filename conflicts with ${fileName}`,
       );

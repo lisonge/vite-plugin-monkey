@@ -269,7 +269,7 @@ import 'element-plus/dist/index.css';
 
 ## 构建与发布 {#output}
 
-### scriptFile 与 metaFile {#watch}
+### scriptFile、metaFile 与 localFile {#watch}
 
 用 `scriptFile` 固定下载文件名。将 `@updateURL` 指向 `metaFile` 生成的 `.meta.js`，检查更新时只需下载脚本头。
 
@@ -286,7 +286,20 @@ monkey({ entry: 'src/main.ts', scriptFile: 'example.user.js', metaFile: true });
 pnpm exec vite build --watch
 ```
 
-安装一次 `dist/example.local.user.js` 并允许读取本地文件。它通过 `@require` 加载本地的 `example.user.js`，每次构建后刷新目标网页即可。发布时使用 `example.user.js`。
+`localFile` 只在 `--watch` 构建写入磁盘时生效。默认为 `true`，插件将 `scriptFile` 末尾的 `.user.js` 或 `.js` 替换为 `.local.user.js`，保留原目录。没有这些后缀时直接追加 `.local.user.js`。
+
+安装一次 `dist/example.local.user.js` 并允许读取本地文件。这个本地安装脚本通过 `@require` 加载 `example.user.js`，每次构建后刷新目标网页即可。发布时使用 `example.user.js`。
+
+设为 `localFile: false` 可关闭本地安装脚本。也可以指定文件名（如 `'install/dev.user.js'`），或使用同步函数根据 `scriptFile` 生成文件名。路径相对于 `build.outDir`，不能与 `scriptFile` 或 `metaFile` 重名。
+
+```ts
+// vite.config.ts
+monkey({
+  entry: 'src/main.ts',
+  scriptFile: 'example.user.js',
+  localFile: (scriptFile) => `install/${scriptFile}`,
+});
+```
 
 ### assetPublicPath {#worker}
 

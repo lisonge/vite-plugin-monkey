@@ -324,6 +324,7 @@ monkey({
   entry: 'main.ts',
   scriptFile: 'test.user.js',
   metaFile: true,
+  localFile: false,
   devNamePrefix: '',
   cssInject: (css) => {
     expectTypeOf(css).toEqualTypeOf<string>();
@@ -336,7 +337,14 @@ monkey({
     expectTypeOf(file).toEqualTypeOf<string>();
     return `meta/${file}`;
   },
+  localFile: (file) => {
+    expectTypeOf(file).toEqualTypeOf<string>();
+    return `install/${file}`;
+  },
 });
+monkey({ entry: 'main.ts', localFile: 'install.user.js' });
+// @ts-expect-error localFile callbacks must return a string synchronously
+monkey({ entry: 'main.ts', localFile: async (file) => file });
 // @ts-expect-error metaFile callbacks must return a string synchronously
 monkey({ entry: 'main.ts', metaFile: async (file) => file });
 // @ts-expect-error use Vite server.open

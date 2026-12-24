@@ -16,6 +16,7 @@ export interface NormalizedConfig {
   readonly devNamePrefix: string;
   readonly scriptFile: string;
   readonly metaFile?: string;
+  readonly localFile?: string;
   readonly assetPublicPath?: string;
   readonly externalGlobals: Readonly<Record<string, GlobalDependency>>;
   readonly externalResources: Readonly<Record<string, ResourceDependency>>;

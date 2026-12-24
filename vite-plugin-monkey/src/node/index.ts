@@ -16,12 +16,15 @@ export default (pluginOption: MonkeyOptions): Plugin[] => {
     name: 'plugin-monkey:root',
     config: {
       order: 'post',
-      async handler(config) {
+      async handler(config, env) {
         // Vite+ may use the pnpm workspace root as cwd, so prefer the Vite root
         // to resolve the actual workspace package and its relative entry.
         options = await normalizeConfig(
           pluginOption,
           path.resolve(config.root ?? ''),
+          env.command === 'build' &&
+            !!config.build?.watch &&
+            config.build.write !== false,
         );
       },
     },

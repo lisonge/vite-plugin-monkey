@@ -89,6 +89,7 @@ export function validateOptions(input: MonkeyOptions) {
       ...scalarOptions.map(([key]) => key),
       ...dependencyOptions,
       'metaFile',
+      'localFile',
       'cssInject',
       'nativeGlobals',
     ],

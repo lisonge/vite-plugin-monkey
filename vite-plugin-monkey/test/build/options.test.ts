@@ -486,28 +486,65 @@ test('CSS injection expressions run in the userscript and contribute grants', as
   assert.match(styles[0], /body/);
 });
 
-test('default CSS injection falls back to the DOM without GM_addStyle', async ({
-  project,
-}) => {
-  await project.write({
-    'main.js': `import './style.css';
+test.for([undefined, 'none'] as const)(
+  'default CSS injection falls back to the DOM without GM_addStyle with grant=%s',
+  async (grant, { project }) => {
+    await project.write({
+      'main.js': `import './style.css';
       const document = null;
       globalThis.localDocument = document;`,
+      'style.css': 'body { color: red; }',
+    });
+    const result = await project.buildScript({ userscript: { grant } });
+    if (grant === 'none') {
+      assert.match(result.code, /@grant\s+none/);
+      assert.doesNotMatch(result.code, /@grant\s+GM_addStyle/);
+    } else {
+      assert.match(result.code, /@grant\s+GM_addStyle/);
+    }
+    const styles: string[] = [];
+    vm.runInNewContext(result.code, {
+      document: {
+        createElement: (tag: string) => {
+          assert.equal(tag, 'style');
+          return { append: (css: string) => styles.push(css) };
+        },
+        documentElement: { appendChild: (style: unknown) => style },
+      },
+    });
+    assert.equal(styles.length, 1);
+    assert.match(styles[0], /body/);
+  },
+);
+
+test('grant none still rejects required APIs in custom injectors, resources and scripts', async ({
+  project,
+}) => {
+  const userscript = { grant: 'none' } as const;
+  await project.write({
+    'main.js': "import './style.css';",
     'style.css': 'body { color: red; }',
   });
-  const result = await project.buildScript();
-  const styles: string[] = [];
-  vm.runInNewContext(result.code, {
-    document: {
-      createElement: (tag: string) => {
-        assert.equal(tag, 'style');
-        return { append: (css: string) => styles.push(css) };
+  await assert.rejects(
+    project.buildScript({ userscript, cssInject: 'css => GM_addStyle(css)' }),
+    /none conflicts with required APIs: GM_addStyle/,
+  );
+  await assert.rejects(
+    project.buildScript({
+      userscript,
+      externalResources: {
+        './style.css': { url: 'https://example.test/style.css' },
       },
-      documentElement: { appendChild: (style: unknown) => style },
-    },
+    }),
+    /none conflicts with required APIs: GM_getResourceText/,
+  );
+  await project.write({
+    'main.js': `import './style.css'; import { GM_addStyle } from '$'; GM_addStyle('body {}');`,
   });
-  assert.equal(styles.length, 1);
-  assert.match(styles[0], /body/);
+  await assert.rejects(
+    project.buildScript({ userscript }),
+    /none conflicts with required APIs: GM_addStyle/,
+  );
 });
 
 test('none rejects APIs discovered in production', async ({ project }) => {

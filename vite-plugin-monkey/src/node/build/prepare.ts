@@ -4,7 +4,11 @@ import {
 } from '../assets/resources.ts';
 import { prepareResourceCalls } from '../dependencies/css-resources.ts';
 import { createAutoImports } from '../dependencies/auto-imports.ts';
-import { cssModuleId, cssResourceModuleId } from '../runtime/css.ts';
+import {
+  cssModuleId,
+  cssResourceModuleId,
+  defaultCssInject,
+} from '../runtime/css.ts';
 import { workerAssetMarker } from '../workers/build.ts';
 import { getDependencyResolver } from '../dependencies/resolve.ts';
 import type { GrantValue } from '../config/types.ts';
@@ -74,16 +78,20 @@ export async function prepareBuild(
     .trim();
 
   const { grant } = context.config.userscript;
+  const { cssInject } = context.config;
   const hasCss =
     cssCode ||
     entry.imports.includes(cssModuleId) ||
     entry.imports.includes(cssResourceModuleId);
+  // The default injector can fall back to the DOM without GM_addStyle.
+  const detectCssGrants =
+    hasCss && (grant !== 'none' || cssInject !== defaultCssInject);
   const detected = Array.isArray(grant)
     ? undefined
     : collectGrant(
         plugin,
         entry,
-        hasCss ? `(${context.config.cssInject}\n)` : undefined,
+        detectCssGrants ? `(${cssInject}\n)` : undefined,
         typeof grant === 'function',
       );
   let selectedGrants: GrantValue | undefined;
@@ -138,7 +146,7 @@ export async function prepareBuild(
   const css =
     cssCode || cssCalls
       ? {
-          inject: context.config.cssInject,
+          inject: cssInject,
           calls: cssCalls,
           extracted: !!cssCode,
         }

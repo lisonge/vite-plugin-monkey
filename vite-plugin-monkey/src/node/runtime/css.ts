@@ -9,7 +9,7 @@ export const cssResourceModuleId = 'virtual:monkey-css-resource';
 const defaultInjection = `typeof GM_addStyle === 'function'
   ? GM_addStyle(value)
   : (document.head || document.documentElement).appendChild(document.createElement('style')).append(value)`;
-const defaultCssInject = `value => ${defaultInjection}`;
+export const defaultCssInject = `value => ${defaultInjection}`;
 
 function parseExpression(source: string) {
   const { program, errors } = parseSync('cssInject.js', `(${source}\n)`, {

@@ -3,7 +3,7 @@ import { isOutside } from '../utils/files.ts';
 import { normalizePath } from 'vite';
 import type { MonkeyContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
-import { resolveGrants } from '../permissions/grants.ts';
+import { resolveServeGrants } from '../permissions/grants.ts';
 import { stringifyFunction } from '../runtime/serialize.ts';
 import { serverInjectFn } from '../runtime/templates.ts';
 import { parserHtmlScriptResult } from './html.ts';
@@ -11,7 +11,7 @@ import { entryPath, pullPath } from './paths.ts';
 import type { DevBridge } from './bridge.ts';
 
 export function installationMetadata(context: MonkeyContext) {
-  return renderMetadata(context, resolveGrants(context, 'serve'), 'serve');
+  return renderMetadata(context, resolveServeGrants(context), 'serve');
 }
 
 export async function installationScript(

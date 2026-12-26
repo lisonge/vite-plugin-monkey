@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import vm from 'node:vm';
 import { test } from '../support/fixture.ts';
 import type { MonkeyOptions } from '../../src/node/index.ts';
 import { createContext, renderMetadata } from '../support/metadata.ts';
@@ -237,24 +238,53 @@ test.for([
   );
 });
 
-test('rejects cssInject method shorthand during configuration', async ({
+test('serializes regular and async CSS methods as standalone functions', async ({
   project,
 }) => {
-  for (const options of [
+  const key = 'inject';
+  for (const cssInject of [
     {
       cssInject(css: string) {
         console.log(css);
       },
-    },
+    }.cssInject,
     {
-      async cssInject(css: string) {
-        console.log(css);
+      async [key](css: string) {
+        console.log(await Promise.resolve(css));
       },
+    }[key],
+  ]) {
+    const { config } = await createContext(
+      { entry: 'main.js', cssInject },
+      project.root,
+    );
+    const calls: string[] = [];
+    await vm.runInNewContext(`(${config.cssInject})("body {}")`, {
+      console: { log: (css: string) => calls.push(css) },
+    });
+    assert.deepEqual(calls, ['body {}']);
+  }
+});
+
+test('rejects cssInject methods using super, generators and bound functions', async ({
+  project,
+}) => {
+  const methods = {
+    inject() {
+      super.toString();
     },
+    *generate(css: string) {
+      yield css;
+    },
+  };
+  for (const cssInject of [
+    methods.inject,
+    methods.generate,
+    console.log.bind(console),
   ]) {
     await assert.rejects(
-      createContext({ entry: 'main.js', ...options }, project.root),
-      /Invalid cssInject.*[Mm]ethod shorthand.*cssInject: \(css\) =>/,
+      normalizeConfig({ entry: 'main.js', cssInject }, project.root),
+      /Invalid cssInject/,
     );
   }
 });
@@ -267,6 +297,8 @@ test.for([
   null,
   '',
   'css => {',
+  'cssInject(css) { console.log(css) }',
+  'function* (css) { yield css }',
   'const inject = css => {}',
   '42',
   '{}',

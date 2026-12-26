@@ -1,7 +1,7 @@
 import { staticString } from '../ast/imports.ts';
 import { lookup } from 'mrmime';
 import type { ESTree, Rolldown } from 'vite';
-import type { MonkeyContext } from '../config/context.ts';
+import type { BuildContext } from '../config/context.ts';
 import { createAssetMarker, rewriteAssetMarkers } from './markers.ts';
 import { registerBuildResource } from './resources.ts';
 import { createInjector, type Injector } from '../modules/injector.ts';
@@ -14,7 +14,7 @@ export const assetModuleId = 'virtual:monkey-assets';
 
 export function registerAssetResource(
   name: string,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   grant: 'GM_getResourceURL' | 'GM_getResourceText' = 'GM_getResourceURL',
 ): string {
@@ -38,7 +38,7 @@ export function registerAssetResource(
 
 function resourceExpression(
   name: string,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   getAssetUrl: () => string,
 ) {
@@ -59,7 +59,7 @@ function resourceExpression(
 // Vite also renders URLs into CSS strings. Preserve the surrounding text and suffixes.
 export const assetStringExpression = (
   value: string,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   getAssetUrl: () => string,
 ): string =>
@@ -70,7 +70,7 @@ export const assetStringExpression = (
 export const replaceAssetMarkers = (
   ast: ESTree.Program,
   code: string,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
 ) => {
   let injector: Injector | undefined;

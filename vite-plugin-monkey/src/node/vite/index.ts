@@ -1,4 +1,4 @@
-import type { PluginFactory } from './types.ts';
+import type { NormalizedConfig, SharedConfig } from '../config/resolved.ts';
 import { buildBundleFactory } from './build/buildBundle.ts';
 import { configFactory } from './build/config.ts';
 import { cssFactory } from './build/css.ts';
@@ -17,24 +17,28 @@ import { virtualHtmlFactory } from './dev/virtualHtml.ts';
 import { workerFactory } from '../workers/worker-plugin.ts';
 import { nativeGlobalsFactory } from '../native-globals/plugin.ts';
 
-const factories: PluginFactory[] = [
-  configFactory,
-  virtualHtmlFactory,
-  fixClientFactory,
-  fixAssetUrlFactory,
-  fixCssUrlFactory,
-  fixWorkerFactory,
-  serverFactory,
-  previewFactory,
-  removePreloadFactory,
-  styleFactory,
-  redirectClientFactory,
-  externalImportsFactory,
-  cssFactory,
-  textFactory,
-  workerFactory,
-  buildBundleFactory,
-  nativeGlobalsFactory,
-];
-
-export default factories;
+export function createPlugins(
+  getShared: () => SharedConfig,
+  getBuild: () => NormalizedConfig,
+  getScriptFile: () => string | undefined,
+) {
+  return [
+    configFactory(getBuild),
+    virtualHtmlFactory(),
+    fixClientFactory(),
+    fixAssetUrlFactory(),
+    fixCssUrlFactory(),
+    fixWorkerFactory(),
+    serverFactory(getShared),
+    previewFactory(getScriptFile),
+    removePreloadFactory(),
+    styleFactory(),
+    redirectClientFactory(),
+    externalImportsFactory(getBuild),
+    cssFactory(getBuild),
+    textFactory(),
+    workerFactory(getBuild),
+    buildBundleFactory(getBuild),
+    nativeGlobalsFactory(getShared),
+  ];
+}

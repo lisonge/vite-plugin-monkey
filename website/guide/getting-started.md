@@ -70,4 +70,4 @@ pnpm build
 pnpm preview
 ```
 
-`pnpm build` writes `dist/*.user.js`. Disable the `[dev]` script during preview to avoid running both copies.
+`pnpm build` writes `dist/*.user.js` by default. To customize the filename, see [`scriptFile`](./configuration#watch). Disable the `[dev]` script during preview to avoid running both copies.

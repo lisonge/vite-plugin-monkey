@@ -1,6 +1,17 @@
 # Configuration {#configuration}
 
-Only `entry` is required. By default, the plugin bundles your code and assets into a single `.user.js` file.
+Pass options directly to `monkey()`. Only `entry` is required. By default, the plugin bundles your code and assets into a single `.user.js` file.
+
+| Purpose               | When it applies                 | Options                                                                                                       |
+| --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Entry and metadata    | Development and build           | [`entry`](#options), [`userscript`](#userscript), [`transformMetadata`](#transform-metadata)                  |
+| Module transforms     | Development and build           | [`autoImportGmApi`](#auto-import), [`nativeGlobals`](#runtime)                                                |
+| Script name prefix    | Development only                | [`devNamePrefix`](#options)                                                                                   |
+| Main script           | Build and preview               | [`scriptFile`](#watch)                                                                                        |
+| Metadata file         | Build                           | [`metaFile`](#watch)                                                                                          |
+| Local installer       | Watch builds that write to disk | [`localFile`](#watch)                                                                                         |
+| Assets and styles     | Build                           | [`assetPublicPath`](#worker), [`cssInject`](#css-inject)                                                      |
+| External dependencies | Build                           | [`externalGlobals`](#cdn), [`externalImports`](#external-imports), [`externalResources`](#external-resources) |
 
 ## Entry and script metadata {#options}
 
@@ -69,6 +80,8 @@ When building a library that uses GM APIs, add `$` to `build.rolldownOptions.ext
 | `'none'`          | Emit `@grant none`                                                                                   |
 | `(grants) => …`   | Receive the inferred grants and return an array or `'none'`                                          |
 
+The `grant` callback runs synchronously in Node.js. It receives all supported grants each time the development server generates an installer header. Each build, including each watch rebuild, calls it once with the inferred grants and uses its result for all output files.
+
 If your explicit grants or callback result omit an API referenced by the script or a custom `cssInject`, the build warns and keeps your selection. The default CSS injector falls back to the DOM when `GM_addStyle` is unavailable, so you can omit that grant. The build fails if the plugin needs a missing grant to load a resource.
 
 For a dynamic call to `GM_notification` through `userWindow[key]`, append the notification grant to the inferred list.
@@ -112,7 +125,7 @@ To remove styles when a panel closes, use `cssInject` to give the `<style>` elem
 // vite.config.ts
 monkey({
   entry: 'src/main.ts',
-  cssInject: (css) => {
+  cssInject(css) {
     const style = document.createElement('style');
     style.id = 'reading-panel-style';
     style.textContent = css;
@@ -121,7 +134,9 @@ monkey({
 });
 ```
 
-Pass a function or a function expression string to `cssInject`. It runs in the script and cannot capture config variables.
+You can use method shorthand as above, an arrow function, a function expression or a string containing a callable JavaScript expression such as `'window.injectStyle'`. Async functions and methods work too. The build rejects generator functions, functions returned by `.bind()` and methods that depend on `super`.
+
+The build embeds the function's source in the userscript. The browser calls it with the CSS text at injection time. Keep any constants it needs inside the function, since it cannot capture config variables or access the config object through `this`. The plugin ignores the return value and does not await promises.
 
 ### Shadow DOM {#shadow-dom}
 
@@ -154,12 +169,12 @@ You can list the same import specifier in both `externalGlobals` and `externalIm
 Helpers such as `npmCdn.jsdelivr()` return a complete dependency configuration. Assign the result directly to the import specifier without wrapping it in `{ url: … }`. Use `path` to select a file in the package or omit it to use the entry resolved by Vite.
 
 - For `externalGlobals`, specify the global binding with `name`, as in `npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' })`.
-- For `externalImports`, control caching with `resource`, as in `npmCdn.unpkg({ resource: false })`.
+- For `externalImports`, use `npmCdn.unpkg({ resource: 'auto' })` to let the plugin decide whether to cache a module.
 - For `externalResources`, set the resource name and loader with `npmCdn.jsdelivr({ name: 'theme', loader: 'css' })`.
 
 For manual configuration, `url` accepts a string or a `CdnLink` object. In `externalGlobals`, `url` also accepts an array. Use `npmCdn.jsdelivr({ path }).url` for an individual link in the array.
 
-For a custom CDN, use the following `vueLink` in `{ url: vueLink }`. The `resolve` function receives `{ name, version, importName, resolveName }` and returns a string or a `Promise<string>`. The plugin passes the explicit `path` or the package entry resolved by Vite as `resolveName`.
+For a custom CDN, use the following `vueLink` in `{ url: vueLink }`. During a build, the plugin calls `CdnLink.resolve` in Node.js when it needs the dependency URL. The function receives `{ name, version, importName, resolveName }` and returns a string or a `Promise<string>`. The plugin passes the explicit `path` or the package entry resolved by Vite as `resolveName`.
 
 ```ts
 import type { CdnLink } from 'vite-plugin-monkey';
@@ -171,7 +186,7 @@ const vueLink: CdnLink = {
 };
 ```
 
-`local` defaults to `true`. Set `local: false` if the CDN file differs in path or content from the installed npm package file. Of the built-in helpers, only `npmCdn.cdnjs()` sets this option. To resolve a URL manually, use `npmCdn.jsdelivr().url.resolve(context)`.
+`local` only affects module inspection with `resource: 'auto'` and defaults to `true`. Set `local: false` if the CDN file differs in path or content from the installed npm package file. Of the built-in helpers, only `npmCdn.cdnjs()` sets this option. To resolve a URL manually, use `npmCdn.jsdelivr().url.resolve(context)`.
 
 ### externalGlobals {#cdn}
 
@@ -226,8 +241,8 @@ monkey({
 
 `resource` controls whether the script caches the module through `@resource`.
 
-- `'auto'` (the default) inspects the module at build time. The plugin keeps the original URL if the module contains static imports, dynamic imports (including `import(variable)`), re-exports from other modules or `import.meta`. It caches other modules when permissions allow.
-- `false` skips inspection and imports the original URL directly. Use this to avoid build-time CDN requests.
+- `false` (the default) uses native imports in the main script and Workers. The plugin skips module inspection and requests no GM grants for these imports.
+- `'auto'` inspects the module at build time and may fetch it from the CDN. The plugin keeps the original URL if the module contains static imports, dynamic imports (including `import(variable)`), re-exports from other modules or `import.meta`. It caches other modules when permissions allow.
 - `true` forces caching without inspection. Use this for modules you know can run independently from a Blob URL.
 
 Caching requires `GM_getResourceText`. If you omit `userscript.grant`, the plugin adds this permission as needed. In automatic mode, `grant: 'none'` or a grant array without this permission skips inspection and uses the original URL. A grant callback receives the proposed permissions after inspection. If it removes this permission, automatic imports also revert to the original URL. The build still fails if `resource: true` or another resource requires the missing permission.
@@ -280,7 +295,20 @@ Use `scriptFile` for a stable download filename. Point `@updateURL` at the `.met
 monkey({ entry: 'src/main.ts', scriptFile: 'example.user.js', metaFile: true });
 ```
 
-`scriptFile` is relative to `build.outDir` and defaults to `<package-name>.user.js`. `metaFile` defaults to `false` and also accepts a filename or a synchronous function `(scriptFile) => string`.
+`scriptFile` defaults to `<package-name>.user.js`. All three filenames are relative to `build.outDir` and must be distinct.
+
+`metaFile` and `localFile` share the exported type `AuxiliaryFile`. Use `false` to skip the file or `true` to derive its name from `scriptFile`. You can also specify a fixed filename or pass a synchronous function `(scriptFile: string) => string` that returns a non-empty filename.
+
+| Option      | Default | Output when set to `true` |
+| ----------- | ------- | ------------------------- |
+| `metaFile`  | `false` | `example.meta.js`         |
+| `localFile` | `true`  | `example.local.user.js`   |
+
+With `true`, the plugin keeps the directory and replaces the trailing `.user.js` or `.js` with the corresponding suffix. If neither ending is present, it appends the suffix.
+
+The `metaFile` and `localFile` callbacks run in Node.js when Vite resolves the build configuration. The plugin evaluates `localFile` only for watch builds that write to disk. Watch rebuilds reuse the filenames. Development and preview servers skip both callbacks.
+
+`vite preview` scans `build.outDir` and its subdirectories for `*.user.js` files. It also includes the configured `scriptFile` if it exists, even with a name such as `scripts/example.js`. Keep the `.user.js` suffix if your userscript manager relies on it to detect installs.
 
 For bugs that only affect the built script, `--watch` rebuilds on save.
 
@@ -288,18 +316,20 @@ For bugs that only affect the built script, `--watch` rebuilds on save.
 pnpm exec vite build --watch
 ```
 
-`localFile` applies only to `--watch` builds that write to disk. It defaults to `true`. The plugin keeps the directory and replaces the trailing `.user.js` or `.js` in `scriptFile` with `.local.user.js`. If neither suffix is present, it appends `.local.user.js`.
-
 Install `dist/example.local.user.js` once and allow local file access. This local installer loads `example.user.js` via `@require`, so you can refresh the target page after each build. Publish `example.user.js`.
 
-Set `localFile: false` to skip the local installer. You can also supply a filename such as `'install/dev.user.js'` or a synchronous function that derives the filename from `scriptFile`. The path is relative to `build.outDir` and must differ from `scriptFile` and `metaFile`.
+To keep the local installer in its own directory, use a filename callback.
 
 ```ts
 // vite.config.ts
+import monkey, { type AuxiliaryFile } from 'vite-plugin-monkey';
+
+const localFile: AuxiliaryFile = (scriptFile) => `install/${scriptFile}`;
+
 monkey({
   entry: 'src/main.ts',
   scriptFile: 'example.user.js',
-  localFile: (scriptFile) => `install/${scriptFile}`,
+  localFile,
 });
 ```
 
@@ -373,7 +403,7 @@ monkey({
 });
 ```
 
-`target` is `serve`, `build`, `meta` or `local`. Return `[key, ...values][]` for automatic formatting, omitting `@` from keys, or return the full header with both delimiters. Async functions are supported.
+`transformMetadata` runs in Node.js after the plugin collects dependencies and grants. It can be async. The plugin calls it separately for each header, with `target` set to `serve` for the development installer, `build` for the main script, `meta` for the metadata file or `local` for the watch installer. Return `[key, ...values][]` for automatic formatting, omitting `@` from keys, or return the full header with both delimiters.
 
 ## Native globals {#runtime}
 

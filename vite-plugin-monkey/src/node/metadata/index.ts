@@ -53,7 +53,9 @@ interface GreasyforkUserScript {
 interface MergemonkeyUserScript {
   /**
    * Omit for automatic detection in builds and all supported grants in development.
-   * A synchronous callback receives those defaults and returns the final list or 'none'.
+   * The synchronous callback runs in Node.js whenever the dev install header is
+   * generated, or once per build (including watch rebuilds) for all output headers.
+   * It receives the default grants and returns the final list or 'none'.
    * @example grant: (grants) => [...grants, 'GM_notification']
    */
   grant?: GrantValue | ((grants: Grant[]) => GrantValue);

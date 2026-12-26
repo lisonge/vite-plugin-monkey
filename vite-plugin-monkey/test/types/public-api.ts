@@ -69,6 +69,7 @@ import {
   gmAutoImportPreset,
 } from '../../src/node/index.ts';
 import type {
+  AuxiliaryFile,
   CdnLink,
   CssInject,
   MetadataContext,
@@ -316,10 +317,36 @@ monkey({ entry: 'main.ts', assets: {} });
 monkey({ entry: 'main.ts', output: { script: 'test.user.js' } });
 // @ts-expect-error CSS configuration is now flat
 monkey({ entry: 'main.ts', css: { inject: 'dom' } });
-expectTypeOf<CssInject>().toEqualTypeOf<string | ((css: string) => void)>();
+expectTypeOf<CssInject>().toEqualTypeOf<
+  ((this: void, css: string) => void) | string
+>();
 monkey({ entry: 'main.ts', cssInject: 'css => console.log(css)' });
+monkey({
+  entry: 'main.ts',
+  cssInject(css) {
+    expectTypeOf(css).toEqualTypeOf<string>();
+    expectTypeOf(this).toEqualTypeOf<void>();
+  },
+});
+monkey({
+  entry: 'main.ts',
+  // @ts-expect-error the browser calls the injector without a configuration object
+  cssInject(this: MonkeyOptions, css: string) {
+    return this.entry + css;
+  },
+});
 // @ts-expect-error cssInject no longer accepts boolean modes
 monkey({ entry: 'main.ts', cssInject: false });
+expectTypeOf<AuxiliaryFile>().toEqualTypeOf<
+  boolean | string | ((scriptFile: string) => string)
+>();
+expectTypeOf<MonkeyOptions['metaFile']>().toEqualTypeOf<
+  AuxiliaryFile | undefined
+>();
+expectTypeOf<MonkeyOptions['localFile']>().toEqualTypeOf<
+  AuxiliaryFile | undefined
+>();
+expectTypeOf<MonkeyOptions['scriptFile']>().toEqualTypeOf<string | undefined>();
 monkey({
   entry: 'main.ts',
   scriptFile: 'test.user.js',

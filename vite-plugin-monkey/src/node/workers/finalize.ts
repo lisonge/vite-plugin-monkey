@@ -2,7 +2,7 @@ import type { ESTree, ResolvedConfig, Rolldown } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
 import { lookup } from 'mrmime';
-import type { MonkeyContext } from '../config/context.ts';
+import type { BuildContext } from '../config/context.ts';
 import type { AutoImports } from '../dependencies/auto-imports.ts';
 import { autoImportPrefix } from '../dependencies/import-resource-id.ts';
 import { createInjector, type Injector } from '../modules/injector.ts';
@@ -34,7 +34,7 @@ import {
 
 /** Collect only referenced Worker graphs, including graphs cached by Vite watch. */
 export function collectWorkers(
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
   autoImports: AutoImports,

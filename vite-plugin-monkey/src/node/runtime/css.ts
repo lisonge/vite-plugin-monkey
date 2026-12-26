@@ -11,10 +11,11 @@ const defaultInjection = `typeof GM_addStyle === 'function'
   : (document.head || document.documentElement).appendChild(document.createElement('style')).append(value)`;
 export const defaultCssInject = `value => ${defaultInjection}`;
 
-function parseExpression(source: string) {
-  const { program, errors } = parseSync('cssInject.js', `(${source}\n)`, {
+function parseExpression(code: string) {
+  const { program, errors } = parseSync('cssInject.js', code, {
     sourceType: 'module',
     preserveParens: false,
+    showSemanticErrors: true,
   });
   const [statement] = program.body;
   if (
@@ -25,20 +26,40 @@ function parseExpression(source: string) {
     return statement.expression;
 }
 
+// Function#toString preserves method syntax. Keep only its parameters and body
+// so the generated script can call it without the original object or key.
+function serializeMethod(source: string) {
+  const code = `({${source}\n})`;
+  const object = parseExpression(code);
+  if (object?.type !== 'ObjectExpression' || object.properties.length !== 1)
+    return;
+  const [method] = object.properties;
+  if (
+    method.type !== 'Property' ||
+    !method.method ||
+    method.value.type !== 'FunctionExpression' ||
+    method.value.generator
+  )
+    return;
+  const { start, end, async } = method.value;
+  return (async ? 'async function' : 'function') + code.slice(start, end);
+}
+
 export function resolveCssInject(inject?: CssInject): string {
   if (inject === undefined) return defaultCssInject;
   const message =
-    '[plugin-monkey] Invalid cssInject: expected a function or a callable JavaScript expression';
-  if (typeof inject !== 'function' && typeof inject !== 'string')
-    throw new Error(message);
-  const source = inject.toString().trim();
-  const expression = parseExpression(source);
-  if (!expression && typeof inject === 'function')
-    throw new Error(
-      '[plugin-monkey] Invalid cssInject function. Method shorthand is unsupported. Use cssInject: (css) => { ... } or a function expression.',
-    );
+    '[plugin-monkey] Invalid cssInject: expected a standalone non-generator function or a callable JavaScript expression';
+  let source = inject.toString().trim();
+  let expression = parseExpression(`(${source}\n)`);
+  if (!expression && typeof inject === 'function') {
+    const method = serializeMethod(source);
+    if (!method) throw new Error(message);
+    source = method;
+    expression = parseExpression(`(${source}\n)`);
+  }
   if (
     !expression ||
+    (expression.type === 'FunctionExpression' && expression.generator) ||
     (expression.type === 'Identifier' &&
       ['auto', 'gm', 'dom'].includes(expression.name)) ||
     ![

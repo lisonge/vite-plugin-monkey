@@ -19,7 +19,10 @@ export interface NpmCdnOptions {
   before?: string;
   /** JavaScript to run immediately after this externalGlobals script. */
   after?: string;
-  /** Cache policy for externalImports. */
+  /**
+   * externalImports defaults to false (native import). 'auto' may fetch the
+   * module during the build to check it. true forces @resource caching.
+   */
   resource?: ImportDependency['resource'];
   /** File loader for externalResources. */
   loader?: ResourceLoader;

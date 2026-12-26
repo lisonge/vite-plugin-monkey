@@ -25,6 +25,39 @@ test('auto checks actual module syntax including computed imports and re-exports
 
 const pkg = '{"name":"fixture-lib","version":"1.2.3","main":"index.js"}';
 
+test('main and Worker imports use native URLs without inspection or grants by default', async ({
+  project,
+}) => {
+  await project.write({
+    'node_modules/fixture-lib/package.json': pkg,
+    'node_modules/fixture-lib/index.js': 'export const answer = 42;',
+    'main.js': `import W from './worker.js?worker';
+      globalThis.start = () => [new W(), import('remote')];`,
+    'worker.js':
+      "import { answer } from 'fixture-lib'; self.postMessage(answer);",
+  });
+  using fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('offline'));
+  const script = await project.buildScript({
+    externalImports: {
+      remote: { url: 'https://example.test/remote.js' },
+      'fixture-lib': npmCdn.jsdelivr(),
+    },
+  });
+  assert.equal(fetch.mock.calls.length, 0);
+  assert.ok(script.code.includes('https://example.test/remote.js'));
+  assert.ok(
+    script.code.includes(
+      'https://cdn.jsdelivr.net/npm/fixture-lib@1.2.3/index.js',
+    ),
+  );
+  assert.doesNotMatch(
+    script.code,
+    /@resource|@grant|GM_getResourceText|virtual:monkey-import:/,
+  );
+});
+
 test('auto uses local entries and explicit package paths without fetching', async ({
   project,
 }) => {
@@ -49,7 +82,7 @@ test('auto uses local entries and explicit package paths without fetching', asyn
   ]) {
     const explicit = dependency.url.path !== undefined;
     const script = await project.buildScript({
-      externalImports: { 'fixture-lib': dependency },
+      externalImports: { 'fixture-lib': { ...dependency, resource: 'auto' } },
     });
     assert.equal(/@resource\s+import:fixture-lib/.test(script.code), explicit);
     assert.equal(script.code.includes('GM_getResourceText'), explicit);
@@ -101,8 +134,8 @@ test('auto fetches missing CDN files and remote-only links, skipping discarded i
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () => new Response('export const answer = 42;'));
   for (const dependency of [
-    npmCdn.unpkg({ path: 'dist/absent.js' }),
-    npmCdn.cdnjs(),
+    npmCdn.unpkg({ path: 'dist/absent.js', resource: 'auto' }),
+    npmCdn.cdnjs({ resource: 'auto' }),
   ]) {
     fetch.mockClear();
     const script = await project.buildScript({
@@ -144,12 +177,12 @@ test('auto falls back to the native URL on HTTP, network and parse errors', asyn
   assert.equal(fetch.mock.calls.length, 3);
 });
 
-test('only omitted resource settings inspect the module alongside explicit booleans', async ({
+test('only explicit auto inspects the module among all resource modes', async ({
   project,
 }) => {
   await project.write({
     'main.js':
-      "globalThis.load = () => [import('cached'), import('native'), import('omitted')];",
+      "globalThis.load = () => [import('cached'), import('native'), import('omitted'), import('auto')];",
   });
   using fetch = vi
     .spyOn(globalThis, 'fetch')
@@ -159,20 +192,21 @@ test('only omitted resource settings inspect the module alongside explicit boole
       cached: { url: 'https://example.test/cached.js', resource: true },
       native: { url: 'https://example.test/native.js', resource: false },
       omitted: { url: 'https://example.test/omitted.js' },
+      auto: { url: 'https://example.test/auto.js', resource: 'auto' },
     },
   });
   assert.equal(fetch.mock.calls.length, 1);
-  assert.equal(fetch.mock.calls[0][0], 'https://example.test/omitted.js');
+  assert.equal(fetch.mock.calls[0][0], 'https://example.test/auto.js');
   assert.match(script.code, /@resource\s+import:cached/);
-  assert.match(script.code, /@resource\s+import:omitted/);
-  assert.doesNotMatch(script.code, /import:native/);
+  assert.match(script.code, /@resource\s+import:auto/);
+  assert.doesNotMatch(script.code, /import:(native|omitted)/);
 });
 
 test.for(['none', [], ['GM_getValue'], ['GM_getResourceText']] as const)(
-  'default and explicit auto respect fixed permissions before inspection: %j',
+  'main and Worker auto imports respect fixed permissions before inspection: %j',
   async (grant, { project }) => {
     await project.write({
-      'main.js': `import W from './worker.js?worker&inline'; import {answer} from 'default-lib';
+      'main.js': `import W from './worker.js?worker&inline'; import {answer} from 'main-lib';
         globalThis.start = () => [answer, new W()];`,
       'worker.js':
         "self.onmessage = async () => self.postMessage((await import('auto-lib')).answer);",
@@ -184,14 +218,14 @@ test.for(['none', [], ['GM_getValue'], ['GM_getResourceText']] as const)(
       );
     const script = await project.buildScript({
       externalImports: {
-        'default-lib': { url: 'https://example.test/main.js' },
+        'main-lib': { url: 'https://example.test/main.js', resource: 'auto' },
         'auto-lib': { url: 'https://example.test/worker.js', resource: 'auto' },
       },
       userscript: { grant: grant === 'none' ? grant : [...grant] },
     });
     const allowed = grant[0] === 'GM_getResourceText';
     assert.equal(fetch.mock.calls.length, allowed ? 2 : 0);
-    assert.equal(/@resource\s+import:default-lib/.test(script.code), allowed);
+    assert.equal(/@resource\s+import:main-lib/.test(script.code), allowed);
     assert.equal(/@resource\s+import:auto-lib/.test(script.code), allowed);
     assert.equal(script.code.includes('GM_getResourceText'), allowed);
     assert.ok(script.code.includes('https://example.test/main.js'));
@@ -218,7 +252,9 @@ test.for(['none', 'filter', 'accept'] as const)(
     const resolve = vi.fn(() => 'https://example.test/shared.js');
     let calls = 0;
     const script = await project.buildScript({
-      externalImports: { 'fixture-lib': { url: { local: false, resolve } } },
+      externalImports: {
+        'fixture-lib': { url: { local: false, resolve }, resource: 'auto' },
+      },
       userscript: {
         grant(grants) {
           calls++;
@@ -268,7 +304,9 @@ test.for(['entry', 'worker'] as const)(
     let calls = 0;
     const script = await project.buildScript({
       assetPublicPath: 'https://example.test/assets/',
-      externalImports: { lib: { url: 'https://example.test/lib.js' } },
+      externalImports: {
+        lib: { url: 'https://example.test/lib.js', resource: 'auto' },
+      },
       userscript: {
         grant(grants) {
           calls++;
@@ -289,3 +327,75 @@ test.for(['entry', 'worker'] as const)(
     );
   },
 );
+
+test.for([
+  ['raw resource', "import text from 'data?raw'; globalThis.text = text;"],
+  ['forced cache', "globalThis.load = () => import('forced');"],
+] as const)(
+  'declining auto caching cannot drop the text grant required by a %s',
+  async ([, source], { project }) => {
+    await project.write({
+      'main.js': source + "globalThis.auto = () => import('candidate');",
+    });
+    using fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('export default 1'));
+    const requests: string[][] = [];
+    await assert.rejects(
+      project.buildScript({
+        externalImports: {
+          candidate: {
+            url: 'https://example.test/candidate.js',
+            resource: 'auto',
+          },
+          forced: { url: 'https://example.test/forced.js', resource: true },
+        },
+        externalResources: {
+          'data?raw': { url: 'https://example.test/data.txt' },
+        },
+        userscript: {
+          grant(grants) {
+            requests.push(grants);
+            return [];
+          },
+        },
+      }),
+      /userscript.grant callback must include GM_getResourceText/,
+    );
+    assert.deepEqual(requests, [['GM_getResourceText']]);
+    assert.equal(fetch.mock.calls.length, 1);
+  },
+);
+
+test('non-standalone auto imports contribute no candidate grant to the callback', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import './style.css'; import { GM_getValue } from '$';
+      globalThis.data = GM_getValue('key');
+      globalThis.load = () => import('remote');`,
+    'style.css': 'body { color: red; }',
+  });
+  using fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response("export * from './sibling.js'"));
+  const requests: string[][] = [];
+  const script = await project.buildScript({
+    externalImports: {
+      remote: { url: 'https://example.test/remote.js', resource: 'auto' },
+    },
+    userscript: {
+      grant(grants) {
+        requests.push(grants.sort());
+        return ['GM_getValue'];
+      },
+    },
+  });
+  assert.deepEqual(requests, [['GM_addStyle', 'GM_getValue']]);
+  assert.equal(fetch.mock.calls.length, 1);
+  assert.match(script.code, /@grant\s+GM_getValue/);
+  assert.doesNotMatch(
+    script.code,
+    /@grant\s+GM_addStyle|GM_getResourceText|@resource/,
+  );
+});

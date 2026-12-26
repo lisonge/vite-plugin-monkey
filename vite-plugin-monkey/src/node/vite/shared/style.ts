@@ -1,6 +1,6 @@
-import type { PluginFactory } from '../types.ts';
+import type { Plugin } from 'vite';
 
-export const styleFactory: PluginFactory = () => {
+export const styleFactory = (): Plugin => {
   let isServe: boolean;
   return {
     name: 'plugin-monkey:style',

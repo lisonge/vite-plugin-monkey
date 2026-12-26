@@ -466,6 +466,31 @@ test('cssInject function expressions handle CSS Modules and external styles', as
   assert.ok(styles.includes('.theme {}'));
 });
 
+test('cssInject method shorthand runs unbound with the userscript grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': "import './style.css';",
+    'style.css': '.custom { color: red; }',
+  });
+  const GM_log: typeof import('$').GM_log = () =>
+    assert.fail('cssInject ran during the build');
+  const result = await project.buildScript({
+    cssInject(css) {
+      GM_log(css, this);
+    },
+  });
+  assert.match(result.code, /@grant\s+GM_log/);
+  assert.doesNotMatch(result.code, /@grant\s+GM_addStyle/);
+  const calls: [string, unknown][] = [];
+  vm.runInNewContext(result.code, {
+    GM_log: (css: string, receiver: unknown) => calls.push([css, receiver]),
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /\.custom/);
+  assert.equal(calls[0][1], undefined);
+});
+
 test('CSS injection expressions run in the userscript and contribute grants', async ({
   project,
 }) => {

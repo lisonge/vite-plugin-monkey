@@ -4,6 +4,22 @@ import path from 'node:path';
 import { test } from '../support/fixture.ts';
 import { grantNames } from '../../src/node/permissions/names.ts';
 
+test('development skips output callbacks and CSS injector serialization', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': '' });
+  const cssInject = (css: string) => console.log(css);
+  cssInject.toString = () => assert.fail('cssInject requires a build');
+  const { origin } = await project.serve({
+    metaFile: () => assert.fail('metaFile requires a build'),
+    localFile: () => assert.fail('localFile requires watch mode'),
+    cssInject,
+  });
+  const response = await fetch(origin + '/__monkey-install.user.js');
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /==UserScript==/);
+});
+
 test('grant callbacks receive fresh copies of all supported development grants', async ({
   project,
 }) => {

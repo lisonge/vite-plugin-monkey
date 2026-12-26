@@ -1,5 +1,6 @@
 import { normalizePath, type Plugin, type Rolldown } from 'vite';
 import type { PluginFactory } from '../vite/types.ts';
+import type { SharedConfig } from '../config/resolved.ts';
 import { nativeGlobalsId, resolvedNativeGlobalsId } from './config.ts';
 import {
   globalStatements,
@@ -38,7 +39,9 @@ function checkExcluded(entries: string[], excluded: string[] = []) {
   }
 }
 
-export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
+export const nativeGlobalsFactory: PluginFactory<SharedConfig> = (
+  getConfig,
+): Plugin => {
   let entries: string[] = [];
   let sources: GlobalSource[];
   let filter: RegExp;
@@ -54,6 +57,7 @@ export const nativeGlobalsFactory: PluginFactory = (getConfig): Plugin => {
   };
   return {
     name: 'plugin-monkey:native-globals',
+    apply: (_, env) => !env.isPreview,
     enforce: 'post',
     config: {
       order: 'post',

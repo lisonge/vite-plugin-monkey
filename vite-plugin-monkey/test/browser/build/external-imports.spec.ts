@@ -202,7 +202,7 @@ for (const dynamicLocal of [false, true])
     });
   }
 
-test('top-level await waits for a mapped native module', async ({
+test('the default loads a native module at runtime and waits for top-level await', async ({
   project,
   page,
   remote,
@@ -215,6 +215,8 @@ test('top-level await waits for a mapped native module', async ({
   const script = await project.buildScript({
     externalImports: { 'remote-module': { url: remote.origin + '/module.js' } },
   });
+  expect(remote.requests).toEqual([]);
+  expect(script.code).not.toMatch(/@resource|GM_getResourceText/);
   await userscript.runBuilt(script, [script]);
   await expect.poll(() => page.evaluate('globalThis.answer')).toBe(42);
   expect(diagnostics.errors).toEqual([]);
@@ -293,8 +295,8 @@ test('auto inspects each retained URL once across main and Worker and preserves 
   const url = remote.origin + '/dependency.js';
   const script = await project.buildScript({
     externalImports: {
-      standalone: { url },
-      dependent: { url: remote.origin + '/module.js' },
+      standalone: { url, resource: 'auto' },
+      dependent: { url: remote.origin + '/module.js', resource: 'auto' },
     },
   });
   expect(remote.requests.splice(0).sort()).toEqual([
@@ -313,7 +315,7 @@ test('auto inspects each retained URL once across main and Worker and preserves 
 });
 
 for (const callback of [true, false]) {
-  test(`default caching falls back to native main and Worker imports without grants: callback=${callback}`, async ({
+  test(`auto caching falls back to native main and Worker imports without grants: callback=${callback}`, async ({
     project,
     page,
     remote,
@@ -329,7 +331,9 @@ for (const callback of [true, false]) {
     });
     const script = await project.buildScript({
       userscript: { grant: callback ? () => 'none' : 'none' },
-      externalImports: { shared: { url: remote.origin + '/dependency.js' } },
+      externalImports: {
+        shared: { url: remote.origin + '/dependency.js', resource: 'auto' },
+      },
     });
     expect(remote.requests.splice(0)).toEqual(
       callback ? ['/dependency.js'] : [],

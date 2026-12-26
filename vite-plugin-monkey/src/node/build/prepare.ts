@@ -11,12 +11,11 @@ import {
 } from '../runtime/css.ts';
 import { workerAssetMarker } from '../workers/build.ts';
 import { getDependencyResolver } from '../dependencies/resolve.ts';
-import type { GrantValue } from '../config/types.ts';
 import { collectGrant } from '../permissions/detect.ts';
-import { buildGrants, callGrant } from '../permissions/grants.ts';
+import { createBuildGrants } from '../permissions/grants.ts';
 import { parseResourceId } from '../dependencies/resource-modules.ts';
 import { parseSync, type ResolvedConfig, type Rolldown } from 'vite';
-import type { MonkeyContext } from '../config/context.ts';
+import type { BuildContext } from '../config/context.ts';
 import {
   assetStringExpression,
   assetMarker,
@@ -30,7 +29,7 @@ const polyfillId = '\0vite/legacy-polyfills';
 
 export async function prepareBuild(
   plugin: Rolldown.PluginContext,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
@@ -77,44 +76,26 @@ export async function prepareBuild(
     .join('')
     .trim();
 
-  const { grant } = context.config.userscript;
   const { cssInject } = context.config;
   const hasCss =
-    cssCode ||
+    !!cssCode ||
     entry.imports.includes(cssModuleId) ||
     entry.imports.includes(cssResourceModuleId);
-  // The default injector can fall back to the DOM without GM_addStyle.
-  if (hasCss && cssInject === defaultCssInject)
-    context.state.optionalGrants.add('GM_addStyle');
   const detected = collectGrant(
     plugin,
     entry,
     hasCss && cssInject !== defaultCssInject ? `(${cssInject}\n)` : undefined,
-    grant !== undefined,
+    context.config.userscript.grant !== undefined,
   );
-  let selectedGrants: GrantValue | undefined;
-  // Only the optional text grant depends on the cache decision. Discover
-  // URL grants from retained asset markers before committing Worker edits.
-  await autoImports.resolve(
-    workers,
-    typeof grant === 'function'
-      ? () => {
-          const requested = new Set(detected).add('GM_getResourceText');
-          if (
-            context.config.assetPublicPath &&
-            (hasAssetMarker(entry.code) ||
-              hasAssetMarker(cssCode) ||
-              workers.some((worker) => workerAssetMarker.contains(worker.code)))
-          )
-            requested.add('GM_getResourceURL');
-          selectedGrants = callGrant(grant, buildGrants(context, requested));
-          return (
-            selectedGrants !== 'none' &&
-            selectedGrants.includes('GM_getResourceText')
-          );
-        }
-      : undefined,
-  );
+  const grants = createBuildGrants(context, detected, {
+    defaultCss: hasCss && cssInject === defaultCssInject,
+    hasExternalAssets: () =>
+      !!context.config.assetPublicPath &&
+      (hasAssetMarker(entry.code) ||
+        hasAssetMarker(cssCode) ||
+        workers.some((worker) => workerAssetMarker.contains(worker.code))),
+  });
+  await autoImports.resolve(workers, grants.allowAutoCache);
   const workerFeatures = await finalize();
   const ast = parseSync(entry.fileName, entry.code, {
     sourceType: 'module',
@@ -152,8 +133,7 @@ export async function prepareBuild(
   return {
     entry,
     polyfill,
-    selectedGrants,
-    detected,
+    grants,
     analysis,
     beforeEntry,
     runtime: {

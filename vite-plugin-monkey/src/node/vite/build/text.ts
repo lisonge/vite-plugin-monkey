@@ -5,10 +5,10 @@ import { createNameAllocator } from '../../ast/names.ts';
 import { getUpperCaseName } from '../../utils/code.ts';
 import { existFile } from '../../utils/files.ts';
 import { isStyleRequest } from '../shared/requests.ts';
-import type { PluginFactory } from '../types.ts';
+import type { Plugin } from 'vite';
 
 /** A literal text export can be linked eagerly without evaluating application code. */
-export const textFactory: PluginFactory = () => ({
+export const textFactory = (): Plugin => ({
   name: 'plugin-monkey:text',
   apply: 'build',
   enforce: 'post',

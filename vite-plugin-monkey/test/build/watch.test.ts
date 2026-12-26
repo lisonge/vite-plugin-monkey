@@ -3,9 +3,36 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { resolveConfig } from 'vite';
 import { test } from '../support/fixture.ts';
 import { nextBuild } from '../support/project.ts';
 import monkey from '../../src/node/index.ts';
+
+test('watch without disk output only resolves the build filenames', async ({
+  project,
+}) => {
+  const files: string[] = [];
+  await resolveConfig(
+    {
+      root: project.root,
+      configFile: false,
+      build: { watch: {}, write: false },
+      plugins: [
+        monkey({
+          entry: 'main.js',
+          scriptFile: 'test.user.js',
+          metaFile(file) {
+            files.push(file);
+            return 'test.meta.js';
+          },
+          localFile: () => assert.fail('localFile requires disk output'),
+        }),
+      ],
+    },
+    'build',
+  );
+  assert.deepEqual(files, ['test.user.js']);
+});
 
 test('CSS ids stay unique alongside cached static imports on watch rebuilds', async ({
   project,

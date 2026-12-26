@@ -70,4 +70,4 @@ pnpm build
 pnpm preview
 ```
 
-`pnpm build` 生成 `dist/*.user.js`。预览时停用 `[dev]` 脚本，避免重复执行。
+`pnpm build` 默认生成 `dist/*.user.js`，可用 [`scriptFile`](./configuration#watch) 自定义文件名。预览时停用 `[dev]` 脚本，避免重复执行。

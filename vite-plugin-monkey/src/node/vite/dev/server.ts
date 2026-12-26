@@ -1,4 +1,5 @@
 import type { PluginFactory } from '../types.ts';
+import type { SharedConfig } from '../../config/resolved.ts';
 import { fileURLToPath } from 'node:url';
 import { normalizePath } from 'vite';
 import { existFile } from '../../utils/files.ts';
@@ -18,7 +19,7 @@ import { createContext, type MonkeyContext } from '../../config/context.ts';
 
 const metadataKey = Symbol.for('vite-plugin-monkey:dev-metadata');
 
-export const serverFactory: PluginFactory = (getConfig) => {
+export const serverFactory: PluginFactory<SharedConfig> = (getConfig) => {
   let context: MonkeyContext;
   let bridge: DevBridge;
   return {
@@ -42,12 +43,17 @@ export const serverFactory: PluginFactory = (getConfig) => {
     },
     config: {
       order: 'post',
-      handler(userConfig) {
+      handler(userConfig, env) {
+        const preview = {
+          host: userConfig.preview?.host ?? localHost,
+          cors: true,
+        };
+        if (env.isPreview) return { preview };
         context = createContext(getConfig());
         bridge = createDevBridge(context.config.entry);
         return {
           optimizeDeps: { exclude: ['$', configModuleId] },
-          preview: { host: userConfig.preview?.host ?? localHost, cors: true },
+          preview,
           server: { host: userConfig.server?.host ?? localHost, cors: true },
         };
       },

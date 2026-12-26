@@ -69,7 +69,7 @@ export function createAutoImports(
 
   async function resolve(
     workers: Iterable<{ code: string }>,
-    allowCache?: () => boolean,
+    allowCache: () => boolean,
   ) {
     const pending = new Map<{ code: string }, MagicString>();
     for (const worker of workers) {
@@ -107,7 +107,7 @@ export function createAutoImports(
         }
       }),
     );
-    if (standalone.size && allowCache && !allowCache()) standalone.clear();
+    if (standalone.size && !allowCache()) standalone.clear();
     for (const [url, { names }] of groups) {
       for (const name of names) {
         const id = standalone.has(url) ? resourceImportId(name, url) : url;

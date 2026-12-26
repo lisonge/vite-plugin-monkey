@@ -1,13 +1,12 @@
 import type { Rolldown } from 'vite';
 import { pathToFileURL } from 'node:url';
-import type { MonkeyContext } from '../config/context.ts';
+import type { BuildContext } from '../config/context.ts';
 import { renderMetadata } from '../metadata/index.ts';
-import { resolveGrants } from '../permissions/grants.ts';
 import type { PreparedBuild } from './prepare.ts';
 
 export async function emitUserscript(
   plugin: Rolldown.PluginContext,
-  context: MonkeyContext,
+  context: BuildContext,
   bundle: Rolldown.OutputBundle,
   input: PreparedBuild,
   code: string,
@@ -15,17 +14,7 @@ export async function emitUserscript(
 ) {
   const { config } = context;
   if (input.polyfill) delete bundle[input.polyfill.fileName];
-  const grants = resolveGrants(
-    context,
-    'build',
-    input.detected,
-    input.selectedGrants,
-  );
-  const missing = [...input.detected].filter((name) => !grants.includes(name));
-  if (missing.length)
-    plugin.warn(
-      `[plugin-monkey] userscript.grant omits detected APIs: ${missing.join(', ')}. These APIs may be unavailable at runtime.`,
-    );
+  const grants = input.grants.resolve((message) => plugin.warn(message));
   const comment = await renderMetadata(context, grants, 'build');
   const source = [comment, code].filter(Boolean).join('\n\n').trimEnd() + '\n';
   input.entry.fileName = config.scriptFile;

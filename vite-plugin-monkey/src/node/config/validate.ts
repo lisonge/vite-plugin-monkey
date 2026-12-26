@@ -24,15 +24,7 @@ export function assertKnownKeys(
       throw new Error('[plugin-monkey] Unknown ' + name + '.' + key);
 }
 
-function resolveResourceLoader(
-  name: string,
-  loader: ResourceLoader | undefined,
-): ResourceLoader | undefined {
-  if (loader !== undefined) {
-    if (!['css', 'json', 'raw', 'url'].includes(loader))
-      throw new Error('[plugin-monkey] Invalid resource loader ' + name);
-    return loader;
-  }
+function inferResourceLoader(name: string): ResourceLoader | undefined {
   const query = new URLSearchParams(name.split('?')[1]?.split('#')[0]);
   const inferred = (['url', 'raw'] as const).filter((value) =>
     query.has(value),
@@ -80,7 +72,7 @@ const dependencyOptions = [
   'externalImports',
 ] as const;
 
-export function validateOptions(input: MonkeyOptions) {
+export function validateOptions(input: MonkeyOptions, watch = false) {
   assertKnownKeys(
     input,
     [
@@ -109,6 +101,25 @@ export function validateOptions(input: MonkeyOptions) {
   for (const [key, type] of scalarOptions) scalar(input[key], type, key);
   if (input.scriptFile === '')
     throw new Error('[plugin-monkey] scriptFile cannot be empty');
+  for (const key of ['metaFile', 'localFile'] as const) {
+    if (key === 'localFile' && !watch) continue;
+    const file = input[key];
+    if (
+      file !== undefined &&
+      typeof file !== 'boolean' &&
+      typeof file !== 'function' &&
+      !(typeof file === 'string' && file)
+    )
+      throw new Error('[plugin-monkey] Invalid ' + key);
+  }
+  if (
+    input.cssInject !== undefined &&
+    typeof input.cssInject !== 'function' &&
+    typeof input.cssInject !== 'string'
+  )
+    throw new Error(
+      '[plugin-monkey] Invalid cssInject: expected a function or a callable JavaScript expression',
+    );
   for (const field of dependencyOptions) {
     if (input[field] !== undefined) assertObject(input[field], field);
   }
@@ -145,25 +156,30 @@ export function validateOptions(input: MonkeyOptions) {
           ' cannot appear in both externalGlobals and externalResources',
       );
   }
+  for (const [name, value] of Object.entries(input.externalResources ?? {})) {
+    assertKnownKeys(
+      value,
+      ['name', 'url', 'loader'],
+      'externalResources.' + name,
+    );
+    if (!isUrl(value.url))
+      throw new Error('[plugin-monkey] Missing resource URL ' + name);
+    if (
+      value.loader !== undefined &&
+      !['css', 'json', 'raw', 'url'].includes(value.loader)
+    )
+      throw new Error('[plugin-monkey] Invalid resource loader ' + name);
+  }
 }
 
 export function resolveResources(
   resources: MonkeyOptions['externalResources'],
 ) {
   return Object.fromEntries(
-    Object.entries(resources ?? {}).map(([name, value]) => {
-      assertKnownKeys(
-        value,
-        ['name', 'url', 'loader'],
-        'externalResources.' + name,
-      );
-      if (!isUrl(value.url))
-        throw new Error('[plugin-monkey] Missing resource URL ' + name);
-      return [
-        name,
-        { ...value, loader: resolveResourceLoader(name, value.loader) },
-      ];
-    }),
+    Object.entries(resources ?? {}).map(([name, value]) => [
+      name,
+      { ...value, loader: value.loader ?? inferResourceLoader(name) },
+    ]),
   );
 }
 

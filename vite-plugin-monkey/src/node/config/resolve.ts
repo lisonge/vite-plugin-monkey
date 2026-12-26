@@ -3,7 +3,9 @@ import { resolveResources, validateOptions } from './validate.ts';
 import { getProjectPkg } from '../utils/pkg.ts';
 import { resolveCssInject } from '../runtime/css.ts';
 import type { MonkeyOptions } from './types.ts';
-import type { NormalizedConfig } from './resolved.ts';
+import type { NormalizedConfig, SharedConfig } from './resolved.ts';
+import { resolveImportCache } from '../permissions/grants.ts';
+
 function frozenCopy<T>(value: T): T {
   if (!value || typeof value !== 'object') return value;
   const copy =
@@ -16,6 +18,7 @@ function frozenCopy<T>(value: T): T {
           );
   return Object.freeze(copy) as T;
 }
+
 function resolveOutputFile(
   input: MonkeyOptions,
   key: 'metaFile' | 'localFile',
@@ -27,37 +30,57 @@ function resolveOutputFile(
     const suffix = key === 'metaFile' ? '.meta.js' : '.local.user.js';
     return scriptFile.replace(/(?:\.user)?\.js$/, '') + suffix;
   }
-  if (typeof value === 'string' && value) return value;
-  if (typeof value !== 'function')
-    throw new Error('[plugin-monkey] Invalid ' + key);
+  if (typeof value === 'string') return value;
 
   const result = value(scriptFile);
   if (typeof result !== 'string' || !result)
     throw new Error(`[plugin-monkey] ${key} must return a non-empty string`);
   return result;
 }
+
+async function sharedConfig(
+  input: MonkeyOptions,
+  root: string,
+): Promise<SharedConfig> {
+  return {
+    entry: path.resolve(root, input.entry),
+    userscript: input.userscript ?? {},
+    transformMetadata: input.transformMetadata,
+    project: await getProjectPkg(root),
+    autoImportGmApi: input.autoImportGmApi ?? false,
+    nativeGlobals: {
+      names: [...new Set(input.nativeGlobals?.names ?? [])],
+      source: input.nativeGlobals?.source ?? 'iframe',
+    },
+    devNamePrefix: input.devNamePrefix ?? '[dev] ',
+  };
+}
+
+export async function normalizeDevConfig(input: MonkeyOptions, root: string) {
+  validateOptions(input);
+  return frozenCopy(await sharedConfig(input, root));
+}
+
 export async function normalizeConfig(
   input: MonkeyOptions,
   root: string,
   watch = false,
 ): Promise<NormalizedConfig> {
-  validateOptions(input);
+  validateOptions(input, watch);
+  const shared = await sharedConfig(input, root);
   const cssInject = resolveCssInject(input.cssInject);
   const externalResources = resolveResources(input.externalResources);
-  const grant = input.userscript?.grant;
-  const canCache =
-    grant === undefined ||
-    typeof grant === 'function' ||
-    (Array.isArray(grant) && grant.includes('GM_getResourceText'));
   const externalImports = Object.fromEntries(
     Object.entries(input.externalImports ?? {}).map(
-      ([name, { url, resource = 'auto' }]) => [
+      ([name, { url, resource }]) => [
         name,
-        { url, resource: resource === 'auto' && !canCache ? false : resource },
+        {
+          url,
+          resource: resolveImportCache(shared.userscript.grant, resource),
+        },
       ],
     ),
   );
-  const project = await getProjectPkg(root);
   let publicPath: string | undefined;
   if (input.assetPublicPath !== undefined) {
     const url = new URL(input.assetPublicPath);
@@ -76,7 +99,7 @@ export async function normalizeConfig(
   }
   const script =
     input.scriptFile ??
-    (project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'user') +
+    (shared.project.name?.replace(/^@/, '').replaceAll('/', '-') ?? 'user') +
       '.user.js';
   const meta = resolveOutputFile(input, 'metaFile', script);
   const local = watch
@@ -94,23 +117,14 @@ export async function normalizeConfig(
       '[plugin-monkey] localFile must differ from scriptFile and metaFile',
     );
   return frozenCopy({
-    entry: path.resolve(root, input.entry),
-    userscript: input.userscript ?? {},
-    transformMetadata: input.transformMetadata,
-    project,
-    devNamePrefix: input.devNamePrefix ?? '[dev] ',
+    ...shared,
     scriptFile: script,
     metaFile: meta,
     localFile: local,
     assetPublicPath: publicPath,
-    externalGlobals: input.externalGlobals ?? {},
-    externalResources,
-    externalImports,
     cssInject,
-    autoImportGmApi: input.autoImportGmApi ?? false,
-    nativeGlobals: {
-      names: [...new Set(input.nativeGlobals?.names ?? [])],
-      source: input.nativeGlobals?.source ?? 'iframe',
-    },
+    externalGlobals: input.externalGlobals ?? {},
+    externalImports,
+    externalResources,
   });
 }

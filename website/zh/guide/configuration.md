@@ -1,6 +1,17 @@
 # 配置参考 {#configuration}
 
-`monkey()` 只要求指定入口。默认将代码和资源打包成一个 `.user.js` 文件。
+所有选项都直接传给 `monkey()`，只有 `entry` 必填。插件默认将代码和资源打包成一个 `.user.js` 文件。
+
+| 用途           | 生效阶段                | 选项                                                                                                          |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 入口与脚本信息 | 开发、构建              | [`entry`](#options)、[`userscript`](#userscript)、[`transformMetadata`](#transform-metadata)                  |
+| 模块转换       | 开发、构建              | [`autoImportGmApi`](#auto-import)、[`nativeGlobals`](#runtime)                                                |
+| 脚本名称前缀   | 仅开发                  | [`devNamePrefix`](#options)                                                                                   |
+| 主脚本         | 构建、预览              | [`scriptFile`](#watch)                                                                                        |
+| 元数据文件     | 构建                    | [`metaFile`](#watch)                                                                                          |
+| 本地安装脚本   | 仅写入磁盘的 Watch 构建 | [`localFile`](#watch)                                                                                         |
+| 资源与样式     | 构建                    | [`assetPublicPath`](#worker)、[`cssInject`](#css-inject)                                                      |
+| 外部依赖       | 构建                    | [`externalGlobals`](#cdn)、[`externalImports`](#external-imports)、[`externalResources`](#external-resources) |
 
 ## 入口与脚本信息 {#options}
 
@@ -69,6 +80,8 @@ console.log(visits);
 | `'none'`          | 写入 `@grant none`                                         |
 | `(grants) => …`   | 接收自动检测的权限，返回权限数组或 `'none'`                |
 
+`grant` 回调在 Node.js 中同步执行。开发服务器每次生成安装脚本头时，都会传入全部受支持的权限。每轮构建（含 Watch 重建）只调用一次回调，传入自动推断的权限，所有输出文件共用这次的结果。
+
 显式配置或回调返回的权限未包含脚本或自定义 `cssInject` 引用的 API 时，构建会发出警告，保留你指定的权限。默认样式注入器在 `GM_addStyle` 不可用时会改用 DOM，因此可以省略该权限。若插件生成的资源加载代码缺少必需的权限，构建会报错。
 
 通过 `userWindow[key]` 动态调用 `GM_notification` 时，用回调补上通知权限，保留自动检测的权限。
@@ -112,7 +125,7 @@ AutoImport({ imports: [gmAutoImportPreset()] });
 // vite.config.ts
 monkey({
   entry: 'src/main.ts',
-  cssInject: (css) => {
+  cssInject(css) {
     const style = document.createElement('style');
     style.id = 'reading-panel-style';
     style.textContent = css;
@@ -121,7 +134,9 @@ monkey({
 });
 ```
 
-`cssInject` 接受函数或函数表达式字符串，不能引用配置文件的局部变量。
+除了上面的对象方法简写，`cssInject` 还接受箭头函数、函数表达式或表示可调用 JavaScript 表达式的字符串（如 `'window.injectStyle'`）。函数和方法可以使用 `async`。直接传入生成器函数、`.bind()` 返回的函数或依赖 `super` 的方法会导致构建失败。
+
+插件在构建时将函数源码写入用户脚本。浏览器在注入样式时调用该函数并传入 CSS 文本。函数无法访问配置文件的局部变量，也无法通过 `this` 访问配置对象，请将所需常量写在函数内部。插件忽略返回值，也不会等待 Promise 完成。
 
 ### Shadow DOM {#shadow-dom}
 
@@ -154,12 +169,12 @@ shadow.append(createStyle());
 `npmCdn.jsdelivr()` 等方法直接返回完整的依赖配置。将返回值赋给导入名即可，无需再包一层 `{ url: … }`。用 `path` 指定包内文件，省略时使用 Vite 解析的包入口。
 
 - `externalGlobals` 用 `name` 指定全局变量名，例如 `npmCdn.jsdelivr({ name: 'Vue', path: 'dist/vue.global.prod.js' })`。
-- `externalImports` 可用 `resource` 控制缓存，例如 `npmCdn.unpkg({ resource: false })`。
+- `externalImports` 可用 `npmCdn.unpkg({ resource: 'auto' })` 让插件自动判断是否缓存模块。
 - `externalResources` 可用 `name` 和 `loader` 指定资源名和加载方式，例如 `npmCdn.jsdelivr({ name: 'theme', loader: 'css' })`。
 
 手动配置时，`url` 接受字符串或 `CdnLink` 对象。`externalGlobals` 的 `url` 还支持数组，可用 `npmCdn.jsdelivr({ path }).url` 取出单个链接。
 
-自定义 CDN 时，将下面的 `vueLink` 用在 `{ url: vueLink }` 中。`resolve` 接收 `{ name, version, importName, resolveName }`，返回字符串或 `Promise<string>`。`resolveName` 是指定的 `path` 或 Vite 解析的包内路径。
+自定义 CDN 时，将下面的 `vueLink` 用在 `{ url: vueLink }` 中。构建期间需要解析依赖 URL 时，插件在 Node.js 中调用 `CdnLink.resolve`。它接收 `{ name, version, importName, resolveName }`，返回字符串或 `Promise<string>`。`resolveName` 是指定的 `path` 或 Vite 解析的包内路径。
 
 ```ts
 import type { CdnLink } from 'vite-plugin-monkey';
@@ -171,7 +186,7 @@ const vueLink: CdnLink = {
 };
 ```
 
-`local` 默认为 `true`。如果 CDN 文件与本地 npm 包内的文件路径或内容不同，请设置 `local: false`。内置方法中只有 `npmCdn.cdnjs()` 设置了此选项。手动解析地址时使用 `npmCdn.jsdelivr().url.resolve(context)`。
+`local` 仅影响 `resource: 'auto'` 时的模块检测，默认为 `true`。如果 CDN 文件与本地 npm 包内的文件路径或内容不同，请设置 `local: false`。内置方法中只有 `npmCdn.cdnjs()` 设置了此选项。手动解析地址时使用 `npmCdn.jsdelivr().url.resolve(context)`。
 
 ### externalGlobals {#cdn}
 
@@ -226,8 +241,8 @@ monkey({
 
 `resource` 决定是否通过 `@resource` 缓存模块。
 
-- `'auto'`（默认值）在构建时检查模块源码。只要包含静态导入、动态导入（包括 `import(variable)`）、从其他模块再导出或 `import.meta`，就保留原始 URL。其余模块在权限允许时使用缓存。
-- `false` 跳过检测，直接导入原始 URL。要避免构建时请求 CDN，可使用此选项。
+- `false`（默认值）让主脚本和 Worker 通过原生 `import` 加载原始 URL。插件跳过模块检测，也不会为这些导入申请 GM 权限。
+- `'auto'` 在构建时检查模块源码，可能会请求 CDN。只要包含静态导入、动态导入（包括 `import(variable)`）、从其他模块再导出或 `import.meta`，就保留原始 URL。其余模块在权限允许时使用缓存。
 - `true` 跳过检测，强制缓存。适用于已确认可以从 Blob URL 独立运行的模块。
 
 缓存需要 `GM_getResourceText`。省略 `userscript.grant` 时，插件会按需添加该权限。在自动模式下，设置 `grant: 'none'` 或指定的权限数组不包含该权限时，插件会跳过检测，直接导入原始 URL。权限回调会收到包含候选缓存权限的列表，如果回调移除了该权限，自动模式也会回退到原始 URL。显式设置 `resource: true` 或其他资源仍需该权限时，缺少权限会导致构建失败。
@@ -280,7 +295,20 @@ import 'element-plus/dist/index.css';
 monkey({ entry: 'src/main.ts', scriptFile: 'example.user.js', metaFile: true });
 ```
 
-`scriptFile` 相对于 `build.outDir`，默认为 `<包名>.user.js`。`metaFile` 默认关闭，也可传文件名或同步函数 `(scriptFile) => string`。
+`scriptFile` 默认为 `<包名>.user.js`。三个文件的路径都相对于 `build.outDir`，且不能重名。
+
+`metaFile` 和 `localFile` 共用导出类型 `AuxiliaryFile`。设为 `false` 时跳过该文件，设为 `true` 时根据 `scriptFile` 自动命名。也可以直接指定文件名，或传入同步函数 `(scriptFile: string) => string`，返回非空文件名。
+
+| 选项        | 默认值  | 设为 `true` 时的输出    |
+| ----------- | ------- | ----------------------- |
+| `metaFile`  | `false` | `example.meta.js`       |
+| `localFile` | `true`  | `example.local.user.js` |
+
+自动命名时，插件保留原目录，将 `scriptFile` 末尾的 `.user.js` 或 `.js` 替换为对应后缀。没有这些后缀时直接追加。
+
+`metaFile` 和 `localFile` 回调在 Vite 解析构建配置时由 Node.js 执行。只有写入磁盘的 Watch 构建才会计算 `localFile`。Watch 重建时沿用已计算的文件名。开发和预览服务器都不会调用这两个回调。
+
+`vite preview` 会在 `build.outDir` 及子目录中查找 `*.user.js` 文件。如果配置的 `scriptFile` 已存在，预览也会包含它，即使文件名是 `scripts/example.js`。部分脚本管理器依赖 `.user.js` 后缀识别安装链接，建议发布时保留该后缀。
 
 如果问题只在构建后出现，`--watch` 可以在保存时自动重新构建。
 
@@ -288,18 +316,20 @@ monkey({ entry: 'src/main.ts', scriptFile: 'example.user.js', metaFile: true });
 pnpm exec vite build --watch
 ```
 
-`localFile` 只在 `--watch` 构建写入磁盘时生效。默认为 `true`，插件将 `scriptFile` 末尾的 `.user.js` 或 `.js` 替换为 `.local.user.js`，保留原目录。没有这些后缀时直接追加 `.local.user.js`。
-
 安装一次 `dist/example.local.user.js` 并允许读取本地文件。这个本地安装脚本通过 `@require` 加载 `example.user.js`，每次构建后刷新目标网页即可。发布时使用 `example.user.js`。
 
-设为 `localFile: false` 可关闭本地安装脚本。也可以指定文件名（如 `'install/dev.user.js'`），或使用同步函数根据 `scriptFile` 生成文件名。路径相对于 `build.outDir`，不能与 `scriptFile` 或 `metaFile` 重名。
+可以用回调将本地安装脚本放到单独的目录中。
 
 ```ts
 // vite.config.ts
+import monkey, { type AuxiliaryFile } from 'vite-plugin-monkey';
+
+const localFile: AuxiliaryFile = (scriptFile) => `install/${scriptFile}`;
+
 monkey({
   entry: 'src/main.ts',
   scriptFile: 'example.user.js',
-  localFile: (scriptFile) => `install/${scriptFile}`,
+  localFile,
 });
 ```
 
@@ -373,7 +403,7 @@ monkey({
 });
 ```
 
-`target` 为 `serve`、`build`、`meta` 或 `local`。返回 `[key, ...values][]` 由插件排版，键名省略 `@`。也可以返回包含起止标记的完整脚本头。支持异步函数。
+插件收集完依赖和权限后，在 Node.js 中为每份脚本头单独调用 `transformMetadata`，支持异步函数。`target` 标明当前输出的是开发安装脚本（`serve`）、主脚本（`build`）、独立元数据文件（`meta`）还是 Watch 本地安装脚本（`local`）。返回 `[key, ...values][]` 时由插件排版，键名省略 `@`。也可以返回包含起止标记的完整脚本头。
 
 ## 原生全局对象 {#runtime}
 

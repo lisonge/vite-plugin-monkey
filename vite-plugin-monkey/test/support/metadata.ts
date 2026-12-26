@@ -2,7 +2,10 @@ import {
   createContext as fromConfig,
   type MonkeyContext,
 } from '../../src/node/config/context.ts';
-import { resolveGrants } from '../../src/node/permissions/grants.ts';
+import {
+  createBuildGrants,
+  resolveServeGrants,
+} from '../../src/node/permissions/grants.ts';
 import { renderMetadata as render } from '../../src/node/metadata/index.ts';
 import { normalizeConfig } from '../../src/node/config/resolve.ts';
 import type { MonkeyOptions } from '../../src/node/config/types.ts';
@@ -16,5 +19,9 @@ export async function renderMetadata(
   detected: ReadonlySet<string>,
   mode: 'build' | 'serve',
 ) {
-  return render(context, resolveGrants(context, mode, detected), mode);
+  const grants =
+    mode === 'serve'
+      ? resolveServeGrants(context)
+      : createBuildGrants(context, detected).resolve();
+  return render(context, grants, mode);
 }

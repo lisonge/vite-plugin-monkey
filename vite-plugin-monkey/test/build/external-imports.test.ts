@@ -125,10 +125,9 @@ test('resource false retains direct native imports without GM permissions', asyn
   assert.doesNotMatch(script.code, /@resource|@grant|GM_getResourceText/);
 });
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'external imports remain native alongside static and local dynamic imports: minify=%s',
   async (minify, { project }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'node_modules/fixture-lib/package.json':
         '{"name":"fixture-lib","version":"1.2.3","type":"module","main":"index.js"}',

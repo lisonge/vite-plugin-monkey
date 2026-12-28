@@ -53,12 +53,14 @@ Vitest projects use forked workers with file isolation. Build tests run with
 `NODE_ENV=production`; serve tests run with `NODE_ENV=development`.
 `build/execution.test.ts` checks synchronous startup and thrown errors before
 the next microtask, top-level await boundaries, cycles, deferred local module
-execution, CSS injection, rejection of extra JS entries and Terser options.
+execution, CSS injection and rejection of extra JS entries. It checks that
+Monkey preserves Vite's minifier settings and only formats the main script
+and Workers when minification is disabled.
 `build/import-meta.test.ts` checks build-resolvable asset URLs and rejects
 remaining module metadata in main scripts.
 `build/global-wrapper.test.ts` runs the live-read, default/namespace,
 frozen-value and call/tag contracts with and without local dynamic imports,
-with compression disabled and with Oxc/Terser compression. It also checks the
+both with and without Oxc minification. It also checks the
 direct wrapper's top-level await and unused side-effect import behavior.
 `pnpm test:browser` starts two separate Playwright Test processes with those same
 environments. This also separates dependencies loaded by Vite and framework

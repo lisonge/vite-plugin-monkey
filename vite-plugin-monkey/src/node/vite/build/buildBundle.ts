@@ -14,13 +14,13 @@ export const buildBundleFactory: PluginFactory = (getConfig) => {
     async generateBundle(output, bundle, isWrite) {
       const viteConfig = this.environment.config;
       const context = createContext(getConfig());
-      const input = await prepareBuild(this, context, bundle, viteConfig);
+      const input = await prepareBuild(this, context, bundle);
       const { bindings, requireUrls } = await resolveGlobals(
         this,
         context.config,
       );
       context.state.requireUrls = requireUrls;
-      const rendered = await renderScript(input, bindings, viteConfig, context);
+      const rendered = await renderScript(input, bindings, context);
       await emitUserscript(
         this,
         context,

@@ -21,7 +21,6 @@ catalog:
   eslint-config-prettier: ^10.1.8
   eslint-plugin-unused-imports: ^4.4.1
   htmlparser2: ^12.0.0
-  import-meta-resolve: ^4.2.0
   kolorist: ^1.8.0
   lint-staged: ^16.4.0
   magic-string: ^0.30.21
@@ -38,7 +37,6 @@ catalog:
   sass-embedded: ^1.99.0
   simple-git-hooks: ^2.13.1
   solid-js: ^1.9.12
-  terser: ^5.46.1
   tsdown: ^0.21.10
   typescript: ^6.0.2
   typescript-eslint: ^8.58.1

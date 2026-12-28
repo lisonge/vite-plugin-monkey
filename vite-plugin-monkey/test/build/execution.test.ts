@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import type { InlineConfig, Rolldown } from 'vite';
+import {
+  resolveConfig,
+  type InlineConfig,
+  type Plugin,
+  type Rolldown,
+} from 'vite';
+import monkey from '../../src/node/index.ts';
 import { test } from '../support/fixture.ts';
 
 test('external global bindings are available during synchronous startup', async ({
@@ -26,33 +32,80 @@ test('external global bindings are available during synchronous startup', async 
   assert.deepEqual(events, [42]);
 });
 
-test('terser options and synchronous startup survive final compression', async ({
+test('Vite minification is opt-in and preserves synchronous startup', async ({
   project,
 }) => {
-  await project.linkDependencies(['terser']);
   await project.write({
-    'main.js': `import './effect.js'; console.log('remove this'); globalThis.answer = 42;`,
+    'main.js': `import './effect.js'; globalThis.answer = 42;`,
     'effect.js': `globalThis.effect = true;`,
   });
-  const script = await project.buildScript(
-    {},
-    {
-      build: {
-        minify: 'terser',
-        terserOptions: {
-          maxWorkers: 1,
-          compress: { drop_console: true },
-          mangle: false,
-        },
-      },
-    },
-  );
+  const build = async (minify: boolean | 'oxc') =>
+    (await project.buildScript({}, { build: { minify } })).code;
+  const readable = (await project.buildScript()).code;
+  const compressed = await build('oxc');
+  assert.equal(await build(false), readable);
+  assert.equal(await build(true), compressed);
+  assert.ok(compressed.length < readable.length);
   const context = vm.createContext({});
-  vm.runInContext(script.code, context);
+  vm.runInContext(compressed, context);
   assert.equal(context.answer, 42);
   assert.equal(context.effect, true);
-  assert.doesNotMatch(script.code, /remove this/);
 });
+
+test.for([false, true])(
+  'only formats main and Worker chunks when minification is off: minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import W from './worker.js?worker'; globalThis.worker = new W();`,
+      'worker.js': 'self.postMessage(42);',
+    });
+    // Add markers after Vite minifies each chunk, before Monkey assembles it.
+    const mark = (name: string): Plugin => ({
+      name: `mark-${name}`,
+      generateBundle: {
+        order: 'pre',
+        handler(_, bundle) {
+          for (const item of Object.values(bundle)) {
+            if (item.type === 'chunk') item.code += `\n/* ${name} */`;
+          }
+        },
+      },
+    });
+    const script = await project.buildScript(
+      {},
+      {
+        build: { minify },
+        plugins: [mark('main-chunk')],
+        worker: { plugins: () => [mark('worker-chunk')] },
+      },
+    );
+    assert.equal(script.code.includes('/* main-chunk */'), minify);
+    assert.equal(script.code.includes('/* worker-chunk */'), minify);
+  },
+);
+
+test('preserves the Vite minifier, its options and client overrides', async ({
+  project,
+}) => {
+  for (const override of [false, true]) {
+    const config = await resolveConfig(
+      {
+        root: project.root,
+        configFile: false,
+        plugins: [monkey({ entry: 'main.js' })],
+        build: { minify: 'terser', terserOptions: { maxWorkers: 2 } },
+        environments: override
+          ? { client: { build: { minify: 'esbuild' } } }
+          : undefined,
+      },
+      'build',
+    );
+    const { build } = config.environments.client;
+    assert.equal(build.minify, override ? 'esbuild' : 'terser');
+    assert.equal(build.terserOptions.maxWorkers, 2);
+  }
+});
+
 function capture(minify: boolean) {
   let chunks: Rolldown.OutputChunk[] = [];
   const config: InlineConfig = {

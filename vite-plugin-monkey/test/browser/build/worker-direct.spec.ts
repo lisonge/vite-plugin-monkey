@@ -76,13 +76,14 @@ for (const longFirst of [false, true]) {
   });
 }
 
-test('Terser single quotes survive Worker placeholder and Blob URL substitution', async ({
+test('Oxc preserves escaped quotes during Worker placeholder and Blob URL substitution', async ({
   project,
   page,
   userscript,
   diagnostics,
 }) => {
-  await project.linkDependencies(['terser']);
+  const name = `it's-"cached"`;
+  const specifier = JSON.stringify(name);
   await project.write({
     'main.js': `import W from './worker.js?worker';
       globalThis.result = new Promise((resolve, reject) => {
@@ -91,18 +92,18 @@ test('Terser single quotes survive Worker placeholder and Blob URL substitution'
         worker.onerror = reject;
         worker.postMessage('ready');
       });`,
-    'worker.js': `import { answer } from "it's-cached";
+    'worker.js': `import { answer } from ${specifier};
       const image = new URL('/icon.svg#icon', import.meta.url).href;
-      self.onmessage = async () => self.postMessage({answer, image, href: import.meta.url, lazy: (await import("it's-cached")).answer});`,
+      self.onmessage = async () => self.postMessage({answer, image, href: import.meta.url, lazy: (await import(${specifier})).answer});`,
     'public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   });
   const result = await project.build({
-    build: { minify: 'terser', terserOptions: { format: { quote_style: 1 } } },
+    build: { minify: 'oxc' },
     plugins: [
       monkey({
         entry: 'main.js',
         assetPublicPath: 'https://example.test/assets/',
-        externalImports: { "it's-cached": { url, resource: true } },
+        externalImports: { [name]: { url, resource: true } },
       }),
     ],
   });
@@ -112,9 +113,10 @@ test('Terser single quotes survive Worker placeholder and Blob URL substitution'
   );
   if (entry?.type !== 'asset') throw new Error('Missing Worker entry');
   const code = entry.source.toString();
-  expect(code).toContain("from'import:it\\'s-cached'");
-  expect(code).toContain("import('import:it\\'s-cached')");
-  expect(code).toContain("'asset:icon.svg'+'#icon'");
+  const placeholder = String.raw`import:it\'s-\"cached\"`;
+  expect(code).toContain(`from"${placeholder}"`);
+  expect(code).toContain(`import("${placeholder}")`);
+  expect(code).toContain('"asset:icon.svg"+"#icon"');
   await userscript.runBuilt(userScript(result), output, {
     cachedResources: { [url]: 'export const answer = 42;' },
   });
@@ -131,7 +133,8 @@ test('Terser single quotes survive Worker placeholder and Blob URL substitution'
     async (url) => (await fetch(url)).text(),
     href,
   );
-  expect(source).toMatch(/from\s*'blob:[^']+'/);
+  expect(source).toMatch(/from\s*["']blob:[^"']+["']/);
+  expect(source).not.toContain(placeholder);
   expect(diagnostics.errors).toEqual([]);
 });
 
@@ -362,14 +365,13 @@ test('only colliding keys are renamed across Workers, metadata and main resource
 });
 
 for (const lazyMain of [false, true])
-  for (const minify of [false, true, 'terser'] as const) {
+  for (const minify of [false, true]) {
     test(`static and dynamic imports in Workers share the runtime: lazyMain=${lazyMain}, minify=${minify}`, async ({
       project,
       page,
       userscript,
       diagnostics,
     }) => {
-      if (minify === 'terser') await project.linkDependencies(['terser']);
       const main = `import Direct from './direct.js?worker';
       import Split from './split.js?worker';
       const createWorker = 7;

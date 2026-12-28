@@ -333,6 +333,29 @@ monkey({
 });
 ```
 
+### JavaScript minification {#minify}
+
+Set `build.minify` in your Vite configuration. If you omit it or set it to `false`, the plugin uses Oxc to format the JavaScript in the main script and Workers and remove comments without compression or name mangling. The plugin generates the userscript metadata header separately.
+
+Set it to `true` or `'oxc'` to have Vite minify the main and Worker chunks with Oxc.
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import monkey from 'vite-plugin-monkey';
+
+export default defineConfig({
+  plugins: [monkey({ entry: 'src/main.ts' })],
+  build: { minify: 'oxc' },
+});
+```
+
+You can also choose another minifier supported by Vite, such as `'terser'` or `'esbuild'`. When minification is enabled, the plugin assembles Vite's output without formatting or minifying it again. The wrapper, CSS injection and Worker startup code that the plugin adds later may retain whitespace and original variable names.
+
+For `build.minify: 'terser'`, install `terser` in your project. Vite applies `build.terserOptions` to its chunks.
+
+`build.cssMinify` controls CSS minification separately and defaults to `true`.
+
 ### assetPublicPath {#worker}
 
 By default, the plugin inlines images, fonts, WASM and workers in `.user.js`. If your project includes large WASM files, large workers or several fonts, set `assetPublicPath` to the absolute HTTP(S) URL of the directory where you'll publish the assets. The plugin emits separate files in `dist` and combines the directory URL with each output filename to generate `@resource` entries, keeping `.user.js` small.

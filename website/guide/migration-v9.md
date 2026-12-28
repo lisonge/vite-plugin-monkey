@@ -22,6 +22,8 @@ Remove the `server` and `build` groups from `monkey()`. Keep Vite options in `de
 
 Remove bundled development settings. Move custom resource loader logic into the script.
 
+Keep your existing Vite [`build.minify`](./configuration#minify) setting. Vite now handles all minification of main and Worker chunks. The plugin skips the second pass. If you use Terser, keep `terser` installed. Vite applies `build.terserOptions` only to its chunks. The wrapper that the plugin adds later does not pass through Terser.
+
 If you used the earlier array form of [`nativeGlobals`](./configuration#runtime), move the array to `nativeGlobals.names` and the top-level `nativeGlobalsSource` to `nativeGlobals.source`. Omit `source` to keep the default `'iframe'`.
 
 ```diff

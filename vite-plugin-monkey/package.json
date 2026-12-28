@@ -48,7 +48,6 @@
   "dependencies": {
     "@csstools/css-tokenizer": "catalog:",
     "htmlparser2": "catalog:",
-    "import-meta-resolve": "catalog:",
     "magic-string": "catalog:",
     "mrmime": "catalog:"
   },

@@ -1,14 +1,13 @@
 import { npmCdn } from '../../../src/node/index.ts';
 import { test, expect } from '../../support/browser.ts';
 
-for (const minify of [false, true, 'terser'] as const) {
+for (const minify of [false, true]) {
   test(`npm resource URLs load ESM and WASM inside a Worker: minify=${minify}`, async ({
     project,
     page,
     userscript,
     diagnostics,
   }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'node_modules/@fixture/core/package.json': JSON.stringify({
         name: '@fixture/core',

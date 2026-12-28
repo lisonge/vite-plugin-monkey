@@ -63,10 +63,9 @@ test('CommonJS dependencies retain only requested GM exports', async ({
   assert.doesNotMatch(script.code, /GM_setValue/);
 });
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'lazy GM namespace and window assignments retain grants: minify=%s',
   async (minify, { project }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'main.js': "globalThis.load=()=>import('./lazy.js');",
       'lazy.js':

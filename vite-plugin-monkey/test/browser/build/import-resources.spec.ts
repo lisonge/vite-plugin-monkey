@@ -158,14 +158,13 @@ test('Vue browser ESM mounts from a cached resource', async ({
 });
 
 for (const mode of ['dynamic', 'static', 'lazy-static'] as const)
-  for (const minify of [false, true, 'terser'] as const) {
+  for (const minify of [false, true]) {
     test(`resource ESM shares a namespace and loads without CDN requests: ${mode}, minify=${minify}`, async ({
       project,
       page,
       userscript,
       diagnostics,
     }) => {
-      if (minify === 'terser') await project.linkDependencies(['terser']);
       const consumer = `import label, { count, increment, answer, moduleUrl } from 'cached';
         import * as ns from 'cached';
         globalThis.check = async () => { increment(); return {
@@ -262,14 +261,13 @@ for (const missingResource of [false, true]) {
 
 for (const query of ['?worker', '?worker&inline'])
   for (const publicAssets of [false, true])
-    for (const minify of [false, true, 'terser'] as const) {
+    for (const minify of [false, true]) {
       test(`Worker resource ESM shares a native URL for static and dynamic imports: ${query}, assets=${publicAssets}, minify=${minify}`, async ({
         project,
         page,
         userscript,
         diagnostics,
       }) => {
-        if (minify === 'terser') await project.linkDependencies(['terser']);
         await project.write({
           'main.js': `import W from './worker.js${query}'; const worker = new W();
           globalThis.result = new Promise((resolve,reject) => {worker.onmessage = ({data}) => {worker.terminate();resolve(data)};worker.onerror=reject}); worker.postMessage('load');`,

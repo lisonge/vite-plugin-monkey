@@ -1,4 +1,4 @@
-import type { ESTree, ResolvedConfig, Rolldown } from 'vite';
+import type { ESTree, Rolldown } from 'vite';
 import { Visitor } from 'vite';
 import MagicString from 'magic-string';
 import { lookup } from 'mrmime';
@@ -36,8 +36,8 @@ import {
 export function collectWorkers(
   context: BuildContext,
   bundle: Rolldown.OutputBundle,
-  config: Pick<ResolvedConfig, 'build' | 'root'>,
   autoImports: AutoImports,
+  readable: boolean,
 ) {
   const graphs = new Map<string, WorkerBuildGraph>();
   const candidates = new Set<string>();
@@ -163,7 +163,7 @@ export function collectWorkers(
   async function finalize(): Promise<WorkerRuntimeFeatures | undefined> {
     const renderers = new Map<string, WorkerRenderer>();
     for (const [entry, graph] of used)
-      renderers.set(entry, await prepareWorker(graph, config));
+      renderers.set(entry, await prepareWorker(graph, readable));
 
     // Check each key in every Worker that references it before emitting any
     // constructor. An unrelated dependency keeps its original name.

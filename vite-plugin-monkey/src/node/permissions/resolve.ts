@@ -52,7 +52,7 @@ export function createApiResolver(program: ESTree.Program) {
       node.test.type === 'BinaryExpression' &&
       node.consequent.type === 'Identifier'
     ) {
-      // Terser can move the typeof guard to the right of the comparison.
+      // The typeof guard can appear on either side of the comparison.
       const guard =
         node.test.left.type === 'UnaryExpression'
           ? node.test.left

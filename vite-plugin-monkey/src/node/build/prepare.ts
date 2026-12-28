@@ -14,7 +14,7 @@ import { getDependencyResolver } from '../dependencies/resolve.ts';
 import { collectGrant } from '../permissions/detect.ts';
 import { createBuildGrants } from '../permissions/grants.ts';
 import { parseResourceId } from '../dependencies/resource-modules.ts';
-import { parseSync, type ResolvedConfig, type Rolldown } from 'vite';
+import { parseSync, type Rolldown } from 'vite';
 import type { BuildContext } from '../config/context.ts';
 import {
   assetStringExpression,
@@ -31,7 +31,6 @@ export async function prepareBuild(
   plugin: Rolldown.PluginContext,
   context: BuildContext,
   bundle: Rolldown.OutputBundle,
-  config: Pick<ResolvedConfig, 'build' | 'root'>,
 ) {
   const chunks = Object.values(bundle).filter((item) => item.type === 'chunk');
   const polyfill = chunks.find((chunk) => chunk.facadeModuleId === polyfillId);
@@ -55,11 +54,12 @@ export async function prepareBuild(
     context.config,
     getDependencyResolver(plugin.environment, context.config.entry),
   );
+  const readable = !plugin.environment.config.build.minify;
   const { workers, files, finalize } = collectWorkers(
     context,
     bundle,
-    config,
     autoImports,
+    readable,
   );
   const cssCode = Object.entries(bundle)
     .flatMap(([name, item]) => {
@@ -131,6 +131,7 @@ export async function prepareBuild(
         }
       : undefined;
   return {
+    readable,
     entry,
     polyfill,
     grants,

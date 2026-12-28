@@ -17,15 +17,14 @@ const noRegistry = (code: string) => {
 };
 
 const outputCases = ['wrapper', 'lazy'].flatMap((mode) =>
-  ([false, true, 'terser'] as const).map((minify) => ({ mode, minify })),
+  [false, true].map((minify) => ({ mode, minify })),
 );
 
 async function buildGlobals(
   project: TestProject,
   mode: string,
-  minify: false | true | 'terser',
+  minify: boolean,
 ) {
-  if (minify === 'terser') await project.linkDependencies(['terser']);
   if (mode === 'lazy') {
     await project.write({ 'lazy.js': 'export const answer = 42;' });
     await fs.appendFile(
@@ -192,10 +191,9 @@ test('two namespace imports share one runtime in a single entry scope', async ({
   assert.equal(context.result[2], 42);
 });
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'namespace and default imports use only the ESM adapter: minify=%s',
   async (minify, { project }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'main.js': `import first from 'one';
         import * as second from 'two';
@@ -232,7 +230,7 @@ test.for([false, true, 'terser'] as const)(
   },
 );
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'mixed default and named reads stay live without a namespace: minify=%s',
   async (minify, { project }) => {
     await project.write({

@@ -36,8 +36,8 @@ with Chinese translations under `website/zh/guide/`.
   `worker-plugin.ts` connects Vite hooks. `finalize.ts` finds referenced Workers,
   rewrites constructors and cleans up outputs. `compile.ts` prepares the entry
   and resource bindings. `runtime.ts` resolves resources and launches native module Workers.
-- `build/` prepares the entry, CSS and Workers, wraps the script, compresses it
-  with the selected minifier, collects grants and emits userscript artifacts.
+- `build/` prepares the entry, CSS and Workers, collects grants, wraps the
+  script and emits userscript artifacts.
   `vite/build/` connects these stages to Vite and handles source CSS transforms.
   Resource collection runs on each output so watch rebuilds drop unused grants
   and resources. Extracted CSS runs before the entry body. Vite's legacy
@@ -57,8 +57,11 @@ with Chinese translations under `website/zh/guide/`.
 
 ## Boundaries
 
-Vite owns server settings, HMR, output directories,
-target and minification. Monkey owns metadata, grants, userscript filenames,
+Vite owns server settings, HMR, output directories, target and chunk minification.
+Vite runs the user's chosen minifier with its options. Monkey assembles minified
+chunks without a second pass. When `build.minify` is off (the default), Monkey
+uses Oxc to format the main script and Workers and strip JavaScript comments
+before emitting metadata. Monkey owns metadata, grants, userscript filenames,
 external dependencies and CSS injection. Externals apply only to production.
 The standard Vite client build uses a JavaScript entry. Rolldown code splitting
 is disabled for the main script and separately for every Worker. Rolldown handles

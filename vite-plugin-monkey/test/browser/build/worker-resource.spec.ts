@@ -31,10 +31,9 @@ for (const { mode, form } of cases) {
       userscript,
       disposables,
     }) => {
-      if (form === 'inline-query') await project.linkDependencies(['terser']);
       const { output, script } = await buildWorkerFixture(project, mode, form, {
         build: {
-          minify: form === 'inline-query' ? 'terser' : form === 'constructor',
+          minify: form === 'inline-query' || form === 'constructor',
         },
         ...(mode === 'resource' && form === 'constructor'
           ? {

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'vitest';
 import { parseSync } from 'vite';
-import { formatScript } from '../../src/node/build/minify.ts';
+import { formatScript } from '../../src/node/build/format.ts';
 
-test('readable output removes comments without changing names or literal contents', async () => {
+test('readable output strips comments and preserves names and literal contents', async () => {
   const source = [
     '//#region source.js',
     '/*! license comment */',

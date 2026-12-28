@@ -100,14 +100,9 @@ export function analyzeModule(
         );
     },
     TaggedTemplateExpression(node) {
-      // Capture before substitutions and call unbound. Terser can fold a comma
-      // expression tag back into a bound member call.
+      // Keep imported tags unbound when Vite turns them into namespace reads.
       if (node.tag.type === 'Identifier' && importedNames.has(node.tag.name))
-        source.update(
-          node.tag.start,
-          node.tag.end,
-          `((tag) => (...args) => tag(...args))(${node.tag.name})`,
-        );
+        source.update(node.tag.start, node.tag.end, `(0, ${node.tag.name})`);
     },
   }).visit(ast);
   if (source.hasChanged()) code = injector.imports() + source.toString();

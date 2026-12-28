@@ -22,6 +22,8 @@
 
 删除 bundled dev 配置。将自定义资源 loader 的处理逻辑移到脚本中。
 
+可保留 Vite 的 [`build.minify`](./configuration#minify) 配置。现在由 Vite 统一压缩主脚本和 Worker 的代码块，插件不再二次压缩。使用 Terser 的项目请保留 `terser` 依赖。`build.terserOptions` 仅作用于 Vite 输出的代码块，插件随后添加的包装代码不会经过 Terser 处理。
+
 如果之前用数组配置 [`nativeGlobals`](./configuration#runtime)，请将数组移到 `nativeGlobals.names`，并将顶层的 `nativeGlobalsSource` 移到 `nativeGlobals.source`。使用默认的 `'iframe'` 时可省略 `source`。
 
 ```diff

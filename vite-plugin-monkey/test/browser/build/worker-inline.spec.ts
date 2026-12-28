@@ -176,7 +176,6 @@ for (const tla of [false, true]) {
     userscript,
     diagnostics,
   }) => {
-    if (tla) await project.linkDependencies(['terser']);
     const text = '中文 🐒 "double" \'single\' \\path\nline\u2028\u2029 $&';
     await project.write({
       'main.js': `
@@ -219,7 +218,7 @@ for (const tla of [false, true]) {
     });
     const result = await project.build({
       plugins: [monkey({ entry: 'main.js', userscript: { grant: 'none' } })],
-      build: { minify: tla ? 'terser' : false },
+      build: { minify: tla },
     });
     const output = buildOutput(result);
     const script = userScript(result);

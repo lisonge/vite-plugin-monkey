@@ -13,7 +13,7 @@ const test = withRemoteModules((path) =>
 );
 
 for (const lazy of [false, true])
-  for (const minify of [false, true, 'terser'] as const) {
+  for (const minify of [false, true]) {
     test(`static native imports retain bindings, namespace identity and call receivers: lazy=${lazy}, minify=${minify}`, async ({
       project,
       page,
@@ -21,7 +21,6 @@ for (const lazy of [false, true])
       userscript,
       diagnostics,
     }) => {
-      if (minify === 'terser') await project.linkDependencies(['terser']);
       const consumer = `import value, { count, increment, receiver } from 'remote-module';
         import * as ns from 'remote-module'; import 'remote-effect';
         globalThis.check = async () => { increment(); return {

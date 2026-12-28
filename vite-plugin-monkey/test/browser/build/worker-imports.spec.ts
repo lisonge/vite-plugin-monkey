@@ -16,19 +16,20 @@ const test = withRemoteModules((path) => sources[path]);
 
 for (const cached of [false, true])
   for (const resource of [false, true])
-    for (const minify of [false, true, 'terser'] as const) {
-      test(`native Worker external modules retain ESM semantics: cached=${cached}, resource=${resource}, minify=${minify}`, async ({
+    for (const form of ['query', 'inline', 'constructor'] as const) {
+      test(`native Worker external modules retain ESM semantics: ${form}, cached=${cached}, resource=${resource}`, async ({
         project,
         page,
         userscript,
         diagnostics,
         remote,
       }) => {
-        if (minify === 'terser') await project.linkDependencies(['terser']);
-        const inline = minify === true;
+        const createWorker =
+          form === 'constructor'
+            ? "const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });"
+            : `import W from './worker.js?worker${form === 'inline' ? '&inline' : ''}'; const worker = new W();`;
         await project.write({
-          'main.js': `import W from './worker.js?worker${inline ? '&inline' : ''}';
-            const worker = ${minify === 'terser' ? "new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })" : 'new W()'};
+          'main.js': `${createWorker}
             const url = URL.createObjectURL(new Blob(['export default 7;'], { type: 'text/javascript' }));
             globalThis.call = action => new Promise((resolve, reject) => {
               worker.onmessage = ({ data }) => resolve(data);
@@ -62,7 +63,7 @@ for (const cached of [false, true])
             };`,
         });
         const result = await project.build({
-          build: { minify },
+          build: { minify: form !== 'query' },
           worker: {
             plugins: () => [
               {

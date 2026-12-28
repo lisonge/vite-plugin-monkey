@@ -333,6 +333,29 @@ monkey({
 });
 ```
 
+### JavaScript 压缩 {#minify}
+
+在 Vite 中配置 `build.minify`。省略该选项或设为 `false` 时，插件使用 Oxc 格式化主脚本和 Worker 的 JavaScript 代码并移除注释，保留变量名，不做压缩。用户脚本头部的元数据会单独生成。
+
+设为 `true` 或 `'oxc'` 时，Vite 使用 Oxc 压缩主脚本和 Worker 的代码块。
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import monkey from 'vite-plugin-monkey';
+
+export default defineConfig({
+  plugins: [monkey({ entry: 'src/main.ts' })],
+  build: { minify: 'oxc' },
+});
+```
+
+也可以选择 Vite 支持的其他压缩器，如 `'terser'` 或 `'esbuild'`。开启压缩后，插件会直接组装 Vite 输出的代码，不再格式化或二次压缩。因此，插件随后添加的包装函数、CSS 注入和 Worker 启动代码可能保留空白和原始变量名。
+
+如果配置了 `build.minify: 'terser'`，请在项目中安装 `terser`。Vite 会在压缩代码块时应用 `build.terserOptions`。
+
+CSS 压缩由 `build.cssMinify` 单独控制，默认为 `true`。
+
 ### assetPublicPath {#worker}
 
 图片、字体、WASM 和 Worker 默认内联到 `.user.js`。如果项目包含较大的 WASM、Worker 或多份字体，可以将 `assetPublicPath` 设为发布资源的绝对 HTTP(S) 目录地址。插件会把这些资源单独输出到 `dist`，用目录地址和构建后的文件名自动生成 `@resource`，减小 `.user.js` 体积。

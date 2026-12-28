@@ -10,7 +10,6 @@ for (const resource of [false, true]) {
       userscript,
       diagnostics,
     }) => {
-      if (form === 'constructor') await project.linkDependencies(['terser']);
       await project.write({
         'main.js': `
           ${form === 'constructor' ? '' : `import W from './worker.js?worker${form === 'inline' ? '&inline' : ''}';`}
@@ -57,9 +56,7 @@ for (const resource of [false, true]) {
               : undefined,
           }),
         ],
-        build: {
-          minify: form === 'constructor' ? 'terser' : form === 'inline',
-        },
+        build: { minify: form !== 'query' },
       });
       await userscript.runBuilt(userScript(result), buildOutput(result));
       expect(await page.evaluate('result')).toEqual({

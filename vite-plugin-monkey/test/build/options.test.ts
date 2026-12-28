@@ -85,10 +85,9 @@ test('local CSS deduplicates resolved modules, not text,', async ({
   assert.match(script.code, /_rt\.css\([^,]+, \d+\)/);
 });
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'the runtime factory keeps CSS injectors strict inside a sloppy wrapper with minify=%s',
   async (minify, { project }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'main.js':
         "import './base.css'; globalThis.load = () => import('theme');",

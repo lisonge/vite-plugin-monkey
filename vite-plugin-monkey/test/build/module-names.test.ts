@@ -102,10 +102,9 @@ test('CSS, Worker and native global aliases work inside lazy modules', async ({
   assert.equal(typeof panel.start, 'function');
 });
 
-test.for([false, true, 'terser'] as const)(
+test.for([false, true])(
   'generated names preserve user declarations and global reads: minify=%s',
   async (minify, { project }) => {
-    if (minify === 'terser') await project.linkDependencies(['terser']);
     await project.write({
       'main.js': `import { value } from './value.js'; import { answer } from 'lib';
         const __vite_ssr_import_0__ = 7;

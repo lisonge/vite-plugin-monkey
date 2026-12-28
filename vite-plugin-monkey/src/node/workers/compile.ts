@@ -1,5 +1,5 @@
 import MagicString from 'magic-string';
-import { parseSync, type ResolvedConfig } from 'vite';
+import { parseSync } from 'vite';
 import { rewriteAssetMarkers } from '../assets/markers.ts';
 import { getProgramImportNodes } from '../ast/imports.ts';
 import type { BuildResource } from '../assets/resources.ts';
@@ -8,7 +8,7 @@ import {
   resourceImportPrefix,
 } from '../dependencies/import-resource-id.ts';
 import { resourceImport } from '../dependencies/import-resources.ts';
-import { minifyScript } from '../build/minify.ts';
+import { formatScript } from '../build/format.ts';
 import { workerAssetMarker, type WorkerBuildGraph } from './build.ts';
 import { quoteString } from '../utils/code.ts';
 
@@ -25,11 +25,10 @@ export type WorkerRenderer = (
 
 export async function prepareWorker(
   graph: WorkerBuildGraph,
-  config: Pick<ResolvedConfig, 'build' | 'root'>,
+  readable: boolean,
 ): Promise<WorkerRenderer> {
-  // Split asset suffixes and choose placeholders after the last minifier
-  // pass, so strings such as "asset:logo.svg" + "#icon" stay separate.
-  const code = await minifyScript(graph.code, config, true);
+  // Split asset suffixes after formatting so "asset:logo.svg" + "#icon" stays separate.
+  const code = readable ? await formatScript(graph.code) : graph.code;
   const hasAssets = workerAssetMarker.contains(code);
   if (!hasAssets && !code.includes(resourceImportPrefix))
     return () => ({ source: code, references: [], imports: [] });

@@ -49,6 +49,42 @@ test('omits unset fields and false flags', async ({ project }) => {
     [],
   );
 });
+test('disables updates before transforming development metadata, including $extra', async ({
+  project,
+}) => {
+  const context = await createContext(
+    {
+      entry: 'main.ts',
+      userscript: {
+        grant: [],
+        downloadURL: 'https://example.test/script.user.js',
+        $extra: [
+          ['downloadURL', 'https://example.test/extra.user.js'],
+          ['updateURL', 'https://example.test/extra.meta.js'],
+          ['custom', 'keep'],
+        ],
+      },
+      transformMetadata({ entries }) {
+        assert.deepEqual(entries, [
+          ['downloadURL', 'none'],
+          ['updateURL', 'none'],
+          ['custom', 'keep'],
+        ]);
+        entries[0][1] = 'https://example.test/dev.user.js';
+        return entries;
+      },
+    },
+    project.root,
+  );
+  assert.deepEqual(
+    metadata(await renderMetadata(context, new Set(), 'serve')),
+    [
+      '@downloadURL https://example.test/dev.user.js',
+      '@updateURL none',
+      '@custom keep',
+    ],
+  );
+});
 test('generates string fields in metadata order', async ({ project }) => {
   const { root } = project;
   const comment = await generate(root, {
@@ -174,7 +210,11 @@ test('preserves package defaults and localized fallbacks across development and 
   ];
   assert.deepEqual(
     metadata(await renderMetadata(context, new Set(), 'serve')),
-    expected.map((line) => line.replace(/^(@name(?::\S+)? )/, '$1[dev] ')),
+    [
+      ...expected.map((line) => line.replace(/^(@name(?::\S+)? )/, '$1[dev] ')),
+      '@downloadURL none',
+      '@updateURL none',
+    ],
   );
   assert.deepEqual(
     metadata(await renderMetadata(context, new Set(), 'build')),

@@ -46,6 +46,23 @@ test('grant callbacks receive fresh copies of all supported development grants',
   }
 });
 
+test('the development installer disables updates from release URLs', async ({
+  project,
+}) => {
+  await project.write({ 'main.js': '' });
+  const { origin } = await project.serve({
+    userscript: {
+      downloadURL: 'https://example.test/script.user.js',
+      updateURL: 'https://example.test/script.meta.js',
+    },
+  });
+  const response = await fetch(origin + '/__monkey-install.user.js');
+  const code = await response.text();
+  assert.match(code, /^\/\/ @downloadURL +none$/m);
+  assert.match(code, /^\/\/ @updateURL +none$/m);
+  assert.doesNotMatch(code, /https:\/\/example\.test/);
+});
+
 test('transforms development metadata after applying the name prefix', async ({
   project,
 }) => {

@@ -164,6 +164,9 @@ settings:
 
 catalogs:
   default:
+    '@csstools/css-tokenizer':
+      specifier: ^4.0.3
+      version: 4.0.3
     '@eslint/js':
       specifier: ^10.0.1
       version: 10.0.1
@@ -245,12 +248,6 @@ catalogs:
     playwright:
       specifier: ^1.63.0
       version: 1.63.0
-    postcss:
-      specifier: ^8.5.28
-      version: 8.5.28
-    postcss-value-parser:
-      specifier: ^4.2.0
-      version: 4.2.0
     prettier:
       specifier: ^3.8.2
       version: 3.8.2
@@ -475,6 +472,9 @@ importers:
 
   vite-plugin-monkey:
     dependencies:
+      '@csstools/css-tokenizer':
+        specifier: 'catalog:'
+        version: 4.0.3
       htmlparser2:
         specifier: 'catalog:'
         version: 12.0.0
@@ -487,12 +487,6 @@ importers:
       mrmime:
         specifier: 'catalog:'
         version: 2.0.1
-      postcss:
-        specifier: 'catalog:'
-        version: 8.5.28
-      postcss-value-parser:
-        specifier: 'catalog:'
-        version: 4.2.0
 
   website:
     dependencies:
@@ -635,6 +629,10 @@ packages:
 
   '@chevrotain/utils@11.1.2':
     resolution: {integrity: sha512-4mudFAQ6H+MqBTfqLmU7G1ZwRzCLfJEooL/fsF6rCX5eePMbGhoy5n4g+G4vlh2muDcsCTJtL+uKbOzWxs5LHA==}
+
+  '@csstools/css-tokenizer@4.0.3':
+    resolution: {integrity: sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA==}
+    engines: {node: '>=20.19.0'}
 
   '@ctrl/tinycolor@4.2.0':
     resolution: {integrity: sha512-kzyuwOAQnXJNLS9PSyrk0CWk35nWJW/zl/6KvnTBMFK65gm7U1/Z5BqjxeapjZCIhQcM/DsrEmcbRwDyXyXK4A==}
@@ -2975,9 +2973,6 @@ packages:
   points-on-path@0.2.1:
     resolution: {integrity: sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==}
 
-  postcss-value-parser@4.2.0:
-    resolution: {integrity: sha512-1NNCs6uurfkVbeXG4S8JFT9t19m45ICnif8zWLd5oPSZ50QnwMfK+H3jv408d4jw/7Bttv5axS5IiHoLaVNHeQ==}
-
   postcss@8.5.28:
     resolution: {integrity: sha512-RRuzqDtt5Y9h3quz5hWhK+TPnsmVs6WwSU6LkJMeY4HstUEDuYTG8UJSdawMRzmzAtV+KEoG8N3Qg2qLy5vM/A==}
     engines: {node: ^10 || ^12 || >=14}
@@ -3878,6 +3873,8 @@ snapshots:
   '@chevrotain/types@11.1.2': {}
 
   '@chevrotain/utils@11.1.2': {}
+
+  '@csstools/css-tokenizer@4.0.3': {}
 
   '@ctrl/tinycolor@4.2.0': {}
 
@@ -6108,8 +6105,6 @@ snapshots:
     dependencies:
       path-data-parser: 0.1.0
       points-on-curve: 0.2.0
-
-  postcss-value-parser@4.2.0: {}
 
   postcss@8.5.28:
     dependencies:

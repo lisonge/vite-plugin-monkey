@@ -1,5 +1,48 @@
 import assert from 'node:assert/strict';
+import { fixCssUrlFactory } from '../../src/node/vite/dev/fixCssUrl.ts';
 import { test } from '../support/fixture.ts';
+
+test('only rewrites CSS resource tokens and keeps the original source map', async ({
+  project,
+}) => {
+  const css = String.raw`@import url("/import.css");
+/* url(/comment.png) */
+@supports (background: url(/check.png)) {
+  .icon::before {
+    content: "🎨 url(/text.png)";
+    background: image-set(url(/icon\(1\).png) 1x, URL( '/large.png' ) 2x);
+  }
+}`;
+  await project.write({
+    'style.css': '',
+    'icon(1).png': Buffer.from([1, 2, 3]),
+    'large.png': Buffer.from([4, 5, 6]),
+  });
+  const server = await project.createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    css: { devSourcemap: true },
+    plugins: [
+      // Supply the compiled CSS after Vite's own URL rewrites.
+      { name: 'compiled-css', transform: () => css },
+      fixCssUrlFactory(),
+    ],
+  });
+  const result = await server.transformRequest('/style.css?direct');
+  assert.ok(result);
+  assert.equal(
+    result.code,
+    css
+      .replace(
+        String.raw`url(/icon\(1\).png)`,
+        'url("data:image/png;base64,AQID")',
+      )
+      .replace("'/large.png'", '"data:image/png;base64,BAUG"'),
+  );
+  assert.ok(result.map && 'sourcesContent' in result.map);
+  assert.ok(result.map.mappings);
+  assert.deepEqual(result.map.sourcesContent, [css]);
+});
 
 for (const transformer of ['postcss', 'lightningcss'] as const) {
   test.for(['/', '/dev/'])(

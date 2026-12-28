@@ -46,12 +46,11 @@
   },
   "homepage": "https://github.com/lisonge/vite-plugin-monkey#readme",
   "dependencies": {
+    "@csstools/css-tokenizer": "catalog:",
     "htmlparser2": "catalog:",
     "import-meta-resolve": "catalog:",
     "magic-string": "catalog:",
-    "mrmime": "catalog:",
-    "postcss": "catalog:",
-    "postcss-value-parser": "catalog:"
+    "mrmime": "catalog:"
   },
   "peerDependencies": {
     "vite": "catalog:"

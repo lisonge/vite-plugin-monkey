@@ -5,6 +5,7 @@ packages:
   - playground/*
 
 catalog:
+  '@csstools/css-tokenizer': ^4.0.3
   vitest: 5.0.1
   '@vitest/coverage-v8': 5.0.1
   '@eslint/js': ^10.0.1
@@ -29,8 +30,6 @@ catalog:
   mrmime: ^2.0.1
   normalize.css: ^8.0.1
   pinia: ^3.0.4
-  postcss: ^8.5.28
-  postcss-value-parser: ^4.2.0
   lightningcss: ^1.33.0
   prettier: ^3.8.2
   prompts: ^2.4.2

@@ -1,5 +1,5 @@
 import type { Plugin } from 'vite';
-import { gmIdentifiers } from '../../permissions/names.ts';
+import { gmIdentifiers, userWindowId } from '../../permissions/names.ts';
 
 // https://github.com/Tampermonkey/tampermonkey/issues/1567
 const clientSourceId = '$';
@@ -10,9 +10,9 @@ export const redirectClientFactory = (): Plugin => {
     enforce: 'pre',
     apply: 'build',
     resolveId(source) {
-      if (source === clientSourceId) {
-        return clientId;
-      }
+      if (source === clientSourceId) return clientId;
+      if (source === userWindowId)
+        return { id: source, external: true, moduleSideEffects: false };
     },
     load(id) {
       if (id !== clientId) return;
@@ -23,8 +23,8 @@ export const redirectClientFactory = (): Plugin => {
           (v) =>
             `var _${v} = /* @__PURE__ */ (() => typeof ${v} != "undefined" ? ${v} : undefined)();`,
         ),
-        'var sandbox = /* @__PURE__ */ (() => window)();',
-        `export {${identifiers.map((v) => `  _${v} as ${v},`).join('\n')} sandbox as userWindow };`,
+        `export {${identifiers.map((v) => `_${v} as ${v}`).join(', ')}};`,
+        `export { userWindow } from '${userWindowId}';`,
       ].join('\n');
     },
   };

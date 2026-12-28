@@ -2,7 +2,6 @@ import type { ESTree } from 'vite';
 
 export interface Binding {
   imported?: { source: string; name: string };
-  key?: string;
   value?: ESTree.Node;
 }
 interface Scope {
@@ -19,13 +18,13 @@ export function createScopes(program: ESTree.Program) {
   function bind(
     node: ESTree.Node | null,
     scope: Scope,
-    binding: Binding = {},
+    binding?: Binding,
     preserve = false,
   ) {
     visitPatternIdentifiers(node, (identifier) => {
       declarations.add(identifier);
       if (!preserve || !scope.bindings.has(identifier.name))
-        scope.bindings.set(identifier.name, binding);
+        scope.bindings.set(identifier.name, binding ?? {});
     });
   }
   function visit(node: ESTree.Node, parent: Scope, owner?: ESTree.Node) {
@@ -78,19 +77,11 @@ export function createScopes(program: ESTree.Program) {
         bind(
           declaration.id,
           target,
-          { value: declaration.init ?? undefined },
+          declaration.id.type === 'Identifier'
+            ? { value: declaration.init ?? undefined }
+            : undefined,
           node.kind === 'var' && !declaration.init,
         );
-        if (declaration.id.type !== 'ObjectPattern') continue;
-        for (const property of declaration.id.properties) {
-          if (property.type !== 'Property' || property.key.type !== 'Literal')
-            continue;
-          if (typeof property.key.value === 'string')
-            bind(property.value, target, {
-              key: property.key.value,
-              value: declaration.init ?? undefined,
-            });
-        }
       }
     }
     if (node.type === 'ImportDeclaration') {

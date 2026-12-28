@@ -694,6 +694,115 @@ test.for([false, true])(
   },
 );
 
+test.for([false, true])(
+  'sandbox members and destructured GM methods retain grants with minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import { GM, userWindow as sandbox } from '$';
+        const { getValue, setValue: save } = GM;
+        const { GM_deleteValue: remove, GM: api } = sandbox;
+        globalThis.run = () => [
+          sandbox.GM_getValue('k'), sandbox.GM.listValues(),
+          getValue('k'), save('k', 1), remove('k'), api.deleteValue('k')
+        ];`,
+    });
+    const script = await project.buildScript({}, { build: { minify } });
+    assert.deepEqual(
+      [...script.code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]).sort(),
+      [
+        'GM.deleteValue',
+        'GM.getValue',
+        'GM.listValues',
+        'GM.setValue',
+        'GM_deleteValue',
+        'GM_getValue',
+      ],
+    );
+  },
+);
+
+test.for([false, true])(
+  'dynamic userWindow access stays distinct from page window access with minify=%s',
+  async (minify, { project }) => {
+    const config = { build: { minify } };
+    await project.write({
+      'main.js': `import { userWindow as sandbox } from '$';
+        globalThis.read = key => sandbox[key]('k');`,
+    });
+    await assert.rejects(
+      project.buildScript({}, config),
+      /Cannot detect permissions/,
+    );
+    const script = await project.buildScript(
+      { userscript: { grant: ['GM_getValue'] } },
+      config,
+    );
+    const context = vm.createContext({ window: { GM_getValue: () => 42 } });
+    vm.runInContext(script.code, context);
+    assert.equal(context.read('GM_getValue'), 42);
+    assert.match(script.code, /@grant\s+GM_getValue/);
+
+    await project.write({
+      'main.js': `import { userWindow } from '$';
+        globalThis.read = key => [window[key], userWindow.GM_info];`,
+    });
+    const page = await project.buildScript({}, config);
+    assert.deepEqual(
+      [...page.code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
+      ['GM_info'],
+    );
+  },
+);
+
+test.for([false, true])(
+  'destructuring in a function sees a later sandbox alias with minify=%s',
+  async (minify, { project }) => {
+    await project.write({
+      'main.js': `import { userWindow } from '$';
+        import './style.css';
+        const window = { value: 'local' };
+        globalThis.sandbox = { userWindow };
+        function read() {
+          const { getValue } = api;
+          return getValue(window.value);
+        }
+        const { GM: api } = userWindow;
+        globalThis.read = read;`,
+      'style.css': 'body { color: blue }',
+    });
+    const script = await project.buildScript({}, { build: { minify } });
+    assert.match(script.code, /@grant\s+GM\.getValue/);
+    const context = vm.createContext({
+      window: { GM: { getValue: (key: string) => key } },
+      GM_addStyle() {},
+    });
+    vm.runInContext(script.code, context);
+    assert.equal(context.sandbox.userWindow, context.window);
+    assert.equal(context.read(), 'local');
+  },
+);
+
+test('only retained entry references and the active CSS injector contribute grants', async ({
+  project,
+}) => {
+  await project.write({
+    'main.js': `import { GM, GM_log } from '$';
+      import './style.css';
+      const dev = () => false;
+      if (dev()) GM_log('debug');
+      globalThis.supported = GM.xmlHttpRequest?.RESPONSE_TYPE_STREAM;`,
+    'style.css': 'body { color: red }',
+  });
+  const script = await project.buildScript(
+    { cssInject: 'css => GM_addElement("style", { textContent: css })' },
+    { build: { minify: true } },
+  );
+  assert.deepEqual(
+    [...script.code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]).sort(),
+    ['GM.xmlHttpRequest', 'GM_addElement'],
+  );
+});
+
 test('dynamic API lookup requires an array or callback', async ({
   project,
 }) => {

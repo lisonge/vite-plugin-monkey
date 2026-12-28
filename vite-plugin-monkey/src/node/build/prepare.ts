@@ -83,7 +83,7 @@ export async function prepareBuild(
     entry.imports.includes(cssResourceModuleId);
   const detected = collectGrant(
     plugin,
-    entry,
+    entry.code,
     hasCss && cssInject !== defaultCssInject ? `(${cssInject}\n)` : undefined,
     context.config.userscript.grant !== undefined,
   );

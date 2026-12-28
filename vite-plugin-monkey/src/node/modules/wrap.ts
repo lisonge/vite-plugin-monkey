@@ -13,6 +13,7 @@ import {
 import MagicString from 'magic-string';
 import { createScopes } from '../ast/scopes.ts';
 import { visitReferences } from '../ast/references.ts';
+import { userWindowId } from '../permissions/names.ts';
 
 /** Wrap one chunk, optionally binding static imports to known globals. */
 export async function wrapChunk(
@@ -33,10 +34,12 @@ export async function linkChunk(
   helpers: RuntimeHelpers,
 ) {
   const runtime = helpers.bindings;
+  const parameters: string[] = [];
+  const args: string[] = [];
   let { code } = analysis;
   let remaining = 0;
   for (const id of analysis.imports.keys()) {
-    if (runtime.has(id)) continue;
+    if (id === userWindowId || runtime.has(id)) continue;
     remaining++;
     if (!Object.hasOwn(globals, id) && !isNativeImport(id))
       throw new Error('[plugin-monkey] Unresolved module: ' + id);
@@ -44,22 +47,29 @@ export async function linkChunk(
   // Replace only references to imported helpers, including Rolldown aliases.
   if (remaining < analysis.imports.size) {
     const body = new MagicString(code);
-    const { getBinding, declarations } = createScopes(analysis.program);
-    visitReferences(analysis.program, declarations, {
-      identifier(node) {
-        const imported = getBinding(node)?.imported;
-        const member = imported && runtime.get(imported.source);
-        if (member) body.update(node.start, node.end, member);
-      },
-    });
+    if (runtime.size) {
+      const { getBinding, declarations } = createScopes(analysis.program);
+      visitReferences(analysis.program, declarations, {
+        identifier(node) {
+          const imported = getBinding(node)?.imported;
+          const member = imported && runtime.get(imported.source);
+          if (member) body.update(node.start, node.end, member);
+        },
+      });
+    }
     for (const node of analysis.program.body) {
       if (node.type !== 'ImportDeclaration') continue;
-      if (runtime.has(node.source.value)) body.remove(node.start, node.end);
+      if (node.source.value === userWindowId) {
+        // Resolve window outside the entry so a local binding cannot shadow it.
+        for (const specifier of node.specifiers) {
+          parameters.push(specifier.local.name);
+          args.push('window');
+        }
+      } else if (!runtime.has(node.source.value)) continue;
+      body.remove(node.start, node.end);
     }
     code = body.toString();
   }
-  const parameters: string[] = [];
-  const args: string[] = [];
   const namespaces = new Set<string>();
   const defaults: { start: number; end: number; binding: string }[] = [];
   const external = new Map<string, string>();

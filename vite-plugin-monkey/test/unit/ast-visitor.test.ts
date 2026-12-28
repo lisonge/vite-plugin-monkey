@@ -4,18 +4,17 @@ import vm from 'node:vm';
 import { parseSync } from 'vite';
 import type { Rolldown } from 'vite';
 import { collectGrant } from '../../src/node/permissions/detect.ts';
+import { grantNames } from '../../src/node/permissions/names.ts';
 import { getProgramImportNodes } from '../../src/node/ast/imports.ts';
 import { wrapChunk } from '../../src/node/modules/wrap.ts';
 const context = {
   parse: (code, options) => parseSync('fixture.js', code, options).program,
 } as Rolldown.PluginContext;
-const chunk = (code: string, fileName = 'main.js') =>
-  ({ type: 'chunk', fileName, code, modules: {} }) as Rolldown.OutputChunk;
 
 test('grant detection follows renamed imports and escaped APIs', () => {
   const code = String.raw`import { G\u004d as api } from '$';
     api.getValue('key'); w\u0069ndow.close(); G\u004d_setValue('key', 1);`;
-  assert.deepEqual([...collectGrant(context, chunk(code), undefined)].sort(), [
+  assert.deepEqual([...collectGrant(context, code)].sort(), [
     'GM.getValue',
     'GM_setValue',
     'window.close',
@@ -31,7 +30,7 @@ test('local, hoisted and nested bindings do not request GM permissions', () => {
     const local = function GM_getValue() { return GM_getValue(); };
     const GM = {}; GM.getValue();
   `;
-  assert.deepEqual([...collectGrant(context, chunk(code), undefined)], []);
+  assert.deepEqual([...collectGrant(context, code)], []);
 });
 test('renamed GM imports and guarded aliases retain their permissions', () => {
   const code = `
@@ -41,7 +40,7 @@ test('renamed GM imports and guarded aliases retain their permissions', () => {
     generated.deleteValue('key');
   `;
   assert.deepEqual(
-    [...collectGrant(context, chunk(code), undefined)].sort(),
+    [...collectGrant(context, code)].sort(),
     ['GM.deleteValue', 'GM.getValue', 'GM_setValue'].sort(),
   );
 });
@@ -58,7 +57,7 @@ test('grant traversal distinguishes references from bindings and property names'
     userWindow.GM_xmlhttpRequest({});
   `;
   assert.deepEqual(
-    [...collectGrant(context, chunk(code), undefined)].sort(),
+    [...collectGrant(context, code)].sort(),
     [
       'GM.setValue',
       'GM_getValue',
@@ -70,6 +69,60 @@ test('grant traversal distinguishes references from bindings and property names'
     ].sort(),
   );
 });
+test('each supported grant is detected independently through the sandbox', () => {
+  for (const grant of grantNames) {
+    const path = grant.replace(/^window\./, '');
+    for (const sandbox of ['userWindow', 'window']) {
+      const code = `globalThis.value = ${sandbox}.${path};`;
+      assert.deepEqual([...collectGrant(context, code)], [grant], code);
+    }
+  }
+});
+test('grant detection follows static nested members, patterns and assignments', () => {
+  const code = `
+    import { userWindow as sandbox } from '$';
+    const api = sandbox['GM'];
+    const { GM: { 'getValue': read }, ['GM_setValue']: save = fallback } = sandbox;
+    let remove;
+    ({ deleteValue: remove } = api);
+    sandbox.GM?.[\`listValues\`]();
+    const { GM: alias } = sandbox;
+    alias.notification('hello');
+    window.GM_getTab();
+  `;
+  assert.deepEqual([...collectGrant(context, code)].sort(), [
+    'GM.deleteValue',
+    'GM.getValue',
+    'GM.listValues',
+    'GM.notification',
+    'GM_getTab',
+    'GM_setValue',
+  ]);
+});
+test('local objects and unrelated destructured properties do not become GM namespaces', () => {
+  const code = `
+    function local(window, userWindow, GM) {
+      const { GM_getValue, GM: api } = userWindow;
+      const { deleteValue } = GM;
+      window.GM_log(); api.getValue(); GM_getValue(); deleteValue();
+    }
+    const { info } = GM;
+    const { document } = userWindow;
+    info.getValue(); document.GM_log();
+    other.GM.setValue(); window[key]();
+  `;
+  assert.deepEqual([...collectGrant(context, code)], ['GM.info']);
+});
+test.each(['userWindow.GM[key]()', 'const { [key]: read } = GM'])(
+  'dynamic lookup requires explicit grants: %s',
+  (code) => {
+    assert.throws(
+      () => collectGrant(context, code),
+      /Cannot detect permissions/,
+    );
+    assert.deepEqual([...collectGrant(context, code, undefined, true)], []);
+  },
+);
 test('import traversal handles literal and static template imports', () => {
   const nodes = getProgramImportNodes(
     context.parse(
@@ -98,7 +151,7 @@ test('grant members match exact API objects and their generated aliases', () => 
     (() => window)().GM_getValue('key');
   `;
   assert.deepEqual(
-    [...collectGrant(context, chunk(code), undefined)].sort(),
+    [...collectGrant(context, code)].sort(),
     [
       'GM.setValue',
       'GM.getValues',
@@ -116,20 +169,9 @@ test('redeclared var aliases retain provenance and static blocks isolate var bin
     'var api; var api = GM; api.getValue();',
     'class Example { static { var GM = {}; GM.getValue(); } } GM.getValue();',
   ])
-    assert.deepEqual(
-      [...collectGrant(context, chunk(code), undefined)],
-      ['GM.getValue'],
-    );
-  assert.deepEqual(
-    [
-      ...collectGrant(
-        context,
-        chunk('_GM.getValue(); sandbox.close(); _GM[name]();'),
-        undefined,
-      ),
-    ],
-    [],
-  );
+    assert.deepEqual([...collectGrant(context, code)], ['GM.getValue']);
+  const unrelated = '_GM.getValue(); sandbox.close(); _GM[name]();';
+  assert.deepEqual([...collectGrant(context, unrelated)], []);
 });
 test('wrapper preserves nested awaits and top-level for-await', async () => {
   const code = await wrapChunk(`

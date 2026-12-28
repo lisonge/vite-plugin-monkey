@@ -36,6 +36,9 @@ export const gmApiNames = [
   ...gmIdentifiers,
 ];
 
+// Keep the sandbox distinct from ordinary window references until linking.
+export const userWindowId = 'virtual:monkey-user-window';
+
 // Keep namespace identity across Rolldown's CommonJS conversion and renaming.
 export const gmNamespaceKeys = new Map([
   ['GM', 'vite-plugin-monkey:GM'],

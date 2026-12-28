@@ -1,10 +1,13 @@
 import { requestQuery, isStyleRequest } from '../shared/requests.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import postcss from 'postcss';
-import valueParser from 'postcss-value-parser';
 import { lookup } from 'mrmime';
-import { isFileServingAllowed, type Plugin, type ResolvedConfig } from 'vite';
+import {
+  isFileLoadingAllowed,
+  normalizePath,
+  type Plugin,
+  type ResolvedConfig,
+} from 'vite';
 import { existFile } from '../../utils/files.ts';
 
 // Normal user transforms run after Vite compiles CSS and before it wraps CSS as JS.
@@ -20,6 +23,8 @@ export const fixCssUrlFactory = (): Plugin => {
       if (!isStyleRequest(id)) return;
       const query = requestQuery(id);
       if (query.has('raw') || query.has('url')) return;
+      const [{ default: postcss }, { default: valueParser }] =
+        await Promise.all([import('postcss'), import('postcss-value-parser')]);
       const root = postcss.parse(code, { from: id });
       const tasks: Promise<void>[] = [];
       root.walkDecls((decl) => {
@@ -55,10 +60,12 @@ export const fixCssUrlFactory = (): Plugin => {
               if (publicFile && (await existFile(publicFile)))
                 file = publicFile;
               else {
-                file = pathname.startsWith('/@fs/')
-                  ? pathname.slice(5)
-                  : path.join(config.root, pathname.slice(1));
-                if (!isFileServingAllowed(config, file))
+                file = normalizePath(
+                  pathname.startsWith('/@fs/')
+                    ? path.resolve('/', pathname.slice(5))
+                    : path.join(config.root, pathname.slice(1)),
+                );
+                if (!isFileLoadingAllowed(config, file))
                   throw new Error(
                     '[plugin-monkey] CSS resource is outside Vite server.fs.allow: ' +
                       file,

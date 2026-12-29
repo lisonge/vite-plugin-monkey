@@ -35,7 +35,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          pnpm dlx --allow-build=sharp --allow-build=workerd wrangler@4
+          pnpm dlx --allow-build=sharp,workerd wrangler@4
           pages deploy website/.vitepress/dist --project-name=vite-plugin-monkey
 
       - name: Deploy to Netlify
@@ -43,6 +43,7 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: >-
-          pnpm dlx --package=netlify-cli@27.33.0 netlify deploy
+          pnpm dlx --allow-build=esbuild,unix-dgram
+          --package=netlify-cli@27 netlify deploy
           --filter=website --prod --no-build --dir=website/.vitepress/dist
           --site=1084feab-3935-4b0d-be75-2acfc76ed379

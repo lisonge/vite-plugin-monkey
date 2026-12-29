@@ -44,6 +44,8 @@ monkey({
 
 `match` 每项生成一行 `@match`。修改匹配规则后需重新安装脚本。自定义字段写入 `$extra`。
 
+为避免自动更新时正式版覆盖开发中的脚本，插件会为开发安装脚本（`serve`）和 Watch 本地安装脚本（`local`）写入 `@downloadURL none` 和 `@updateURL none`，覆盖 `userscript` 和 `$extra` 中的同名字段。可通过 [`transformMetadata`](#transform-metadata) 修改这两个默认值。主脚本（`build`）和元数据文件（`meta`）保留配置的更新地址。
+
 ## GM API 与权限 {#gm-api}
 
 从 `$` 导入 GM API，构建时自动生成 `@grant`。下面的脚本记录访问次数，刷新后继续累加。

@@ -44,6 +44,8 @@ monkey({
 
 Each `match` pattern produces one `@match` line. Reinstall the script after changing patterns. Put custom fields in `$extra`.
 
+To prevent automatic updates from replacing a development script with a release, the plugin sets `@downloadURL none` and `@updateURL none` for the development installer (`serve`) and watch installer (`local`). This overrides values from `userscript` and `$extra`. Use [`transformMetadata`](#transform-metadata) to change these defaults. The main script (`build`) and metadata file (`meta`) keep the configured URLs.
+
 ## GM APIs and permissions {#gm-api}
 
 Import GM APIs from `$` to generate `@grant` entries at build time. This example counts visits across page loads.

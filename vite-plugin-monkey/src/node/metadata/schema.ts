@@ -1,4 +1,8 @@
-import type { MetadataEntry, Userscript } from '../config/types.ts';
+import type {
+  MetadataContext,
+  MetadataEntry,
+  Userscript,
+} from '../config/types.ts';
 import type { MonkeyContext } from '../config/context.ts';
 import type { AntifeatureType } from './tampermonkey.ts';
 
@@ -102,9 +106,14 @@ function compareLines(a: MetadataEntry, b: MetadataEntry) {
 export function serializeMetadata(
   { config, state }: MonkeyContext,
   grants: readonly string[],
-  mode: 'serve' | 'build',
+  target: MetadataContext['target'],
 ): MetadataEntry[] {
   const { userscript, project } = config;
+  // Omitting these fields can make the script manager fall back to the install URL.
+  const overrides =
+    target === 'serve' || target === 'local'
+      ? { downloadURL: 'none', updateURL: 'none' }
+      : {};
   const input: Record<string, unknown> = {
     version: project.version,
     author: project.author,
@@ -114,6 +123,7 @@ export function serializeMetadata(
     license: project.license,
     source: project.repository,
     ...userscript,
+    ...overrides,
   };
   const lines: MetadataEntry[] = [];
   for (const [key, { kind }] of Object.entries(fields)) {
@@ -144,7 +154,7 @@ export function serializeMetadata(
                 ...((value as Record<string, string>) ?? {}),
               };
         const prefix =
-          key === 'name' && mode === 'serve' ? config.devNamePrefix : '';
+          key === 'name' && target === 'serve' ? config.devNamePrefix : '';
         for (const [locale, text] of Object.entries(translations))
           lines.push([locale ? key + ':' + locale : key, prefix + text]);
         break;
@@ -171,8 +181,10 @@ export function serializeMetadata(
         const entries = Array.isArray(value)
           ? value
           : Object.entries((value as object) ?? {});
-        for (const [name, values] of entries)
+        for (const [name, values] of entries) {
+          if (Object.hasOwn(overrides, name)) continue;
           lines.push([name, ...(Array.isArray(values) ? values : [values])]);
+        }
         break;
       }
     }

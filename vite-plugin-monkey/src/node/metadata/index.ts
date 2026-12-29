@@ -138,11 +138,7 @@ export async function renderMetadata(
   target: MetadataContext['target'],
   additional: MetadataEntry[] = [],
 ): Promise<string> {
-  const entries = serializeMetadata(
-    context,
-    grants,
-    target === 'serve' ? 'serve' : 'build',
-  );
+  const entries = serializeMetadata(context, grants, target);
   entries.push(...additional);
   const { transformMetadata } = context.config;
   if (!transformMetadata) return formatMetadata(entries);

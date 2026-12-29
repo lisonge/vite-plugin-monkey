@@ -460,13 +460,13 @@ test('grant omission detects in production and grants all in development', async
       },
       project.root,
     );
-    const grants = async (mode: 'serve' | 'build') =>
-      (await renderMetadata(c, new Set(), mode))
-        .split('\n')
-        .filter((line) => line.includes('@grant'));
-    assert.deepEqual(await grants('serve'), await grants('build'));
-    if (Array.isArray(grant) && !grant.length)
-      assert.deepEqual(await grants('build'), []);
+    for (const mode of ['serve', 'build'] as const) {
+      const header = await renderMetadata(c, new Set(), mode);
+      assert.deepEqual(
+        [...header.matchAll(/^\/\/ @grant +(\S+)$/gm)].map((m) => m[1]),
+        typeof grant === 'string' ? [grant] : grant,
+      );
+    }
   }
 });
 

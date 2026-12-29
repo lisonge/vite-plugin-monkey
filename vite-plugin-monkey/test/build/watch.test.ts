@@ -79,6 +79,8 @@ test('each watch build resolves grants once before per-output transforms', async
   let calls = 0;
   let metaFileCalls = 0;
   const localFileCalls: string[] = [];
+  const downloadURL = 'https://example.test/test.user.js';
+  const updateURL = 'https://example.test/test.meta.js';
   const watcher = await project.build({
     build: { watch: {}, write: true },
     plugins: [
@@ -94,6 +96,8 @@ test('each watch build resolves grants once before per-output transforms', async
           return `install/${file}`;
         },
         userscript: {
+          downloadURL,
+          updateURL,
           grant(grants) {
             calls++;
             return [...grants, 'GM_notification'];
@@ -116,6 +120,12 @@ test('each watch build resolves grants once before per-output transforms', async
         'utf8',
       );
       assert.match(code, new RegExp('@target +' + target));
+      assert.deepEqual(
+        [...code.matchAll(/^\/\/ @(?:download|update)URL +(\S+)$/gm)].map(
+          (m) => m[1],
+        ),
+        target === 'local' ? ['none', 'none'] : [downloadURL, updateURL],
+      );
       assert.deepEqual(
         [...code.matchAll(/@grant\s+(\S+)/g)].map((m) => m[1]),
         [api, 'GM_notification'].sort(),
@@ -347,6 +357,8 @@ test.for([false, true])(
       localUrl.href,
     ]);
     assert.match(installer, /@name:zh\s+本地脚本/);
+    assert.match(installer, /^\/\/ @downloadURL +none$/m);
+    assert.match(installer, /^\/\/ @updateURL +none$/m);
     assert.match(installer, /@match\s+https:\/\/example.test\/\*/);
     assert.match(installer, /@grant\s+GM_getValue/);
     assert.equal(installer.split('// ==/UserScript==')[1].trim(), '');

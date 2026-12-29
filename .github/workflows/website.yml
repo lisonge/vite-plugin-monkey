@@ -44,5 +44,5 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: >-
           pnpm dlx --package=netlify-cli@27.33.0 netlify deploy
-          --prod --no-build --dir=website/.vitepress/dist
+          --filter=website --prod --no-build --dir=website/.vitepress/dist
           --site=1084feab-3935-4b0d-be75-2acfc76ed379

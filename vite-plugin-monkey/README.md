@@ -5,6 +5,6 @@
   <a href="https://github.com/lisonge/vite-plugin-monkey/releases/"><img src="https://img.shields.io/node/v/vite-plugin-monkey.svg" alt="node compatibility"></a>
 </p>
 
-[Documentation](https://vite-plugin-monkey.pages.dev/) | [中文文档](https://vite-plugin-monkey.pages.dev/zh/)
+[Documentation](https://vite-plugin-monkey.pages.dev/) | [中文文档](https://vite-plugin-monkey.netlify.app/zh/)
 
 A vite plugin server and build your.user.js for userscript engine like [Tampermonkey](https://www.tampermonkey.net/) and [Violentmonkey](https://violentmonkey.github.io/), [Greasemonkey](https://www.greasespot.net/), [ScriptCat](https://docs.scriptcat.org/)

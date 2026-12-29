@@ -7,7 +7,7 @@
 
 Develop and build userscripts for [Tampermonkey](https://www.tampermonkey.net/), [Violentmonkey](https://violentmonkey.github.io/), [Greasemonkey](https://www.greasespot.net/), [ScriptCat](https://docs.scriptcat.org/), and other userscript engines with Vite.
 
-Documentation: <https://vite-plugin-monkey.pages.dev/>
+[Documentation](https://vite-plugin-monkey.pages.dev/) | [中文文档](https://vite-plugin-monkey.netlify.app/zh/)
 
 ## Features
 
